@@ -1,0 +1,11 @@
+
+{
+  "mcpServers": {
+    "context7": {
+      "url": "https://mcp.context7.com/mcp"
+    },
+    "langchain": {
+      "url": "https://mcp.langchain.com/mcp"
+    }
+  }
+}
