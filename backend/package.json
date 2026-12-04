@@ -3,7 +3,8 @@
   "scripts": {
     "dev": "nodemon index.js",
     "apiHit": "node ./scripts/apiHit.js",
-    "seed": "node ./db/seed.js"
+    "seed": "node ./db/seed.js",
+    "seedAliase": "node ./db/seedAliase.js"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
