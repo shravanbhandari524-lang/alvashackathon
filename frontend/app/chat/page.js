@@ -123,7 +123,7 @@ export default function ChatPage() {
   return (
     <div className="flex min-h-[calc(100vh-5.5rem)] flex-col">
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 pb-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-3.5">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-container text-on-primary">
               <svg
@@ -141,14 +141,14 @@ export default function ChatPage() {
               </svg>
             </div>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold text-on-surface">
+              <h1 className="truncate text-xl font-semibold tracking-tight text-on-surface">
                 Asha Traders — Operations Copilot
               </h1>
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
                 <span className="inline-block h-2 w-2 rounded-full bg-primary-container" />
                 <span>Online · {currentUser ? currentUser.name : role}</span>
                 {sessionId ? (
-                  <span className="font-mono text-[11px] text-on-surface-variant">
+                  <span className="font-mono text-xs text-on-surface-variant">
                     · {sessionId}
                   </span>
                 ) : null}
@@ -162,7 +162,7 @@ export default function ChatPage() {
                 type="button"
                 disabled={loading}
                 onClick={() => sendMessage("simulate error")}
-                className="rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1.5 text-xs font-medium text-error transition-colors hover:bg-error-container/60 disabled:opacity-50"
+                className="min-h-9 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-xs font-medium text-error transition-colors hover:border-error/40 hover:bg-error-container/60 disabled:opacity-50"
               >
                 Simulate Error
               </button>
@@ -172,7 +172,7 @@ export default function ChatPage() {
                 type="button"
                 disabled={loading}
                 onClick={handleNewChat}
-                className="rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low disabled:opacity-50"
+                className="min-h-9 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low disabled:opacity-50"
               >
                 New Chat
               </button>

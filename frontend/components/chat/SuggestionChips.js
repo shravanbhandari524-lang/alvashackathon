@@ -15,7 +15,7 @@ export default function SuggestionChips({ suggestions = [], onSelect, disabled =
             type="button"
             disabled={disabled}
             onClick={() => onSelect(text)}
-            className="rounded-lg border border-outline-variant bg-secondary-container/50 px-3 py-1.5 text-left text-xs font-medium text-primary transition-colors hover:bg-secondary-container disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-9 rounded-lg border border-outline-variant bg-secondary-container/55 px-3.5 py-2 text-left font-body text-xs font-medium leading-snug text-primary transition-colors hover:border-primary/40 hover:bg-secondary-container disabled:cursor-not-allowed disabled:opacity-50"
           >
             {text}
           </button>
