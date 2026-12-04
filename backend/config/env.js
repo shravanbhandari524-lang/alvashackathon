@@ -1,0 +1,67 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+import { z } from "zod";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const envPath = path.resolve(__dirname, "../.env");
+
+dotenv.config({ path: envPath });
+
+const EnvSchema = z
+  .object({
+    PORT: z.coerce.number().int().positive().default(8080),
+    REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
+    DB_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+    SUPABASE_URL: z.string().url("SUPABASE_URL must be a valid URL"),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
+    SUPABASE_SECRET_KEY: z.string().min(1).optional(),
+    LLM_PROVIDER: z.string().optional(),
+    LLM_API_KEY: z.string().optional(),
+    LLM_MODEL: z.string().optional(),
+    EMBEDDING_API_KEY: z.string().optional(),
+    EMBEDDING_MODEL: z.string().optional(),
+    LANGSMITH_API_KEY: z.string().optional(),
+    LANGSMITH_PROJECT: z.string().optional(),
+    LANGSMITH_TRACING: z.string().optional(),
+    AUDIT_LOG_FILE: z.string().optional(),
+    RAZORPAY_KEY_ID: z.string().optional(),
+    RAZORPAY_KEY_SECRET: z.string().optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.SUPABASE_SERVICE_ROLE_KEY && !data.SUPABASE_SECRET_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["SUPABASE_SERVICE_ROLE_KEY"],
+        message:
+          "Either SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY is required",
+      });
+    }
+  });
+
+const parsed = EnvSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  const issues = parsed.error.issues
+    .map((i) => `- ${i.path.join(".") || "env"}: ${i.message}`)
+    .join("\n");
+  console.error(`Invalid environment configuration:\n${issues}`);
+  process.exit(1);
+}
+
+const raw = parsed.data;
+
+/** Validated, secret-safe runtime configuration. */
+export const env = {
+  port: raw.PORT,
+  requestTimeoutMs: raw.REQUEST_TIMEOUT_MS,
+  dbTimeoutMs: raw.DB_TIMEOUT_MS,
+  supabaseUrl: raw.SUPABASE_URL,
+  supabaseKey: raw.SUPABASE_SERVICE_ROLE_KEY || raw.SUPABASE_SECRET_KEY,
+  langsmithApiKey: raw.LANGSMITH_API_KEY || "",
+  langsmithProject: raw.LANGSMITH_PROJECT || "ops-copilot",
+  langsmithTracing: raw.LANGSMITH_TRACING === "true",
+  auditLogFile:
+    raw.AUDIT_LOG_FILE || path.resolve(__dirname, "../logs/audit.jsonl"),
+};

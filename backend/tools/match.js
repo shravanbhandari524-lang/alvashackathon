@@ -1,4 +1,5 @@
-import supabase from "../db.js";
+import supabase from "../db/db.js";
+import { runExternal } from "../db/query.js";
 
 // Tune with scripts/matchTest.js
 const MATCHED_MIN = 0.65; // top score needed to accept
@@ -38,11 +39,15 @@ function similarity(a, b) {
 async function fetchAll(table, cols) {
   const rows = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from(table)
-      .select(cols)
-      .order("id")
-      .range(from, from + PAGE - 1);
+    const { data, error } = await runExternal(
+      () =>
+        supabase
+          .from(table)
+          .select(cols)
+          .order("id")
+          .range(from, from + PAGE - 1),
+      { label: `supabase:${table}` },
+    );
     if (error) throw error;
     rows.push(...data);
     if (data.length < PAGE) break;
@@ -51,10 +56,13 @@ async function fetchAll(table, cols) {
 }
 
 async function buildIndex() {
-  const [products, aliases] = await Promise.all([
-    fetchAll("products", "id, name"),
+  const [rawProducts, aliases] = await Promise.all([
+    fetchAll("products", "*"),
     fetchAll("product_alias", "id, product_id, alias"),
   ]);
+  const products = rawProducts.filter(
+    (p) => p.is_deleted !== true && !p.deleted_at,
+  );
   const nameById = new Map(products.map((p) => [p.id, p.name]));
   const entries = [];
   const exact = new Map(); // norm -> entries
