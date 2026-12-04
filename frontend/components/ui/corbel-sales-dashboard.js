@@ -27,34 +27,27 @@ import {
   ArrowRight,
   ArrowUp,
   Bell,
-  ChartColumn,
   Check,
-  ChevronDown,
-  CircleHelp,
   Clock,
   Download,
   Globe,
   Info,
-  Kanban,
   LayoutGrid,
-  Lock,
   Mail,
   MessageSquare,
-  MessageSquareHeart,
+  MessageSquareWarning,
   Moon,
   MoreHorizontal,
   Package,
-  Plug,
   Plus,
+  RotateCcw,
   Search,
   Settings,
   ShoppingCart,
   Store,
   Sun,
   TriangleAlert,
-  Users,
   X,
-  Zap,
 } from "lucide-react";
 
 /* =========================================================================
@@ -361,12 +354,6 @@ const STYLE = `
 .cb-fade-x{-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}
 .cb-row{transition:background-color .15s}
 .cb-row:hover{background:var(--cb-surface-2)}
-/* full-template pages: the info card and the page's skeleton side by side on xl */
-.cb-locked{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
-@media (min-width:1280px){.cb-locked{grid-template-columns:minmax(320px,1fr) minmax(0,2fr);flex:1;min-height:560px;gap:18px}}
-.cb-callout{color:#f3f7f8;background:radial-gradient(110% 130% at 100% 0%,color-mix(in srgb,var(--cb-primary-2) 34%,transparent),transparent 58%),linear-gradient(140deg,var(--cb-ocean),color-mix(in srgb,var(--cb-ocean) 58%,#000))}
-.cb[data-palette="mono"][data-theme="dark"] .cb-callout{background:radial-gradient(110% 130% at 100% 0%,rgba(255,255,255,.12),transparent 58%),linear-gradient(140deg,#2a2a2a,#111)}
-.cb-sk{--cb-glass-2:color-mix(in srgb,var(--cb-float) 88%,transparent)}
 .cb-dock-btn[data-on="true"]{opacity:1;background:rgba(255,255,255,.13)}
 .cb-dock-btn[data-on="true"]::after{content:'';position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--cb-mint)}
 .cb[data-palette="mono"]:not([data-theme="dark"]) .cb-dock-btn[data-on="true"]::after{background:#fff}
@@ -535,9 +522,7 @@ function PillTabs({ items, value, onSelect, label, variant }) {
           {it.count ? (
             <span className={`min-w-5 rounded-full px-1.5 text-center text-[11px] font-bold leading-4 ${copy ? (ink ? "bg-white/20 [.cb[data-theme=dark]_&]:bg-black/15" : "cb-well") : "cb-well"}`}>{it.count}</span>
           ) : null}
-          {it.locked ? <Lock size={12} strokeWidth={2.2} aria-hidden="true" className="-ml-0.5 flex-none opacity-55" /> : null}
           {it.trail}
-          {!copy && it.locked ? <span className="sr-only">, full template page</span> : null}
           {!copy && it.sr ? <span className="sr-only">{it.sr}</span> : null}
         </>
       );
@@ -1002,7 +987,7 @@ function DashboardView({ storeName, onGo, toast }) {
             <KpiTile i={1} tone="mint" label="Revenue" tip="Revenue this month across the channels shown." value={rev} format={money} delta={(rev - prevRev) / prevRev} more="See orders" onMore={() => onGo("orders")}>
               <Spark scope={scope} delay={0.45} />
             </KpiTile>
-            <KpiTile i={2} tone="lemon" label="Units sold" tip="Items sold this month against the monthly target." value={k.units} format={num} delta={k.unitsD} more="See workspace" onMore={() => onGo("workspace")}>
+            <KpiTile i={2} tone="lemon" label="Units sold" tip="Items sold this month against the monthly target." value={k.units} format={num} delta={k.unitsD} more="See products" onMore={() => onGo("products")}>
               <MiniRing share={Math.min(1, k.units / UNIT_TARGET[scope])} delay={0.45} />
             </KpiTile>
             <KpiTile i={3} tone="coral" label="Conversion rate" tip="Share of visits that end in an order." value={k.conv} format={(n) => pct(n, 1)} delta={k.convD} points more="See orders" onMore={() => onGo("orders")}>
@@ -1020,7 +1005,7 @@ function DashboardView({ storeName, onGo, toast }) {
                   <p className="cb-muted text-[12.5px]">{k.note[1]}</p>
                 </motion.div>
               </AnimatePresence>
-              <button type="button" onClick={() => onGo("workspace")} className="mt-auto inline-flex items-center gap-1.5 self-start pt-3.5 text-[12.5px] font-semibold underline decoration-[var(--cb-line-2)] underline-offset-[3px] hover:decoration-current @[1100px]:mt-0">
+              <button type="button" onClick={() => onGo("orders")} className="mt-auto inline-flex items-center gap-1.5 self-start pt-3.5 text-[12.5px] font-semibold underline decoration-[var(--cb-line-2)] underline-offset-[3px] hover:decoration-current @[1100px]:mt-0">
                 Improve your score <ArrowRight size={14} aria-hidden="true" />
               </button>
             </div>
@@ -1709,737 +1694,244 @@ function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave
 }
 
 /* =========================================================================
-   The nav: every page the full template has, in its order
+   The nav: five top-level sections + Settings
    ========================================================================= */
-/** Labels and icons as the template names them. */
 const PAGES = {
   dashboard: { id: "dashboard", label: "Dashboard", icon: LayoutGrid },
   orders: { id: "orders", label: "Orders", icon: ShoppingCart },
-  products: { id: "products", label: "Products", icon: Package, full: true },
-  customers: { id: "customers", label: "Customers", icon: Users, full: true },
-  feedback: { id: "feedback", label: "Feedback", icon: MessageSquareHeart, full: true },
-  messages: { id: "messages", label: "Messages", icon: MessageSquare, full: true },
-  email: { id: "email", label: "Email", icon: Mail, full: true },
-  analytics: { id: "analytics", label: "Analytics", icon: ChartColumn, full: true },
-  automations: { id: "automations", label: "Automations", icon: Zap, full: true },
-  integrations: { id: "integrations", label: "Integrations", icon: Plug, full: true },
-  workspace: { id: "workspace", label: "Workspace", icon: Kanban, full: true },
+  products: { id: "products", label: "Products", icon: Package },
+  complaints: { id: "complaints", label: "Complaints", icon: MessageSquareWarning },
+  returns: { id: "returns", label: "Returns", icon: RotateCcw },
   settings: { id: "settings", label: "Settings", icon: Settings },
-  help: { id: "help", label: "Help center", icon: CircleHelp, full: true },
 };
-const isFull = (v) => PAGES[v].full === true;
 const TITLES = Object.fromEntries(Object.values(PAGES).map((p) => [p.id, p.label]));
 
-/** The seven tabs across the top, in the template's order. */
-const TABS = ["dashboard", "orders", "products", "customers", "messages", "analytics", "automations"];
-/** Three tabs hold a group of pages: the tab stays lit for each, and a glass row of them opens by the title. */
-const SUBS = {
-  customers: [{ id: "customers", label: "Customers" }, { id: "feedback", label: "Feedback" }],
-  messages: [{ id: "messages", label: "Inbox" }, { id: "email", label: "Email" }],
-  automations: [{ id: "automations", label: "Automations" }, { id: "integrations", label: "Integrations" }],
-};
-const GROUP_OF = { feedback: "customers", email: "messages", integrations: "automations" };
-const tabOf = (v) => GROUP_OF[v] ?? (TABS.includes(v) ? v : null);
-/** Tabs shown before the More menu while the top bar is narrower than 1440px. */
-const TABS_NARROW = 4;
+const TABS = ["dashboard", "orders", "products", "complaints", "returns"];
+const tabOf = (v) => (TABS.includes(v) ? v : null);
 
-/** The phone's More sheet: the template's two navs, grouped pages indented under their tab. */
+/** The phone's More sheet: remaining top-level pages + Settings. */
 const PHONE_MORE = [
   {
     id: "primary",
     label: "Pages",
-    items: [
-      { id: "products" }, { id: "customers" }, { id: "feedback", sub: true }, { id: "messages" }, { id: "email", sub: true },
-      { id: "analytics" }, { id: "automations" }, { id: "integrations", sub: true },
-    ],
+    items: [{ id: "products" }, { id: "complaints" }, { id: "returns" }],
   },
-  { id: "tools", label: "Workspace and tools", items: [{ id: "workspace" }, { id: "settings" }, { id: "help" }] },
+  { id: "tools", label: "Tools", items: [{ id: "settings" }] },
 ];
-
-function useMedia(query) {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const sync = () => setOn(mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, [query]);
-  return on;
-}
 
 /* =========================================================================
-   Full-template pages: what each holds, and a skeleton of its layout
+   Products, Complaints, Returns views
    ========================================================================= */
-/** Taken from the template's own pages (src/pages/*.ts). */
-const FULL = {
-  products: [
-    "A strip of catalogue figures: stock value at cost, low stock, out of stock and average margin.",
-    "Every product as a card or a table row, with search by name or SKU, category and status filters and five sorts.",
-    "A product opens a side sheet with its numbers, a stock stepper, a 30-day sales line and its status.",
-    "Stock meters show how many days of cover are left at the last 30 days' pace.",
-  ],
-  customers: [
-    "A segment row, All, VIP, Wholesale, New and Subscribers, that also drives the four figures above the table.",
-    "Customers, new this month, repeat rate and average lifetime value for the chosen segment.",
-    "A table with search by name, email or city, ten sorts, CSV export and Add customer.",
-    "A profile for each customer: about, monthly spend, order history, a private note and their conversations.",
-  ],
-  feedback: [
-    "A form with Idea, Problem or Praise, a 1–5 star rating, the area, a message with a live count and an optional screenshot.",
-    "Send wakes up once a rating, an area and ten characters are in, then a thank-you check draws itself.",
-    "Your feedback lists each note you sent as In review, Planned or Shipped.",
-    "Top requests from other shops, which you can upvote.",
-  ],
-  messages: [
-    "Three panes on a wide screen: the inbox, the conversation and the customer.",
-    "Threads from website chat, email and Instagram, filtered by all, unread or done.",
-    "Quick replies, stars, tags and mark as unread, and the customer types back after you send.",
-    "The customer pane shows their contact details, a note and their recent orders.",
-  ],
-  email: [
-    "Subscribers, average open rate, average click rate and email revenue over 30 days.",
-    "Newsletter campaigns filtered by Sent, Scheduled and Drafts, with search and New campaign.",
-    "A campaign opens a sheet with a rendered preview of the email and its results as two rings.",
-    "Drafts can be edited, scheduled, sent or deleted, and any campaign duplicated or test-sent.",
-  ],
-  analytics: [
-    "Revenue, orders, average order value, conversion and returning customers against the period before.",
-    "Ranges of 7, 30 and 90 days or 12 months, for all channels, online or in store.",
-    "Revenue over time, online vs in store, the conversion funnel and traffic sources.",
-    "When people buy, by weekday and hour, and the top products.",
-  ],
-  automations: [
-    "Active automations, runs in 30 days, revenue influenced and conversions at a glance.",
-    "A card per automation with an on/off switch, a mini flow preview, runs, conversion and when it was edited.",
-    "A builder for each flow: a node graph of triggers, waits, emails, conditions, tags and tasks, edited in place.",
-    "Templates to start from, such as Post-purchase thank-you and Win-back after 90 days.",
-  ],
-  integrations: [
-    "A header that counts the connected apps, with a meter and a row of their tiles.",
-    "Twelve apps for payments, point of sale, shipping, accounting, marketing and support, with category chips and search.",
-    "Connect lists the permissions an app needs, syncs it and flips its card to Connected.",
-    "Manage syncs an app now or disconnects it.",
-  ],
-  workspace: [
-    "A board per project, such as Spring Launch and Retail Plan, with its brief, due date and a ring for the share of cards done.",
-    "Four columns, To do, In progress, Review and Done: drag cards between them, or move them from a card's menu with the keyboard.",
-    "Each card shows its tag, assignee, checklist progress, comments and a due date that turns amber when close and red when late.",
-    "Show one teammate's cards, add a card to any column, and open a card to tick off its checklist.",
-  ],
-  help: [
-    "One search box filters the articles and the FAQ as you type, with the matches marked.",
-    "Six topic cards, from Getting started to Integrations, and a frequently asked questions accordion.",
-    "Contact support and the system status with 90-day uptime bars.",
-    "Each article is a readable page with steps, a tip, Was this helpful? and related articles.",
-  ],
-};
+const PRODUCT_ROWS = Object.entries(PRODUCTS).map(([name, [price, hue]], i) => {
+  const stock = [28, 14, 6, 19, 32, 0, 9, 24, 41, 7, 52, 11, 16][i] ?? 15;
+  return { sku: `CB-${101 + i}`, name, price, hue, stock };
+});
 
-function Blk({ children, className = "" }) {
-  return <div className={`relative min-w-0 rounded-[16px] bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-line)] ${className}`}>{children}</div>;
-}
-function Bone({ className = "" }) {
-  return <span className={`block rounded-full bg-[var(--cb-line-2)] ${className}`} />;
-}
-/** A darker bone for a figure. */
-const VAL = "bg-[color-mix(in_srgb,var(--cb-text)_42%,transparent)]";
-const INK = "bg-[var(--cb-pill)]";
-const HUES = [210, 35, 190, 120, 45, 330, 160, 12];
-const hue = (h) => ({ ["--h"]: String(h) });
-
-function SkPills({ n, first = 48, w = 64, hideFrom = 99 }) {
-  return (
-    <span className="flex gap-1 rounded-full bg-[var(--cb-glass-2)] p-1 shadow-[inset_0_0_0_1px_var(--cb-line)]">
-      {Array.from({ length: n }, (_, i) => (
-        <span key={i} className={`h-6 rounded-full ${i === 0 ? INK : "bg-[var(--cb-line)]"} ${i >= hideFrom ? "hidden sm:block" : ""}`} style={{ width: i === 0 ? first : w }} />
-      ))}
-    </span>
+function ProductsView() {
+  const [q, setQ] = useState("");
+  const shown = PRODUCT_ROWS.filter(
+    (p) => !q.trim() || `${p.name} ${p.sku}`.toLowerCase().includes(q.trim().toLowerCase()),
   );
-}
-
-function SkStats({ meter = false }) {
   return (
-    <Blk className="grid grid-cols-2 sm:grid-cols-4">
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className={`grid gap-2 p-3 ${i % 2 ? "border-l border-[var(--cb-line)]" : ""} ${i > 1 ? "border-t border-[var(--cb-line)] sm:border-t-0" : ""} ${i === 2 ? "sm:border-l" : ""}`}>
-          <Bone className="h-2 w-3/5" />
-          <Bone className={`h-4 w-2/5 ${VAL}`} />
-          {meter && i === 3 ? (
-            <span className="cb-well h-1.5 overflow-hidden rounded-full"><span className="block h-full w-[62%] rounded-full bg-[var(--cb-c1)]" /></span>
-          ) : (
-            <Bone className="h-1.5 w-4/5" />
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <label className="relative min-w-0 flex-[1_1_220px] sm:max-w-[320px]">
+          <span className="sr-only">Search products</span>
+          <Search size={16} className="cb-faint pointer-events-none absolute left-[13px] top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <input className="cb-input rounded-full pl-9 max-md:text-base" placeholder="Product or SKU" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+      </div>
+      <Land i={0} className="cb-pane overflow-hidden" label="Products">
+        <div className="cb-scroll overflow-x-auto">
+          <table className="w-full border-collapse text-[13.5px]">
+            <thead>
+              <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Product</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-sm:hidden">SKU</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 text-right font-semibold">Price</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 text-right font-semibold max-sm:pr-4">Stock</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((p, i) => (
+                <motion.tr
+                  key={p.sku}
+                  className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: Math.min(i, 10) * 0.03 }}
+                >
+                  <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 max-sm:pl-4">
+                    <span className="flex items-center gap-2.5">
+                      <span className="cb-thumb h-8 w-8 rounded-lg text-[11px]" style={{ ["--h"]: String(p.hue) }} aria-hidden="true">{initialsOf(p.name)}</span>
+                      <b className="font-semibold">{p.name}</b>
+                    </span>
+                  </td>
+                  <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-sm:hidden">{p.sku}</td>
+                  <td className="whitespace-nowrap px-3.5 py-1.5 text-right font-semibold">{money2(p.price)}</td>
+                  <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 text-right max-sm:pr-4">
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
+                      <span className="h-2 w-2 rounded-full" style={{ background: p.stock === 0 ? "var(--cb-down)" : p.stock < 10 ? "var(--cb-warn)" : "var(--cb-up)" }} aria-hidden="true" />
+                      {p.stock === 0 ? "Out of stock" : `${p.stock} in stock`}
+                    </span>
+                  </td>
+                </motion.tr>
+              ))}
+            </tbody>
+          </table>
+          {!shown.length && (
+            <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
+              <b className="font-semibold text-[var(--cb-text)]">No matching products</b>
+              <span>Clear the search to view the full catalogue.</span>
+            </div>
           )}
         </div>
-      ))}
-    </Blk>
-  );
-}
-
-function SkSearch({ className = "" }) {
-  return (
-    <span className={`flex h-9 items-center gap-2 rounded-full bg-[var(--cb-glass-2)] px-3 shadow-[inset_0_0_0_1px_var(--cb-line-2)] ${className}`}>
-      <span className="h-3.5 w-3.5 flex-none rounded-full shadow-[inset_0_0_0_1.5px_var(--cb-line-2)]" />
-      <Bone className="h-2 flex-1" />
-    </span>
-  );
-}
-
-function Ring({ v }) {
-  return (
-    <svg viewBox="0 0 24 24" className="h-6 w-6 flex-none -rotate-90">
-      <circle cx="12" cy="12" r="9" fill="none" strokeWidth="3.5" style={{ stroke: "var(--cb-line)" }} />
-      <circle cx="12" cy="12" r="9" fill="none" strokeWidth="3.5" strokeLinecap="round" pathLength={100} strokeDasharray={`${v} 100`} style={{ stroke: "var(--cb-c1)" }} />
-    </svg>
-  );
-}
-
-function ProductsSketch() {
-  const show = (i) => (i < 4 ? "flex" : i < 6 ? "hidden sm:flex" : "hidden 2xl:flex");
-  return (
-    <div className="flex flex-1 flex-col gap-2.5">
-      <SkStats meter />
-      <div className="flex items-center gap-2">
-        <SkSearch className="w-full max-w-[220px]" />
-        <span className="hidden h-9 w-24 rounded-full bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-line-2)] sm:block" />
-        <span className="hidden h-9 w-24 rounded-full bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-line-2)] md:block" />
-        <span className="ml-auto flex gap-1 rounded-full bg-[var(--cb-well)] p-1"><span className={`h-7 w-8 rounded-full ${INK}`} /><span className="h-7 w-8 rounded-full" /></span>
-      </div>
-      <div className="grid flex-1 auto-rows-fr grid-cols-2 gap-2.5 sm:grid-cols-3 2xl:grid-cols-4">
-        {HUES.map((h, i) => (
-          <Blk key={h} className={`${show(i)} flex-col p-2.5`}>
-            <span className="cb-thumb min-h-[52px] w-full flex-1 rounded-[12px]" style={hue(h)} />
-            <Bone className="mt-2.5 h-2.5 w-3/4" />
-            <span className="mt-2 flex items-center justify-between gap-2"><Bone className={`h-2.5 w-1/3 ${VAL}`} /><Bone className="h-2 w-1/4" /></span>
-            <span className="cb-well mt-2.5 h-1.5 overflow-hidden rounded-full">
-              <span className="block h-full rounded-full" style={{ width: `${[78, 34, 92, 12, 60, 46, 84, 25][i]}%`, background: i === 3 || i === 7 ? "var(--cb-c4)" : i === 1 ? "var(--cb-c5)" : "var(--cb-c3)" }} />
-            </span>
-          </Blk>
-        ))}
-      </div>
+      </Land>
     </div>
   );
 }
 
-function CustomersSketch() {
-  const tags = ["var(--cb-sea-soft)", "var(--cb-warn-soft)", "var(--cb-up-soft)", "var(--cb-primary-soft)"];
-  return (
-    <div className="flex flex-1 flex-col gap-2.5">
-      <div className="flex"><SkPills n={5} first={40} w={70} hideFrom={3} /></div>
-      <SkStats />
-      <Blk className="flex flex-1 flex-col p-3">
-        <div className="flex items-center gap-2">
-          <Bone className={`h-3 w-28 ${VAL}`} />
-          <SkSearch className="ml-auto hidden w-40 sm:flex" />
-          <span className="h-9 w-24 rounded-full bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-line-2)]" />
-        </div>
-        <div className="mt-3 grid flex-1 content-evenly gap-2">
-          {[206, 162, 12, 181, 330, 45, 120].map((h, i) => (
-            <span key={h} className={`flex items-center gap-3 border-t border-[var(--cb-line)] pt-2 ${i > 4 ? "hidden sm:flex" : ""}`}>
-              <span className="cb-av h-8 w-8" style={hue(h)} />
-              <span className="grid flex-1 gap-1.5"><Bone className="h-2.5 w-2/5" /><Bone className="h-2 w-3/5" /></span>
-              <span className="hidden h-5 w-16 rounded-full sm:block" style={{ background: tags[i % 4] }} />
-              <Bone className={`h-2.5 w-12 ${VAL}`} />
-            </span>
-          ))}
-        </div>
-      </Blk>
-    </div>
-  );
-}
-
-function Stars({ n }) {
-  return (
-    <span className="flex gap-1">
-      {[0, 1, 2, 3, 4].map((i) => (
-        <svg key={i} viewBox="0 0 24 24" className="h-6 w-6">
-          <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" strokeWidth="1.6" strokeLinejoin="round" style={{ fill: i < n ? "var(--cb-c5)" : "transparent", stroke: i < n ? "var(--cb-c5)" : "var(--cb-line-2)" }} />
-        </svg>
-      ))}
-    </span>
-  );
-}
-
-function FeedbackSketch() {
-  const status = ["var(--cb-primary-soft)", "var(--cb-warn-soft)", "var(--cb-up-soft)"];
-  return (
-    <div className="grid flex-1 gap-2.5 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <Blk className="flex flex-col gap-3 p-4">
-        <Bone className={`h-3 w-1/3 ${VAL}`} />
-        <div className="flex"><SkPills n={3} first={56} w={64} /></div>
-        <Stars n={4} />
-        <span className="h-9 rounded-[12px] bg-[var(--cb-well)]" />
-        <span className="cb-well flex min-h-[96px] flex-1 flex-col justify-between rounded-[12px] p-3">
-          <span className="grid gap-2"><Bone className="h-2 w-4/5" /><Bone className="h-2 w-3/5" /></span>
-          <Bone className="h-1.5 w-12 self-end" />
-        </span>
-        <div className="flex items-center gap-2">
-          <span className="h-9 w-28 rounded-[12px] border-[1.5px] border-dashed border-[var(--cb-line-2)]" />
-          <span className={`ml-auto h-9 w-32 rounded-full ${INK}`} />
-        </div>
-      </Blk>
-      <div className="grid auto-rows-fr gap-2.5">
-        <Blk className="flex flex-col p-3.5">
-          <Bone className={`h-2.5 w-1/3 ${VAL}`} />
-          <div className="mt-2 grid flex-1 content-evenly gap-2">
-            {[0, 1, 2].map((i) => (
-              <span key={i} className="flex items-center gap-2.5 border-t border-[var(--cb-line)] pt-2">
-                <span className="cb-well h-7 w-7 flex-none rounded-full" />
-                <span className="grid flex-1 gap-1.5"><Bone className="h-2 w-4/5" /><Bone className="h-1.5 w-2/5" /></span>
-                <span className="h-5 w-14 rounded-full" style={{ background: status[i] }} />
-              </span>
-            ))}
-          </div>
-        </Blk>
-        <Blk className="flex flex-col p-3.5">
-          <Bone className={`h-2.5 w-1/3 ${VAL}`} />
-          <div className="mt-2 grid flex-1 content-evenly gap-2">
-            {[143, 128, 96, 71].map((v, i) => (
-              <span key={v} className={`flex items-center gap-2.5 ${i > 2 ? "hidden sm:flex" : ""}`}>
-                <span className={`grid h-10 w-10 flex-none place-items-center rounded-[11px] ${i === 0 ? `${INK}` : "cb-well"}`}>
-                  <span className={`h-1.5 w-4 rounded-full ${i === 0 ? "bg-[var(--cb-on-pill)] opacity-70" : "bg-[var(--cb-line-2)]"}`} />
-                </span>
-                <span className="grid flex-1 gap-1.5"><Bone className="h-2 w-11/12" /><Bone className="h-1.5 w-1/3" /></span>
-              </span>
-            ))}
-          </div>
-        </Blk>
-      </div>
-    </div>
-  );
-}
-
-function MessagesSketch() {
-  return (
-    <div className="grid flex-1 gap-2.5 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.5fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_minmax(0,0.9fr)]">
-      <Blk className="flex flex-col p-2.5">
-        <div className="flex items-center justify-between px-1"><Bone className={`h-3 w-14 ${VAL}`} /><span className="h-7 w-7 rounded-full bg-[var(--cb-well)]" /></div>
-        <div className="mt-2.5 flex"><SkPills n={3} first={34} w={50} /></div>
-        <div className="mt-2 grid flex-1 content-evenly gap-1">
-          {[206, 162, 12, 181, 330, 45].map((h, i) => (
-            <span key={h} className={`flex items-center gap-2.5 rounded-[12px] p-2 ${i === 0 ? "bg-[var(--cb-primary-soft)]" : ""} ${i > 4 ? "hidden sm:flex" : ""}`}>
-              <span className="cb-av h-8 w-8" style={hue(h)} />
-              <span className="grid flex-1 gap-1.5"><Bone className={`h-2 w-1/2 ${i < 2 ? VAL : ""}`} /><Bone className="h-1.5 w-4/5" /></span>
-              {i < 2 ? <span className="h-2 w-2 flex-none rounded-full bg-[var(--cb-primary)]" /> : <Bone className="h-1.5 w-5" />}
-            </span>
-          ))}
-        </div>
-      </Blk>
-      <Blk className="hidden flex-col p-3 sm:flex">
-        <div className="flex items-center gap-2.5 border-b border-[var(--cb-line)] pb-2.5">
-          <span className="cb-av h-9 w-9" style={hue(206)} />
-          <span className="grid flex-1 gap-1.5"><Bone className={`h-2.5 w-1/3 ${VAL}`} /><Bone className="h-1.5 w-1/4" /></span>
-          <span className="h-7 w-7 rounded-full bg-[var(--cb-well)]" /><span className="h-7 w-7 rounded-full bg-[var(--cb-well)]" />
-        </div>
-        <div className="flex flex-1 flex-col justify-evenly gap-2 py-3">
-          {[[0, 62], [0, 44], [1, 56], [0, 38], [1, 48]].map(([me, w], i) => (
-            <span key={i} className={`h-9 rounded-[16px] ${me ? `self-end ${INK} opacity-85` : "cb-well self-start"}`} style={{ width: `${w}%` }} />
-          ))}
-        </div>
-        <div className="flex gap-1.5 pb-2">
-          {[70, 88, 64].map((w) => <span key={w} className="h-6 rounded-full shadow-[inset_0_0_0_1px_var(--cb-line-2)]" style={{ width: w }} />)}
-        </div>
-        <span className="flex h-10 items-center rounded-full bg-[var(--cb-glass-2)] pl-4 pr-1 shadow-[inset_0_0_0_1px_var(--cb-line-2)]">
-          <Bone className="h-2 w-1/3" /><span className={`ml-auto h-8 w-8 rounded-full ${INK}`} />
-        </span>
-      </Blk>
-      <Blk className="hidden flex-col items-stretch p-3 xl:flex">
-        <span className="cb-av mx-auto mt-1 h-12 w-12" style={hue(206)} />
-        <Bone className={`mx-auto mt-2.5 h-2.5 w-1/2 ${VAL}`} />
-        <Bone className="mx-auto mt-1.5 h-1.5 w-1/3" />
-        <div className="mt-3 grid flex-1 content-evenly gap-2">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <span key={i} className={`grid gap-1.5 ${i % 2 ? "" : "border-t border-[var(--cb-line)] pt-2"}`}>
-              <Bone className={`h-1.5 ${i % 2 ? "w-4/5" : "w-1/3"}`} />
-              {i % 2 ? null : <Bone className="h-2 w-2/3" />}
-            </span>
-          ))}
-        </div>
-      </Blk>
-    </div>
-  );
-}
-
-function EmailSketch() {
-  const st = ["var(--cb-up-soft)", "var(--cb-up-soft)", "var(--cb-primary-soft)", "var(--cb-well)", "var(--cb-up-soft)", "var(--cb-well)"];
-  return (
-    <div className="flex flex-1 flex-col gap-2.5">
-      <SkStats />
-      <div className="flex items-center gap-2">
-        <SkPills n={4} first={36} w={60} hideFrom={3} />
-        <SkSearch className="hidden w-40 md:flex" />
-        <span className={`ml-auto h-9 w-28 rounded-full ${INK}`} />
-      </div>
-      <Blk className="flex flex-1 flex-col p-3">
-        <Bone className={`h-3 w-24 ${VAL}`} />
-        <div className="mt-2 grid flex-1 content-evenly gap-2">
-          {[196, 35, 330, 120, 210, 160].map((h, i) => (
-            <span key={h} className={`flex items-center gap-3 border-t border-[var(--cb-line)] pt-2 ${i > 4 ? "hidden sm:flex" : ""}`}>
-              <span className="cb-thumb h-9 w-9 rounded-[11px]" style={hue(h)} />
-              <span className="grid flex-1 gap-1.5"><Bone className="h-2.5 w-2/5" /><Bone className="h-1.5 w-3/5" /></span>
-              <span className="hidden h-5 w-16 rounded-full sm:block" style={{ background: st[i] }} />
-              <span className="hidden gap-1.5 md:flex">{i < 2 || i === 4 ? <><Ring v={[48, 41, 0, 0, 52][i] ?? 40} /><Ring v={[12, 9, 0, 0, 14][i] ?? 10} /></> : <span className="h-6 w-[54px]" />}</span>
-              <Bone className={`h-2.5 w-12 ${VAL}`} />
-            </span>
-          ))}
-        </div>
-      </Blk>
-    </div>
-  );
-}
-
-function AnalyticsSketch() {
-  const tones = ["cb-sky", "cb-mint", "cb-lemon", "cb-coral", ""];
-  return (
-    <div className="flex flex-1 flex-col gap-2.5">
-      <div className="flex flex-wrap items-center gap-2"><SkPills n={4} first={34} w={38} /><SkPills n={3} first={30} w={50} hideFrom={2} /></div>
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-        {tones.map((t, i) => {
-          const cls = t ? `cb-tile ${t} relative min-w-0 rounded-[16px]` : "relative min-w-0 rounded-[16px] bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-line)]";
-          return (
-            <div key={i} className={`${cls} p-3 ${i === 4 ? "hidden sm:block" : ""}`}>
-              <Bone className="h-2 w-3/5" />
-              <Bone className={`mt-2.5 h-4 w-1/2 ${VAL}`} />
-              <svg viewBox="0 0 100 24" preserveAspectRatio="none" className="mt-2.5 h-5 w-full">
-                <path d={["M0 20 L20 14 L40 16 L60 8 L80 10 L100 3", "M0 16 L20 18 L40 10 L60 12 L80 6 L100 8", "M0 12 L20 10 L40 14 L60 6 L80 8 L100 4", "M0 6 L20 10 L40 8 L60 14 L80 12 L100 16", "M0 18 L20 12 L40 14 L60 9 L80 11 L100 6"][i]} fill="none" strokeWidth={2} vectorEffect="non-scaling-stroke" style={{ stroke: "var(--cb-text)", opacity: 0.55 }} />
-              </svg>
-            </div>
-          );
-        })}
-      </div>
-      <div className="grid flex-1 gap-2.5 sm:grid-cols-3">
-        <Blk className="flex flex-col p-3 sm:col-span-2">
-          <span className="flex items-center gap-2"><Bone className={`h-2.5 w-1/4 ${VAL}`} /><Bone className="ml-auto h-2 w-16" /></span>
-          <svg viewBox="0 0 300 100" preserveAspectRatio="none" className="mt-3 min-h-[100px] w-full flex-1">
-            <path d="M0 78 C40 70 60 44 100 52 S160 24 200 36 S260 12 300 20 V100 H0Z" style={{ fill: "var(--cb-hatch-bg)" }} />
-            <path d="M0 70 C40 76 70 60 110 66 S170 52 210 58 S270 46 300 50" fill="none" strokeWidth={2} strokeDasharray="5 5" vectorEffect="non-scaling-stroke" style={{ stroke: "var(--cb-line-2)" }} />
-            <path d="M0 78 C40 70 60 44 100 52 S160 24 200 36 S260 12 300 20" fill="none" strokeWidth={2.5} vectorEffect="non-scaling-stroke" style={{ stroke: "var(--cb-c1)" }} />
-          </svg>
-        </Blk>
-        <Blk className="hidden place-items-center p-3 sm:grid">
-          <span className="aspect-square w-[min(72%,170px)] rounded-full [mask:radial-gradient(circle,transparent_55%,#000_56%)]" style={{ background: "conic-gradient(var(--cb-c1) 0 58%,var(--cb-c2) 0 100%)" }} />
-        </Blk>
-      </div>
-      <div className="grid flex-1 gap-2.5 sm:grid-cols-3">
-        <Blk className="grid content-evenly gap-2 p-3">
-          {[100, 64, 38, 21, 12].map((w) => (
-            <span key={w} className="flex items-center gap-2">
-              <span className="h-4 rounded-[6px] bg-[var(--cb-c1)]" style={{ width: `${w * 0.7}%`, opacity: 0.35 + w / 160 }} />
-              <Bone className="h-1.5 w-6" />
-            </span>
-          ))}
-        </Blk>
-        <Blk className="hidden content-center p-3 sm:grid">
-          <div className="grid grid-cols-8 gap-[3px]">
-            {Array.from({ length: 56 }, (_, i) => {
-              const l = (i * 37 + (i % 7) * 11) % 5;
-              return <span key={i} className="aspect-square rounded-[4px]" style={{ background: `var(--cb-heat-${l})` }} />;
-            })}
-          </div>
-        </Blk>
-        <Blk className="hidden content-evenly gap-2 p-3 sm:grid">
-          {[210, 35, 190, 120].map((h, i) => (
-            <span key={h} className="flex items-center gap-2">
-              <span className="cb-thumb h-6 w-6 rounded-[8px]" style={hue(h)} />
-              <Bone className="h-2 flex-1" />
-              <Bone className={`h-2 w-7 ${i === 0 ? VAL : ""}`} />
-            </span>
-          ))}
-        </Blk>
-      </div>
-    </div>
-  );
-}
-
-function AutomationsSketch() {
-  const flows = [[0, 1, 2, 1, 2], [0, 2, 1, 3, 2, 4], [0, 1, 2], [0, 2, 1, 2]];
-  const node = ["var(--cb-c1)", "var(--cb-c5)", "var(--cb-c2)", "var(--cb-c3)", "var(--cb-c4)"];
-  return (
-    <div className="flex flex-1 flex-col gap-2.5">
-      <SkStats />
-      <div className="grid flex-1 auto-rows-fr gap-2.5 sm:grid-cols-2">
-        {flows.map((f, i) => (
-          <Blk key={i} className={`${i > 1 ? "hidden sm:flex" : "flex"} flex-col p-3.5`}>
-            <span className="flex items-start gap-2.5">
-              <span className="cb-thumb h-9 w-9 rounded-[11px]" style={hue([208, 195, 328, 38][i] ?? 208)} />
-              <span className="grid flex-1 gap-1.5 pt-0.5"><Bone className={`h-2.5 w-3/5 ${VAL}`} /><Bone className="h-1.5 w-4/5" /></span>
-              <span className={`flex h-5 w-9 flex-none items-center rounded-full p-0.5 ${i === 2 ? "justify-start bg-[var(--cb-line-2)]" : `justify-end ${INK}`}`}>
-                <span className={`h-4 w-4 rounded-full ${i === 2 ? "bg-[var(--cb-float)]" : "bg-[var(--cb-on-pill)]"}`} />
-              </span>
-            </span>
-            <span className="flex min-h-[44px] flex-1 items-center py-3">
-              {f.map((k, j) => (
-                <span key={j} className="contents">
-                  {j > 0 ? <span className="h-[2px] flex-1 bg-[var(--cb-line-2)]" /> : null}
-                  <span className="h-6 w-6 flex-none rounded-[8px]" style={{ background: `color-mix(in srgb,${node[k] ?? node[0]} ${j === 0 ? 90 : 45}%,transparent)` }} />
-                </span>
-              ))}
-            </span>
-            <span className="grid grid-cols-3 gap-2 border-t border-dashed border-[var(--cb-line-2)] pt-2.5">
-              {[0, 1, 2].map((c) => <span key={c} className="grid gap-1.5"><Bone className="h-1.5 w-3/4" /><Bone className={`h-2.5 w-1/2 ${VAL}`} /></span>)}
-            </span>
-          </Blk>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function IntegrationsSketch() {
-  const show = (i) => (i < 3 ? "flex" : i === 3 ? "hidden sm:flex" : "hidden xl:flex");
-  return (
-    <div className="flex flex-1 flex-col gap-2.5">
-      <Blk className="flex flex-wrap items-center gap-x-4 gap-y-3 p-3.5">
-        <span className="grid gap-1.5"><Bone className={`h-5 w-14 ${VAL}`} /><Bone className="h-1.5 w-20" /></span>
-        <span className="cb-well h-2 min-w-[120px] flex-1 overflow-hidden rounded-full"><span className="block h-full w-5/12 rounded-full bg-[var(--cb-c1)]" /></span>
-        <span className="flex">
-          {[210, 160, 30, 181, 45].map((h, i) => <span key={h} className="cb-thumb -ml-1.5 h-7 w-7 rounded-[9px] shadow-[0_0_0_2px_var(--cb-float)] first:ml-0" style={{ ...hue(h), zIndex: 5 - i }} />)}
-        </span>
-      </Blk>
-      <div className="flex gap-1.5 overflow-hidden">
-        {[34, 70, 86, 70, 80, 72, 62].map((w, i) => (
-          <span key={i} className={`h-7 flex-none rounded-full ${i === 0 ? INK : "bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-line-2)]"} ${i > 3 ? "hidden md:block" : ""}`} style={{ width: w }} />
-        ))}
-      </div>
-      <div className="grid flex-1 auto-rows-fr gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-        {[210, 160, 30, 140, 181, 350].map((h, i) => {
-          const on = i === 0 || i === 1 || i === 4;
-          return (
-            <Blk key={h} className={`${show(i)} flex-col p-3.5`}>
-              <span className="flex items-center gap-2.5">
-                <span className="cb-thumb h-10 w-10 rounded-[12px]" style={hue(h)} />
-                <span className="grid flex-1 gap-1.5"><Bone className={`h-2.5 w-1/2 ${VAL}`} /><Bone className="h-1.5 w-1/3" /></span>
-                {on ? <span className="h-5 w-[72px] rounded-full bg-[var(--cb-up-soft)]" /> : null}
-              </span>
-              <span className="mt-3 grid flex-1 content-start gap-1.5"><Bone className="h-2 w-full" /><Bone className="h-2 w-2/3" /></span>
-              <span className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--cb-line)] pt-2.5">
-                <Bone className="h-1.5 w-1/3" />
-                <span className={`h-8 w-20 rounded-full ${on ? "bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-line-2)]" : INK}`} />
-              </span>
-            </Blk>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function HelpSketch() {
-  return (
-    <div className="flex flex-1 flex-col gap-2.5">
-      <div className="cb-ocean grid gap-2.5 p-4">
-        <Bone className="h-4 w-2/5 bg-[var(--cb-text)] opacity-80" />
-        <Bone className="h-2 w-1/2" />
-        <span className="mt-1 flex h-10 items-center gap-2 rounded-full bg-white/90 px-3.5 [.cb[data-theme=dark]_&]:bg-white/15">
-          <span className="h-3.5 w-3.5 rounded-full shadow-[inset_0_0_0_1.5px_rgba(20,32,42,.35)] [.cb[data-theme=dark]_&]:shadow-[inset_0_0_0_1.5px_rgba(255,255,255,.4)]" />
-          <span className="h-2 w-1/3 rounded-full bg-[rgba(20,32,42,.2)] [.cb[data-theme=dark]_&]:bg-white/25" />
-        </span>
-      </div>
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-        {[208, 30, 45, 190, 160, 330].map((h, i) => (
-          <Blk key={h} className={`flex items-center gap-2.5 p-2.5 ${i > 3 ? "max-sm:hidden" : ""}`}>
-            <span className="cb-thumb h-8 w-8 rounded-[10px]" style={hue(h)} />
-            <span className="grid flex-1 gap-1.5"><Bone className="h-2 w-4/5" /><Bone className="h-1.5 w-1/2" /></span>
-          </Blk>
-        ))}
-      </div>
-      <div className="grid flex-1 gap-2.5 sm:grid-cols-3">
-        <Blk className="flex flex-col p-3.5 sm:col-span-2">
-          <Bone className={`h-2.5 w-1/3 ${VAL}`} />
-          <div className="mt-2 grid flex-1 content-evenly gap-2">
-            {[78, 64, 84, 58, 70, 62].map((w, i) => (
-              <span key={w} className={`flex items-center gap-3 border-t border-[var(--cb-line)] pt-2 ${i > 3 ? "hidden sm:flex" : ""}`}>
-                <span className="h-2.5 rounded-full bg-[var(--cb-line-2)]" style={{ width: `${w}%` }} />
-                <span className="ml-auto h-6 w-6 flex-none rounded-full bg-[var(--cb-well)]" />
-              </span>
-            ))}
-          </div>
-        </Blk>
-        <div className="hidden grid-rows-[auto_1fr] gap-2.5 sm:grid">
-          <Blk className="grid gap-2 p-3.5">
-            <Bone className={`h-2.5 w-1/2 ${VAL}`} />
-            <Bone className="h-1.5 w-4/5" />
-            <span className={`mt-1 h-8 rounded-full ${INK}`} />
-          </Blk>
-          <Blk className="flex flex-col p-3.5">
-            <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[var(--cb-up)]" /><Bone className="h-2 w-1/2" /></span>
-            <div className="mt-3 grid flex-1 content-evenly gap-2.5">
-              {[0, 1, 2].map((r) => (
-                <span key={r} className="grid gap-1.5">
-                  <Bone className="h-1.5 w-1/3" />
-                  <span className="flex h-5 gap-[2px]">
-                    {Array.from({ length: 24 }, (_, i) => (
-                      <span key={i} className="flex-1 rounded-[2px]" style={{ background: (i * 7 + r * 5) % 23 === 4 ? "var(--cb-c5)" : "var(--cb-up)", opacity: 0.75 }} />
-                    ))}
-                  </span>
-                </span>
-              ))}
-            </div>
-          </Blk>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const WS_COLS = [
-  { dot: "var(--cb-faint)", cards: 3, tags: ["var(--cb-c2)", "var(--cb-c3)", "var(--cb-c5)"] },
-  { dot: "var(--cb-primary)", cards: 2, tags: ["var(--cb-c1)", "var(--cb-c4)"] },
-  { dot: "var(--cb-c5)", cards: 1, tags: ["var(--cb-c4)"] },
-  { dot: "var(--cb-up)", cards: 2, tags: ["var(--cb-faint)", "var(--cb-c3)"] },
+const COMPLAINTS_LIST = [
+  { id: "CMP-204", customer: "Sofia Bianchi", hue: 181, order: "#10482", summary: "Beeswax candle arrived slightly bent", status: "open", ago: 35 },
+  { id: "CMP-203", customer: "Ravi Kapoor", hue: 60, order: "#10481", summary: "Requested glaze photo before dispatch", status: "open", ago: 130 },
+  { id: "CMP-202", customer: "Elena Marsh", hue: 330, order: "#10475", summary: "Tracking link took extra hour to update", status: "resolved", ago: 840 },
+  { id: "CMP-201", customer: "Marcus Hale", hue: 215, order: "#10476", summary: "Missing gift receipt in pickup bag", status: "resolved", ago: 1440 },
 ];
 
-function WorkspaceSketch() {
+function ComplaintsView() {
+  const [filter, setFilter] = useState("all");
+  const shown = COMPLAINTS_LIST.filter((c) => filter === "all" || c.status === filter);
   return (
-    <div className="flex flex-1 flex-col gap-2.5">
-      <div className="flex items-center gap-2">
-        <SkPills n={2} first={92} w={76} />
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Segmented
+          tabs
+          label="Complaint status"
+          items={[{ id: "all", label: "All" }, { id: "open", label: "Open" }, { id: "resolved", label: "Resolved" }]}
+          value={filter}
+          onChange={setFilter}
+          counts={{
+            all: COMPLAINTS_LIST.length,
+            open: COMPLAINTS_LIST.filter((c) => c.status === "open").length,
+            resolved: COMPLAINTS_LIST.filter((c) => c.status === "resolved").length,
+          }}
+        />
       </div>
-      <Blk className="flex flex-wrap items-center gap-x-4 gap-y-3 p-3.5">
-        <span className="flex min-w-0 flex-[1_1_200px] items-start gap-2.5">
-          <span className="mt-1 h-2.5 w-2.5 flex-none rounded-[3px] bg-[var(--cb-c1)]" />
-          <span className="grid flex-1 gap-2"><Bone className={`h-2.5 w-4/5 ${VAL}`} /><Bone className="h-1.5 w-2/5" /></span>
-        </span>
-        <span className="flex items-center gap-3">
-          <span className="hidden sm:flex">
-            {[206, 162, 12, 181, 330].map((h) => <span key={h} className="cb-thumb -ml-1 h-6 w-6 rounded-full shadow-[0_0_0_2px_var(--cb-surface)] first:ml-0" style={hue(h)} />)}
-          </span>
-          <Ring v={25} />
-          <span className={`h-8 w-24 rounded-full ${INK}`} />
-        </span>
-      </Blk>
-      <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {WS_COLS.map((col, ci) => (
-          <div key={col.dot} className={`flex min-w-0 flex-col rounded-[16px] bg-[var(--cb-well)] p-1.5 ${ci > 1 ? "hidden sm:flex" : ""}`}>
-            <span className="flex h-7 items-center gap-2 px-1.5">
-              <span className="h-2 w-2 flex-none rounded-full" style={{ background: col.dot }} />
-              <Bone className={`h-2 w-1/2 ${VAL}`} />
-              <span className="ml-auto h-4 w-4 rounded-[5px] bg-[var(--cb-line)]" />
-            </span>
-            <div className="mt-1 grid flex-1 auto-rows-fr gap-1.5">
-              {[0, 1, 2].map((r) =>
-                r < col.cards ? (
-                  <Blk key={r} className="flex flex-col justify-between gap-2 bg-[var(--cb-surface)] p-2.5">
-                    <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: col.tags[r] }} /><Bone className="h-1.5 w-1/4" /></span>
-                    <span className="grid gap-1.5"><Bone className="h-2 w-11/12" /><Bone className="h-2 w-3/5" /></span>
-                    <span className="h-1 overflow-hidden rounded-full bg-[var(--cb-line)]"><span className="block h-full rounded-full bg-[var(--cb-primary)]" style={{ width: `${[40, 65, 100][(ci + r) % 3]}%` }} /></span>
-                    <span className="flex items-center gap-1.5"><span className="cb-thumb h-5 w-5 rounded-full" style={hue(HUES[(ci * 3 + r) % HUES.length] ?? 210)} /><Bone className="h-1.5 w-1/3" /></span>
-                  </Blk>
-                ) : (
-                  <span key={r} className="rounded-[14px] border border-dashed border-[var(--cb-line-2)]" />
-                ),
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-const SKETCH = {
-  workspace: WorkspaceSketch,
-  products: ProductsSketch,
-  customers: CustomersSketch,
-  feedback: FeedbackSketch,
-  messages: MessagesSketch,
-  email: EmailSketch,
-  analytics: AnalyticsSketch,
-  automations: AutomationsSketch,
-  integrations: IntegrationsSketch,
-  help: HelpSketch,
-};
-
-function LockedView({ id }) {
-  const page = PAGES[id];
-  const Icon = page.icon;
-  const Sketch = SKETCH[id];
-  return (
-    <div className="cb-locked">
-      <Land i={0} className="cb-pane flex flex-col p-3 sm:p-4" label={`${page.label} in the full template`}>
-        <div className="cb-callout relative overflow-hidden rounded-[18px] p-5 sm:p-6">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="grid h-10 w-10 flex-none place-items-center rounded-[12px] bg-white/15">
-              <Icon size={20} strokeWidth={1.9} aria-hidden="true" />
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[12.5px] font-semibold tracking-[0.01em]">
-              <Lock size={14} strokeWidth={2.2} aria-hidden="true" />
-              Included in the full Corbel template
-            </span>
-          </div>
-          <h2 className="mt-4 text-[26px] font-semibold leading-[1.12] tracking-[-0.03em] sm:text-[30px]">What this page holds in the full template</h2>
-          <p className="mt-2 text-[15px] leading-[1.45] text-white/80">{page.label} is one of the pages in the complete Corbel app. Here is what it does:</p>
+      <Land i={0} className="cb-pane overflow-hidden" label="Complaints">
+        <div className="cb-scroll overflow-x-auto">
+          <table className="w-full border-collapse text-[13.5px]">
+            <thead>
+              <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Ticket</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">Customer</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-md:hidden">Summary</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-sm:hidden">Reported</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 font-semibold max-sm:pr-4">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((c, i) => (
+                <motion.tr
+                  key={c.id}
+                  className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: i * 0.04 }}
+                >
+                  <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">{c.id}</td>
+                  <td className="whitespace-nowrap px-3.5 py-1.5">
+                    <span className="flex items-center gap-2.5">
+                      <Avatar m={{ initials: initialsOf(c.customer), name: c.customer, hue: c.hue }} size={28} />
+                      <span><b className="block font-semibold">{c.customer}</b><small className="cb-faint block text-xs">{c.order}</small></span>
+                    </span>
+                  </td>
+                  <td className="cb-muted px-3.5 py-1.5 max-md:hidden">{c.summary}</td>
+                  <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-sm:hidden">{relTime(c.ago)}</td>
+                  <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 max-sm:pr-4">
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
+                      <span className="h-2 w-2 rounded-full" style={{ background: c.status === "open" ? "var(--cb-warn)" : "var(--cb-up)" }} aria-hidden="true" />
+                      {c.status === "open" ? "Open" : "Resolved"}
+                    </span>
+                  </td>
+                </motion.tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <ul className="m-0 mt-5 grid list-none gap-3.5 px-1.5 pb-1.5">
-          {FULL[id].map((pt, i) => (
-            <motion.li key={pt} className="flex gap-3 text-[15.5px] font-medium leading-[1.5]" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EXPO, delay: 0.2 + i * 0.06 }}>
-              <span aria-hidden="true" className="mt-[8px] h-2.5 w-2.5 flex-none rounded-full bg-[var(--cb-primary)]" />
-              {pt}
-            </motion.li>
-          ))}
-        </ul>
       </Land>
-      <motion.div
-        aria-hidden="true"
-        className="cb-pane flex min-h-[440px] min-w-0 flex-col overflow-hidden p-3 sm:p-4"
-        initial={{ opacity: 0, y: 26, scale: 0.985 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.9, ease: EXPO, delay: 0.12 }}
-      >
-        <div className="cb-sk cb-well pointer-events-none flex flex-1 select-none flex-col rounded-[18px] p-2.5 sm:p-3">
-          <Sketch />
-        </div>
-      </motion.div>
     </div>
   );
 }
 
-/* ── The top bar's More menu (lg+, under 1440px) ───────────────────────── */
-function MoreMenu({ items, view, onGo, onClose, triggerRef }) {
-  const ref = useRef(null);
-  const current = tabOf(view);
-  useEffect(() => {
-    ref.current?.querySelector("button")?.focus();
-    const onKey = (e) => { if (e.key === "Escape") { onClose(); triggerRef.current?.focus(); } };
-    const onDown = (e) => {
-      const t = e.target;
-      if (!ref.current?.contains(t) && !triggerRef.current?.contains(t)) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onDown);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown); };
-  }, [onClose, triggerRef]);
+const RETURNS_LIST = [
+  { id: "RET-108", customer: "Hana Sato", hue: 350, order: "#10480", item: "Wool Throw, Moss", reason: "Colour exchange", status: "requested", ago: 95 },
+  { id: "RET-107", customer: "Oliver Grant", hue: 45, order: "#10473", item: "Ceramic Planter, Sand", reason: "Size too small", status: "approved", ago: 620 },
+  { id: "RET-106", customer: "Kofi Mensah", hue: 170, order: "#10472", item: "Copper Watering Can", reason: "Ordered duplicate", status: "refunded", ago: 1850 },
+];
+
+function ReturnsView() {
+  const [filter, setFilter] = useState("all");
+  const shown = RETURNS_LIST.filter((r) => filter === "all" || r.status === filter);
   return (
-    <motion.div
-      ref={ref}
-      id="cb-more-menu"
-      className="cb-float absolute right-0 top-[calc(100%+10px)] z-50 w-[248px] rounded-[20px] p-1.5"
-      initial={{ opacity: 0, y: -6, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.14 } }}
-      transition={{ duration: 0.3, ease: BACK }}
-      style={{ transformOrigin: "top right" }}
-    >
-      <ul className="m-0 grid list-none gap-0.5 p-0">
-        {items.map((id) => {
-          const p = PAGES[id];
-          const on = current === id;
-          return (
-            <li key={id}>
-              <button
-                type="button"
-                aria-current={on ? "page" : undefined}
-                onClick={() => { onGo(id); onClose(); }}
-                className={`flex h-11 w-full items-center gap-3 rounded-[14px] px-3 text-left text-[14px] font-semibold transition-colors ${on ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "hover:bg-[var(--cb-well)]"}`}
-              >
-                <p.icon size={18} aria-hidden="true" className={on ? "" : "cb-muted"} />
-                {p.label}
-                {p.full ? <><Lock size={13} strokeWidth={2.2} aria-hidden="true" className="ml-auto opacity-55" /><span className="sr-only">, full template page</span></> : null}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </motion.div>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Segmented
+          tabs
+          label="Return status"
+          items={[{ id: "all", label: "All" }, { id: "requested", label: "Requested" }, { id: "approved", label: "Approved" }, { id: "refunded", label: "Refunded" }]}
+          value={filter}
+          onChange={setFilter}
+          counts={{
+            all: RETURNS_LIST.length,
+            requested: RETURNS_LIST.filter((r) => r.status === "requested").length,
+            approved: RETURNS_LIST.filter((r) => r.status === "approved").length,
+            refunded: RETURNS_LIST.filter((r) => r.status === "refunded").length,
+          }}
+        />
+      </div>
+      <Land i={0} className="cb-pane overflow-hidden" label="Returns">
+        <div className="cb-scroll overflow-x-auto">
+          <table className="w-full border-collapse text-[13.5px]">
+            <thead>
+              <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Return</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">Customer</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-md:hidden">Item &amp; reason</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-sm:hidden">Requested</th>
+                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 font-semibold max-sm:pr-4">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r, i) => (
+                <motion.tr
+                  key={r.id}
+                  className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: i * 0.04 }}
+                >
+                  <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">{r.id}</td>
+                  <td className="whitespace-nowrap px-3.5 py-1.5">
+                    <span className="flex items-center gap-2.5">
+                      <Avatar m={{ initials: initialsOf(r.customer), name: r.customer, hue: r.hue }} size={28} />
+                      <span><b className="block font-semibold">{r.customer}</b><small className="cb-faint block text-xs">{r.order}</small></span>
+                    </span>
+                  </td>
+                  <td className="px-3.5 py-1.5 max-md:hidden"><b className="block font-semibold">{r.item}</b><small className="cb-faint block text-xs">{r.reason}</small></td>
+                  <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-sm:hidden">{relTime(r.ago)}</td>
+                  <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 max-sm:pr-4">
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
+                      <span className="h-2 w-2 rounded-full" style={{ background: r.status === "requested" ? "var(--cb-warn)" : r.status === "approved" ? "var(--cb-primary)" : "var(--cb-up)" }} aria-hidden="true" />
+                      {r.status.charAt(0).toUpperCase() + r.status.slice(1)}
+                    </span>
+                  </td>
+                </motion.tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Land>
+    </div>
   );
 }
 
@@ -2513,7 +2005,6 @@ function MoreSheet({ view, onGo, onClose }) {
                     >
                       <p.icon size={sub ? 16 : 18} aria-hidden="true" className={on ? "" : "cb-muted"} />
                       {p.label}
-                      {p.full ? <><Lock size={13} strokeWidth={2.2} aria-hidden="true" className="ml-auto opacity-55" /><span className="sr-only">, full template page</span></> : null}
                     </button>
                   </li>
                 );
@@ -2564,18 +2055,8 @@ export default function CorbelDashboard({
   const [bell, setBell] = useState(false);
   const [unread, setUnread] = useState(() => new Set(["n1", "n2", "n3"]));
   const [toasts, setToasts] = useState([]);
-  const [moreMenu, setMoreMenu] = useState(false);
   const [moreSheet, setMoreSheet] = useState(false);
-  const tabsWrap = useRef(null);
-  const moreTabRef = useRef(null);
-  const wideTabs = useMedia("(min-width: 1440px)");
-  const closeMenu = useCallback(() => setMoreMenu(false), []);
   const closeSheet = useCallback(() => setMoreSheet(false), []);
-  const [prevWideTabs, setPrevWideTabs] = useState(wideTabs);
-  if (wideTabs !== prevWideTabs) {
-    setPrevWideTabs(wideTabs);
-    if (wideTabs) setMoreMenu(false);
-  }
 
   const team = useMemo(() => [
     { initials: initialsOf(ownerName) || "MR", name: ownerName, hue: 206 },
@@ -2594,7 +2075,6 @@ export default function CorbelDashboard({
   const go = useCallback((v) => {
     setView(v);
     setBell(false);
-    setMoreMenu(false);
     mainRef.current?.scrollTo({ top: 0 });
     if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023.98px)").matches) {
       const top = rootRef.current?.getBoundingClientRect().top ?? 0;
@@ -2645,41 +2125,25 @@ export default function CorbelDashboard({
   const me = team[0];
   const unreadN = unread.size;
 
-  /* the top tabs: all seven from 1440px, the first four and More below that */
+  /* the top tabs: all five primary pages */
   const curTab = tabOf(view);
-  const shownTabs = wideTabs ? TABS : TABS.slice(0, TABS_NARROW);
-  const overTabs = wideTabs ? [] : TABS.slice(TABS_NARROW);
-  const curInMore = curTab !== null && overTabs.includes(curTab);
-  const tabValue = curInMore ? "more" : curTab;
-  const tabItems = [
-    ...shownTabs.map((id) => ({ id, label: PAGES[id].label, locked: PAGES[id].full, count: id === "orders" ? openOrders : undefined })),
-    ...(overTabs.length
-      ? [{
-          id: "more",
-          label: "More",
-          current: false,
-          trail: <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" className={`-ml-0.5 transition-transform ${moreMenu ? "rotate-180" : ""}`} />,
-          sr: curInMore && curTab ? `, showing ${PAGES[curTab].label}` : undefined,
-          attrs: { "aria-expanded": moreMenu, "aria-controls": moreMenu ? "cb-more-menu" : undefined },
-        }]
-      : []),
-  ];
-  const subs = curTab ? SUBS[curTab] : undefined;
-  const locked = isFull(view);
-  const fillView = locked || view === "dashboard";
+  const tabItems = TABS.map((id) => ({
+    id,
+    label: PAGES[id].label,
+    count: id === "orders" ? openOrders : undefined,
+  }));
+  const fillView = view === "dashboard";
 
   /* phones: the pages that are not on the dock live behind More */
-  const inSheet = isFull(view) || view === "settings";
+  const inSheet = view === "products" || view === "complaints" || view === "returns" || view === "settings";
   const dockBtns = [
-    { id: "workspace", label: "Workspace", icon: Kanban, current: view === "workspace", locked: true, className: "max-lg:hidden" },
     { id: "settings", label: "Settings", icon: Settings, current: view === "settings", className: "max-lg:hidden" },
-    { id: "help", label: "Help center", icon: CircleHelp, current: view === "help", locked: true, className: "max-lg:hidden" },
     { id: "more", label: "More pages", icon: MoreHorizontal, expanded: moreSheet, className: "lg:hidden" },
     { id: "bell", label: "Notifications", icon: Bell, expanded: bell, bell: true },
     { id: "theme", label: theme === "dark" ? "Switch to light theme" : "Switch to dark theme", icon: theme === "dark" ? Sun : Moon },
   ];
   const handleDockClick = (id, el) => {
-    if (id === "workspace" || id === "settings" || id === "help") go(id);
+    if (id === "settings") go(id);
     else if (id === "more") { setBell(false); setMoreSheet((o) => !o); }
     else if (id === "bell") setBell((b) => !b);
     else if (id === "theme") toggleTheme(el);
@@ -2720,7 +2184,7 @@ export default function CorbelDashboard({
                     type="button"
                     id={b.id === "more" ? "cb-more-btn" : undefined}
                     onClick={(e) => handleDockClick(b.id, e.currentTarget)}
-                    aria-label={b.count ? `${b.label}, ${b.count} open cards` : b.locked ? `${b.label}, full template page` : b.id === "more" && inSheet ? `${b.label}, showing ${PAGES[view].label}` : b.label}
+                    aria-label={b.count ? `${b.label}, ${b.count} open cards` : b.id === "more" && inSheet ? `${b.label}, showing ${PAGES[view].label}` : b.label}
                     aria-current={b.current ? "page" : undefined}
                     aria-expanded={b.bell || b.id === "more" ? b.expanded : undefined}
                     aria-haspopup={b.bell || b.id === "more" ? "dialog" : undefined}
@@ -2733,7 +2197,6 @@ export default function CorbelDashboard({
                     </motion.span>
                     {b.count ? <span className="absolute right-px top-0.5 h-[18px] min-w-[18px] rounded-full bg-[var(--cb-coral)] px-[5px] text-center text-[11px] font-bold leading-[18px] text-[#14202a]">{b.count}</span> : null}
                     {b.bell && unreadN > 0 && <span className="absolute right-[11px] top-[10px] h-2 w-2 rounded-full bg-[var(--cb-down)] shadow-[0_0_0_2px_var(--cb-dock)]" aria-hidden="true" />}
-                    {b.locked && <Lock size={9} strokeWidth={2.6} aria-hidden="true" className="absolute bottom-[8px] right-[8px] opacity-60" />}
                     <span className="cb-tipr">{b.id === "theme" ? "Theme" : b.label}</span>
                   </button>
                 </div>
@@ -2788,21 +2251,14 @@ export default function CorbelDashboard({
                 <small className="cb-muted whitespace-nowrap text-xs max-xl:hidden">Online and two shops</small>
               </span>
             </button>
-            <div ref={tabsWrap} className="relative hidden min-w-0 justify-self-center lg:block">
+            <div className="relative hidden min-w-0 justify-self-center lg:block">
               <PillTabs
                 variant="ink"
                 label="Primary"
-                value={tabValue}
-                onSelect={(v) => {
-                  if (v !== "more") { go(v); return; }
-                  moreTabRef.current = tabsWrap.current?.querySelector('[data-tab="more"]') ?? null;
-                  setMoreMenu((o) => !o);
-                }}
+                value={curTab}
+                onSelect={go}
                 items={tabItems}
               />
-              <AnimatePresence>
-                {moreMenu && overTabs.length > 0 && <MoreMenu items={overTabs} view={view} onGo={go} onClose={closeMenu} triggerRef={moreTabRef} />}
-              </AnimatePresence>
             </div>
             <div className="flex items-center gap-2.5 justify-self-end">
               <div className="flex px-1 max-xl:hidden" aria-label="Team online: 4 people" role="img">
@@ -2814,26 +2270,18 @@ export default function CorbelDashboard({
           </motion.header>
 
           <main ref={mainRef} className={`cb-scroll min-w-0 flex-1 px-4 pb-[120px] sm:px-6 lg:overflow-y-auto lg:pb-7 lg:pl-[104px] lg:pr-7 ${fillView ? "lg:flex lg:flex-col" : ""}`}>
-            {/* page head: the title and the glass row of sub-pages */}
+            {/* page head: the title */}
             <div className="mb-5 flex min-h-12 flex-wrap items-center gap-x-[clamp(20px,2.4vw,36px)] gap-y-3 max-md:mb-4">
               <RiseTitle key={view} text={TITLES[view]} />
-              {subs && (
-                <motion.div key={`sub-${curTab}`} className="min-w-0 max-w-full max-md:order-3" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5, ease: EXPO }}>
-                  <PillTabs
-                    variant="glass"
-                    label="In this section"
-                    value={view}
-                    onSelect={go}
-                    items={subs.map((x) => ({ id: x.id, label: x.label, locked: PAGES[x.id].full }))}
-                  />
-                </motion.div>
-              )}
             </div>
 
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={view} className={fillView ? "flex flex-col lg:min-h-0 lg:flex-1" : undefined} exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}>
                 {view === "dashboard" && <DashboardView storeName={storeName} onGo={go} toast={toast} />}
                 {view === "orders" && <OrdersView orders={orders} onOpen={setOpenOrder} />}
+                {view === "products" && <ProductsView />}
+                {view === "complaints" && <ComplaintsView />}
+                {view === "returns" && <ReturnsView />}
                 {view === "settings" && (
                   <SettingsView
                     theme={theme}
@@ -2847,7 +2295,6 @@ export default function CorbelDashboard({
                     team={team}
                   />
                 )}
-                {isFull(view) && <LockedView id={view} />}
               </motion.div>
             </AnimatePresence>
           </main>
