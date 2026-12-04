@@ -760,7 +760,7 @@ function Gauge({ score, scoreD }) {
     setLit((p) => (p === n ? p : n));
   });
   return (
-    <div className="relative mx-auto mt-0.5 w-full max-w-[290px]">
+    <div className="relative mx-auto mt-0.5 w-full max-w-[290px] @[1100px]:my-auto @[1100px]:max-w-[340px]">
       <svg viewBox="0 0 240 136" className="block h-auto w-full overflow-visible" role="img" aria-label={`Sales score ${score} of 100`}>
         <defs>
           <linearGradient id={`${id}g`} x1="0" x2="1" y1="0" y2="0">
@@ -832,8 +832,8 @@ function RevenueChart({ scope }) {
         <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Revenue <InfoDot text={`Monthly revenue. November and December ${YEAR} are the forecast.`} /></h2>
         <span className="cb-faint text-[12.5px] max-sm:order-3 max-sm:w-full">{money(total)} so far this year</span>
       </header>
-      <div className="relative pb-7">
-        <div ref={plotRef} className="relative h-[238px] max-sm:h-[210px]">
+      <div className="relative pb-7 @[1100px]:min-h-0 @[1100px]:flex-1">
+        <div ref={plotRef} className="relative h-[238px] max-sm:h-[210px] @[1100px]:h-full @[1100px]:min-h-[260px]">
           {/* y axis: five dashed lines, labels count to the new scale */}
           <div className="absolute inset-0 flex flex-col justify-between" aria-hidden="true">
             {Array.from({ length: 5 }, (_, i) => (
@@ -977,7 +977,7 @@ function DashboardView({ storeName, onGo, toast }) {
     toast(`Exported corbel-${label}-${YEAR}.csv`);
   };
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       <motion.div className="flex flex-wrap items-center justify-between gap-2.5" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.15 }}>
         <div className="max-sm:flex-1 max-sm:[&>div]:w-full">
           <Segmented tabs label="Sales channel" items={SCOPES} value={scope} onChange={setScope} />
@@ -993,8 +993,8 @@ function DashboardView({ storeName, onGo, toast }) {
         </div>
       </motion.div>
 
-      <div className="@container" role="tabpanel" aria-label={SCOPES.find((s) => s.id === scope)?.label}>
-        <div className="grid grid-cols-12 gap-4 max-sm:gap-3">
+      <div className="@container lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" role="tabpanel" aria-label={SCOPES.find((s) => s.id === scope)?.label}>
+        <div className="grid grid-cols-12 gap-4 max-sm:gap-3 @[1100px]:min-h-0 @[1100px]:flex-1 @[1100px]:grid-rows-[auto_minmax(280px,1fr)]">
           <section aria-label="Key figures" className="col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 @[760px]:grid-cols-4">
             <KpiTile i={0} tone="sky" label="Active sales" tip="Value of orders placed but not yet delivered." value={k.active} format={money} delta={k.activeD} more="See orders" onMore={() => onGo("orders")}>
               <MiniBars values={last3} delay={0.45} />
@@ -1010,7 +1010,7 @@ function DashboardView({ storeName, onGo, toast }) {
             </KpiTile>
           </section>
 
-          <Land i={1} className="cb-ocean col-span-12 flex flex-col p-5 max-sm:p-4 @[700px]:grid @[700px]:grid-cols-2 @[700px]:items-center @[700px]:gap-x-6 @[1100px]:col-span-4 @[1100px]:flex" label="Sales performance">
+          <Land i={1} className="cb-ocean col-span-12 flex flex-col p-5 max-sm:p-4 @[700px]:grid @[700px]:grid-cols-2 @[700px]:items-center @[700px]:gap-x-6 @[1100px]:col-span-4 @[1100px]:flex @[1100px]:h-full" label="Sales performance">
             <header className="mb-3.5 flex min-h-8 items-center @[700px]:col-span-2"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Sales performance <InfoDot text="A score out of 100 from revenue, orders and conversion against plan." /></h2></header>
             <Gauge score={k.score} scoreD={k.scoreD} />
             <div className="flex flex-col @[1100px]:contents">
@@ -1020,13 +1020,13 @@ function DashboardView({ storeName, onGo, toast }) {
                   <p className="cb-muted text-[12.5px]">{k.note[1]}</p>
                 </motion.div>
               </AnimatePresence>
-              <button type="button" onClick={() => onGo("workspace")} className="mt-auto inline-flex items-center gap-1.5 self-start pt-3.5 text-[12.5px] font-semibold underline decoration-[var(--cb-line-2)] underline-offset-[3px] hover:decoration-current">
+              <button type="button" onClick={() => onGo("workspace")} className="mt-auto inline-flex items-center gap-1.5 self-start pt-3.5 text-[12.5px] font-semibold underline decoration-[var(--cb-line-2)] underline-offset-[3px] hover:decoration-current @[1100px]:mt-0">
                 Improve your score <ArrowRight size={14} aria-hidden="true" />
               </button>
             </div>
           </Land>
 
-          <Land i={2} className="cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-8" label="Revenue">
+          <Land i={2} className="cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-8 @[1100px]:flex @[1100px]:h-full @[1100px]:min-h-0 @[1100px]:flex-col" label="Revenue">
             <RevenueChart scope={scope} />
           </Land>
         </div>
@@ -2666,6 +2666,7 @@ export default function CorbelDashboard({
   ];
   const subs = curTab ? SUBS[curTab] : undefined;
   const locked = isFull(view);
+  const fillView = locked || view === "dashboard";
 
   /* phones: the pages that are not on the dock live behind More */
   const inSheet = isFull(view) || view === "settings";
@@ -2812,7 +2813,7 @@ export default function CorbelDashboard({
             </div>
           </motion.header>
 
-          <main ref={mainRef} className={`cb-scroll min-w-0 flex-1 px-4 pb-[120px] sm:px-6 lg:overflow-y-auto lg:pb-10 lg:pl-[104px] lg:pr-7 ${locked ? "lg:flex lg:flex-col" : ""}`}>
+          <main ref={mainRef} className={`cb-scroll min-w-0 flex-1 px-4 pb-[120px] sm:px-6 lg:overflow-y-auto lg:pb-7 lg:pl-[104px] lg:pr-7 ${fillView ? "lg:flex lg:flex-col" : ""}`}>
             {/* page head: the title and the glass row of sub-pages */}
             <div className="mb-5 flex min-h-12 flex-wrap items-center gap-x-[clamp(20px,2.4vw,36px)] gap-y-3 max-md:mb-4">
               <RiseTitle key={view} text={TITLES[view]} />
@@ -2830,7 +2831,7 @@ export default function CorbelDashboard({
             </div>
 
             <AnimatePresence mode="wait" initial={false}>
-              <motion.div key={view} className={locked ? "flex flex-col lg:flex-1" : undefined} exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}>
+              <motion.div key={view} className={fillView ? "flex flex-col lg:min-h-0 lg:flex-1" : undefined} exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}>
                 {view === "dashboard" && <DashboardView storeName={storeName} onGo={go} toast={toast} />}
                 {view === "orders" && <OrdersView orders={orders} onOpen={setOpenOrder} />}
                 {view === "settings" && (
