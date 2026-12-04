@@ -32,6 +32,11 @@ const OrderSchema = z.object({
   invoiceNumber: z.string().nullable().optional(),
   invoiceUrl: z.string().nullable().optional(),
   paidAt: z.string().nullable().optional(),
+  refundId: z.string().nullable().optional(),
+  refundStatus: z.string().nullable().optional(),
+  refundAmount: z.number().nullable().optional(),
+  refundedAt: z.string().nullable().optional(),
+  stockRestored: z.boolean().optional(),
   items: z.array(OrderItemSchema),
   createdAt: z.string(),
 });
@@ -42,6 +47,9 @@ const PaymentStatusSchema = z.object({
   amount: z.number(),
   paymentStatus: z.string(),
   orderStatus: z.string(),
+  refundId: z.string().nullable().optional(),
+  refundStatus: z.string().nullable().optional(),
+  refundAmount: z.number().nullable().optional(),
   createdAt: z.string(),
 });
 
@@ -77,6 +85,9 @@ export const getPaymentStatusTool = createTool({
       amount: order.totalAmount,
       paymentStatus: order.paymentStatus,
       orderStatus: order.status,
+      refundId: order.refundId ?? null,
+      refundStatus: order.refundStatus ?? null,
+      refundAmount: order.refundAmount ?? null,
       createdAt: order.createdAt,
     };
   },

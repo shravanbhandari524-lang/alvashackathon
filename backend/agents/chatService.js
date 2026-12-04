@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import { z } from "zod";
-import { getSessionHistory, saveSessionHistory } from "../admin/opsStore.js";
+import {
+  appendChatMessages,
+  getSessionHistory,
+  saveSessionHistory,
+} from "../admin/opsStore.js";
 import { logEvent } from "../audit/logger.js";
 import { AppError } from "../middleware/error.middleware.js";
 import { buildAdminGraph, buildCustomerGraph } from "./agentGraph.js";
@@ -96,18 +100,21 @@ export async function handleChat({
   const existingSession = await getSessionHistory(sid);
 
   if (existingSession) {
-    if (existingSession.role !== auth.role) {
-      throw new AppError(
-        403,
-        "FORBIDDEN",
-        "Session belongs to a different role",
-      );
-    }
-    if (
-      auth.role === "customer" &&
-      existingSession.user_id &&
-      existingSession.user_id !== auth.userId
-    ) {
+    const ownerMismatch =
+      existingSession.role !== auth.role ||
+      (auth.userId && existingSession.user_id !== auth.userId) ||
+      (!auth.userId && Boolean(existingSession.user_id));
+
+    if (ownerMismatch) {
+      await logEvent({
+        actor: auth.userId || "unknown",
+        role: auth.role,
+        action: "auth:permission_denied",
+        source: "chatService",
+        input: { sessionId: sid },
+        output: { code: "FORBIDDEN", reason: "session_ownership_mismatch" },
+        status: "error",
+      });
       throw new AppError(
         403,
         "FORBIDDEN",
@@ -122,9 +129,28 @@ export async function handleChat({
       ? buildAdminGraph(auth, { overrideModels })
       : buildCustomerGraph(auth, { overrideModels });
 
-  const result = await graph.invoke({
-    messages: [...priorMessages, new HumanMessage(message)],
-  });
+  const threadId = `${auth.userId || auth.role}:${sid}`;
+  const checkpoint = await graph
+    .getState({ configurable: { thread_id: threadId } })
+    .catch(() => null);
+  const hasCheckpointedMsgs =
+    Array.isArray(checkpoint?.values?.messages) &&
+    checkpoint.values.messages.length > 0;
+
+  const result = await graph.invoke(
+    {
+      messages: hasCheckpointedMsgs
+        ? [new HumanMessage(message)]
+        : [...priorMessages, new HumanMessage(message)],
+      steps: [],
+      pendingApproval: null,
+      paymentRequest: null,
+      attachments: [],
+      rounds: 0,
+      errorMessage: null,
+    },
+    { configurable: { thread_id: threadId } },
+  );
 
   const reply = extractReplyText(result.messages || []);
   const updatedHistory = serializeTurns(
@@ -139,6 +165,16 @@ export async function handleChat({
     userId: auth.userId || null,
     messages: updatedHistory,
   });
+
+  await appendChatMessages({
+    sessionId: sid,
+    userId: auth.userId || null,
+    role: auth.role,
+    turns: [
+      { messageRole: "user", content: message },
+      { messageRole: "assistant", content: reply },
+    ],
+  }).catch(() => {});
 
   const payload = ChatResponseSchema.parse({
     sessionId: sid,

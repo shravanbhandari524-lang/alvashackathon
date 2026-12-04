@@ -52,7 +52,7 @@ export default function AuditPage() {
 
         <Empty
           title="Admin only"
-          description="Switch the role selector in the top bar to Admin to inspect audit events and the live stream."
+          description="Sign in with an owner/admin account to inspect audit events and the live stream."
         />
       </div>
     );

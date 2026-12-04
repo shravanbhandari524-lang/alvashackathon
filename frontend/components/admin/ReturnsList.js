@@ -95,7 +95,15 @@ export default function ReturnsList({
                     </td>
                   ) : null}
                   <td className="whitespace-nowrap px-4 py-3.5 text-right font-medium tabular-nums text-on-surface">
-                    {ret.refundAmount !== undefined ? formatINR(ret.refundAmount) : "—"}
+                    {ret.refundAmount !== undefined && ret.refundAmount !== null
+                      ? formatINR(ret.refundAmount)
+                      : "—"}
+                    {ret.refundStatus ? (
+                      <div className="text-[11px] font-normal text-on-surface-variant">
+                        {ret.refundStatus}
+                        {ret.refundId ? ` · ${ret.refundId}` : ""}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-right">
                     <StatusBadge status={ret.status} />

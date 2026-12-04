@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { AIMessage } from "@langchain/core/messages";
 import app from "../app.js";
 import supabase from "../db/db.js";
+import { createTestAuthSession } from "./_authHelper.js";
 import { handleChat } from "../agents/chatService.js";
 import { buildToolsForRole } from "../agents/langchainTools.js";
 import { createOrderTool } from "../tools/orders.tool.js";
@@ -45,14 +46,12 @@ const baseUrl = `http://127.0.0.1:${port}`;
 
 const tempProductIds = [];
 const tempOrderIds = [];
+let customerA;
+let customerB;
 
 try {
-  const { data: users } = await supabase
-    .from("users")
-    .select("id, owner_name")
-    .limit(2);
-  assert.ok(users?.length >= 2, "Need at least 2 seeded users");
-  const [customerA, customerB] = users;
+  customerA = await createTestAuthSession({ role: "customer", name: "B5 Customer A" });
+  customerB = await createTestAuthSession({ role: "customer", name: "B5 Customer B" });
 
   const { data: tempProds, error: pErr } = await supabase
     .from("products")
@@ -378,8 +377,7 @@ try {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-role": "customer",
-        "x-user-id": customerA.id,
+        ...customerA.headers,
       },
       body: JSON.stringify({ message: "What can you do?" }),
     });
@@ -397,6 +395,7 @@ try {
   if (tempProductIds.length > 0) {
     await supabase.from("products").delete().in("id", tempProductIds);
   }
+  await Promise.all([customerA?.cleanup(), customerB?.cleanup()]);
   await new Promise((resolve) => server.close(resolve));
 }
 

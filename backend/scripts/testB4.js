@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import app from "../app.js";
 import { env } from "../config/env.js";
 import supabase from "../db/db.js";
+import { createTestAuthSession } from "./_authHelper.js";
 import { createOrderTool } from "../tools/orders.tool.js";
 import { renderInvoicePdfBuffer } from "../invoices/invoiceService.js";
 
@@ -95,14 +96,12 @@ const baseUrl = `http://127.0.0.1:${port}`;
 
 const tempProductIds = [];
 const tempOrderIds = [];
+let customerA;
+let customerB;
 
 try {
-  const { data: users } = await supabase
-    .from("users")
-    .select("id, owner_name")
-    .limit(2);
-  assert.ok(users?.length >= 2, "Need at least 2 seeded users");
-  const [customerA, customerB] = users;
+  customerA = await createTestAuthSession({ role: "customer", name: "B4 Customer A" });
+  customerB = await createTestAuthSession({ role: "customer", name: "B4 Customer B" });
 
   const { data: tempProds, error: pInsErr } = await supabase
     .from("products")
@@ -166,7 +165,7 @@ try {
       .eq("id", notebook.id);
 
     const checkOrder = await http(baseUrl, "GET", `/api/orders/${order1.id}`, {
-      headers: { "x-role": "customer", "x-user-id": customerA.id },
+      headers: customerA.headers,
     });
     assert.equal(checkOrder.status, 200);
     assert.equal(checkOrder.json.items[0].unitPrice, 100);
@@ -176,7 +175,7 @@ try {
   let rzpOrder;
   await test("POST /api/payments/create creates Razorpay test order in paise", async () => {
     const res = await http(baseUrl, "POST", "/api/payments/create", {
-      headers: { "x-role": "customer", "x-user-id": customerA.id },
+      headers: customerA.headers,
       body: { orderId: order1.id },
     });
     assert.equal(res.status, 200, JSON.stringify(res.json));
@@ -189,7 +188,7 @@ try {
 
   await test("POST /api/payments/verify rejects invalid signature and leaves stock intact", async () => {
     const res = await http(baseUrl, "POST", "/api/payments/verify", {
-      headers: { "x-role": "customer", "x-user-id": customerA.id },
+      headers: customerA.headers,
       body: {
         razorpay_order_id: rzpOrder.razorpayOrderId,
         razorpay_payment_id: "pay_bad_sig_001",
@@ -215,7 +214,7 @@ try {
 
   await test("Valid verify marks paid, decrements stock once, creates transaction & invoice", async () => {
     const res = await http(baseUrl, "POST", "/api/payments/verify", {
-      headers: { "x-role": "customer", "x-user-id": customerA.id },
+      headers: customerA.headers,
       body: {
         razorpay_order_id: rzpOrder.razorpayOrderId,
         razorpay_payment_id: testPaymentId,
@@ -243,7 +242,7 @@ try {
 
   await test("Duplicate verify + duplicate webhook are idempotent (no double stock/tx)", async () => {
     const dupVerify = await http(baseUrl, "POST", "/api/payments/verify", {
-      headers: { "x-role": "customer", "x-user-id": customerA.id },
+      headers: customerA.headers,
       body: {
         razorpay_order_id: rzpOrder.razorpayOrderId,
         razorpay_payment_id: testPaymentId,
@@ -299,16 +298,16 @@ try {
 
   await test("GET /api/invoices/:orderId downloads PDF for owner and blocks other customers", async () => {
     const ownPdf = await http(baseUrl, "GET", `/api/invoices/${order1.id}`, {
-      headers: { "x-role": "customer", "x-user-id": customerA.id },
+      headers: customerA.headers,
     });
     assert.equal(ownPdf.status, 200);
     assert.ok(ownPdf.contentType.includes("application/pdf"));
     assert.equal(ownPdf.buffer.subarray(0, 5).toString("utf8"), "%PDF-");
 
     const otherPdf = await http(baseUrl, "GET", `/api/invoices/${order1.id}`, {
-      headers: { "x-role": "customer", "x-user-id": customerB.id },
+      headers: customerB.headers,
     });
-    assert.equal(otherPdf.status, 403);
+    assert.equal(otherPdf.status, 404);
   });
 
   await test("Stock changed before payment is caught by POST /api/payments/create", async () => {
@@ -327,7 +326,7 @@ try {
       .eq("id", notebook.id);
 
     const payCreate = await http(baseUrl, "POST", "/api/payments/create", {
-      headers: { "x-role": "customer", "x-user-id": customerA.id },
+      headers: customerA.headers,
       body: { orderId: order2.id },
     });
     assert.equal(payCreate.status, 409);
@@ -350,7 +349,7 @@ try {
       tempOrderIds.push(order3.id);
 
       const payCreate = await http(baseUrl, "POST", "/api/payments/create", {
-        headers: { "x-role": "customer", "x-user-id": customerA.id },
+        headers: customerA.headers,
         body: { orderId: order3.id },
       });
       assert.equal(payCreate.status, 200);
@@ -383,7 +382,7 @@ try {
       assert.equal(whRes.status, 200);
 
       const orderCheck = await http(baseUrl, "GET", `/api/orders/${order3.id}`, {
-        headers: { "x-role": "customer", "x-user-id": customerA.id },
+        headers: customerA.headers,
       });
       assert.equal(orderCheck.json.status, "pending_payment");
       assert.equal(orderCheck.json.paymentStatus, "failed");
@@ -407,6 +406,7 @@ try {
   if (tempProductIds.length > 0) {
     await supabase.from("products").delete().in("id", tempProductIds);
   }
+  await Promise.all([customerA?.cleanup(), customerB?.cleanup()]);
   await new Promise((resolve) => server.close(resolve));
 }
 

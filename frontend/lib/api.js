@@ -1,4 +1,5 @@
 import { ApiError, toErrorInfo } from "./errors.js";
+import { getCurrentAccessToken } from "./supabase.js";
 import { MOCK_USERS } from "./mocks/data.js";
 import {
   isMockStreamFailure,
@@ -15,6 +16,7 @@ import {
   mockGetAdminProducts,
   mockGetAdminReturns,
   mockGetAdminSummary,
+  mockGetAuthMe,
   mockGetOrderById,
   mockGetOrders,
   mockGetProducts,
@@ -41,6 +43,16 @@ let currentIdentity = {
   userId: defaultCustomer.id,
 };
 
+let currentAuthToken = null;
+
+export function setAuthToken(token) {
+  currentAuthToken = token ? String(token) : null;
+}
+
+export function getAuthToken() {
+  return currentAuthToken;
+}
+
 export function setApiIdentity({ role, userId }) {
   currentIdentity = {
     role: role === "admin" ? "admin" : "customer",
@@ -65,11 +77,10 @@ export function getApiBaseUrl() {
   return getBaseUrl();
 }
 
-function buildHeaders(extraHeaders = {}, identityOverride = null) {
-  const identity = identityOverride || currentIdentity;
+async function buildHeaders(extraHeaders = {}, tokenOverride = null) {
+  const token = tokenOverride || currentAuthToken || (await getCurrentAccessToken());
   return {
-    "x-role": identity.role,
-    "x-user-id": identity.userId,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...extraHeaders,
   };
 }
@@ -185,7 +196,7 @@ async function request(path, options = {}) {
     totalTimeoutMs = Math.max(timeoutMs, DEFAULT_TOTAL_TIMEOUT_MS),
     maxRetries = method === "GET" ? DEFAULT_MAX_RETRIES : 0,
     responseType = "json",
-    identityOverride = null,
+    tokenOverride = null,
   } = options;
 
   const baseUrl = getBaseUrl();
@@ -212,9 +223,9 @@ async function request(path, options = {}) {
     const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
 
     try {
-      const requestHeaders = buildHeaders(
+      const requestHeaders = await buildHeaders(
         body !== undefined ? { "Content-Type": "application/json", ...headers } : headers,
-        identityOverride
+        tokenOverride
       );
 
       const response = await fetch(url, {
@@ -305,6 +316,13 @@ export async function checkHealth() {
     return { status: "ok", supabase: "mock", timestamp: new Date().toISOString() };
   }
   return request("/api/health", { maxRetries: 0 });
+}
+
+export async function getAuthMe(tokenOverride = null) {
+  if (isMockMode()) {
+    return mockGetAuthMe(getApiIdentity());
+  }
+  return request("/api/auth/me", { maxRetries: 0, tokenOverride });
 }
 
 // Chat (both roles)
@@ -575,9 +593,10 @@ export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
     }, STREAM_CONNECT_TIMEOUT_MS);
 
     try {
+      const streamHeaders = await buildHeaders({ Accept: "text/event-stream" });
       const response = await fetch(url, {
         method: "GET",
-        headers: buildHeaders({ Accept: "text/event-stream" }),
+        headers: streamHeaders,
         signal: controller.signal,
       });
 

@@ -190,7 +190,7 @@ export default function DashboardPage() {
 
         <Empty
           title="Admin only"
-          description="Switch the role selector in the top bar to Admin to manage stock, prices, alerts, complaints, and returns."
+          description="Sign in with an owner/admin account to manage stock, prices, alerts, complaints, and returns."
         />
       </div>
     );

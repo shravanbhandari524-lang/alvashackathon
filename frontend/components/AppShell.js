@@ -1,31 +1,44 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import RoleSwitcher from "@/components/RoleSwitcher";
+import { usePathname, useRouter } from "next/navigation";
+import Loading from "@/components/Loading";
 import { getApiBaseUrl, isMockMode } from "@/lib/api";
-import { useRole } from "@/lib/role-context";
+import { useAuth } from "@/lib/role-context";
+
+const PUBLIC_ROUTES = new Set(["/login", "/signup", "/auth/callback"]);
+const ADMIN_ROUTES = ["/dashboard", "/approvals", "/audit"];
 
 const NAV_BY_ROLE = {
   customer: [
+    { href: "/", label: "Catalog" },
     { href: "/chat", label: "Chat" },
     { href: "/orders", label: "Orders" },
   ],
   admin: [
     { href: "/dashboard", label: "Dashboard" },
-    { href: "/chat", label: "Chat" },
+    { href: "/chat", label: "Admin Chat" },
     { href: "/approvals", label: "Approvals" },
     { href: "/audit", label: "Audit" },
   ],
 };
+
+function isAdminRoute(pathname) {
+  return ADMIN_ROUTES.some(
+    (prefix) => pathname === prefix || pathname?.startsWith(`${prefix}/`)
+  );
+}
 
 function RoleNav({ items }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Primary navigation" className="flex items-center gap-2">
       {items.map((item) => {
-        const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
+        const active =
+          item.href === "/"
+            ? pathname === "/"
+            : pathname === item.href || pathname?.startsWith(`${item.href}/`);
         return (
           <Link
             key={item.href}
@@ -44,11 +57,84 @@ function RoleNav({ items }) {
   );
 }
 
-export default function AppShell({ children }) {
-  const { role, userId } = useRole();
-  const navItems = NAV_BY_ROLE[role] || NAV_BY_ROLE.customer;
+function AppShellInner({ children }) {
+  const pathname = usePathname() || "/";
+  const router = useRouter();
+  const { status, role, user, signOut } = useAuth();
   const mocksEnabled = isMockMode();
   const baseUrl = getApiBaseUrl();
+
+  const isPublic = PUBLIC_ROUTES.has(pathname);
+  const requiresAdmin = isAdminRoute(pathname);
+  const navItems = NAV_BY_ROLE[role] || NAV_BY_ROLE.customer;
+
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" && mocksEnabled) {
+      console.warn(
+        "[startup-warning] NEXT_PUBLIC_USE_MOCKS=true is enabled in a production build. Disable mocks for live runs."
+      );
+    }
+  }, [mocksEnabled]);
+
+  useEffect(() => {
+    if (status === "unauthenticated" && !isPublic) {
+      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    }
+  }, [status, isPublic, pathname, router]);
+
+  async function handleSignOut() {
+    await signOut();
+    router.replace("/login");
+  }
+
+  let content = children;
+  if (!isPublic) {
+    if (status === "loading") {
+      content = (
+        <div className="py-12">
+          <Loading label="Checking your session..." />
+        </div>
+      );
+    } else if (status === "unauthenticated") {
+      content = (
+        <div className="py-12">
+          <Loading label="Redirecting to login..." />
+        </div>
+      );
+    } else if (requiresAdmin && role !== "admin") {
+      content = (
+        <div className="mx-auto max-w-lg rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wide text-red-700">
+            403 Forbidden
+          </p>
+          <h1 className="mt-1 text-xl font-semibold text-slate-900">
+            Admin Access Required
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            This page is restricted to the store owner account. You are signed in as{" "}
+            <span className="font-medium text-slate-900">
+              {user?.email || user?.name || "customer"}
+            </span>
+            .
+          </p>
+          <div className="mt-5 flex justify-center gap-3">
+            <Link
+              href="/chat"
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              Go to Customer Chat
+            </Link>
+            <Link
+              href="/orders"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              My Orders
+            </Link>
+          </div>
+        </div>
+      );
+    }
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -71,39 +157,102 @@ export default function AppShell({ children }) {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
           <div className="flex items-center gap-6">
-            <Link href="/" className="text-base font-semibold text-slate-900">
-              Ops Copilot
+            <Link
+              href={status === "authenticated" ? (role === "admin" ? "/dashboard" : "/") : "/login"}
+              className="text-base font-semibold text-slate-900"
+            >
+              Asha Traders — Ops Copilot
             </Link>
 
-            <Suspense
-              fallback={
-                <nav aria-label="Primary navigation" className="flex items-center gap-2">
-                  {navItems.map((item) => (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className="rounded px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-                    >
-                      {item.label}
-                    </Link>
-                  ))}
-                </nav>
-              }
-            >
-              <RoleNav items={navItems} />
-            </Suspense>
+            {status === "authenticated" ? (
+              <Suspense
+                fallback={
+                  <nav aria-label="Primary navigation" className="flex items-center gap-2">
+                    {navItems.map((item) => (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        className="rounded px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        {item.label}
+                      </Link>
+                    ))}
+                  </nav>
+                }
+              >
+                <RoleNav items={navItems} />
+              </Suspense>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <RoleSwitcher />
-            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-1 font-mono text-xs text-slate-600">
-              x-role: {role} | x-user-id: {userId}
-            </span>
+            {status === "authenticated" && user ? (
+              <>
+                <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs text-slate-700">
+                  <span className="font-medium text-slate-900">
+                    {user.name || user.email}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-semibold uppercase tracking-wide ${
+                      role === "admin"
+                        ? "bg-teal-100 text-teal-900"
+                        : "bg-slate-200 text-slate-700"
+                    }`}
+                  >
+                    {role}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Sign Out
+                </button>
+              </>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/login"
+                  className={`rounded px-3 py-1.5 text-xs font-medium ${
+                    pathname === "/login"
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  Sign In
+                </Link>
+                <Link
+                  href="/signup"
+                  className={`rounded px-3 py-1.5 text-xs font-medium ${
+                    pathname === "/signup"
+                      ? "bg-slate-900 text-white"
+                      : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  Sign Up
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 py-6">{content}</main>
     </div>
+  );
+}
+
+export default function AppShell({ children }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-50 px-4 py-12">
+          <Loading label="Loading..." />
+        </div>
+      }
+    >
+      <AppShellInner>{children}</AppShellInner>
+    </Suspense>
   );
 }

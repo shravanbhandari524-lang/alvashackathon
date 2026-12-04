@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../middleware/role.middleware.js";
+import { paymentRateLimiter } from "../middleware/rateLimit.middleware.js";
 import {
   createRazorpayOrder,
   handleWebhook,
@@ -22,6 +23,7 @@ const VerifyPaymentSchema = z.object({
 paymentsRouter.post(
   "/create",
   requireAuth(["customer", "admin"]),
+  paymentRateLimiter,
   async (req, res, next) => {
     try {
       const { orderId } = CreatePaymentSchema.parse(req.body);
@@ -36,6 +38,7 @@ paymentsRouter.post(
 paymentsRouter.post(
   "/verify",
   requireAuth(["customer", "admin"]),
+  paymentRateLimiter,
   async (req, res, next) => {
     try {
       const payload = VerifyPaymentSchema.parse(req.body);

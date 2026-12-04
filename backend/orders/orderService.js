@@ -1,9 +1,12 @@
 import supabase from "../db/db.js";
+import { env } from "../config/env.js";
 import { runExternal } from "../db/query.js";
 import { logEvent } from "../audit/logger.js";
 import { AppError } from "../middleware/error.middleware.js";
 
 const DEFAULT_GST_RATE = 0.05;
+let lastExpiryCheckAt = 0;
+const EXPIRY_THROTTLE_MS = 30_000;
 
 export function isOrdersTableMissing(error) {
   if (!error) return false;
@@ -26,7 +29,6 @@ export function mapOrderRow(row) {
         name: item.name || item.productName || "Item",
       }))
     : [];
-  const isPaid = row.payment_status === "paid";
   return {
     id: row.id,
     userId: row.user_id ?? null,
@@ -40,8 +42,20 @@ export function mapOrderRow(row) {
     razorpayOrderId: row.razorpay_order_id ?? null,
     razorpayPaymentId: row.razorpay_payment_id ?? null,
     invoiceNumber: row.invoice_number ?? null,
-    invoiceUrl: isPaid ? `/api/invoices/${row.id}` : null,
+    invoiceUrl:
+      row.payment_status === "paid" || row.payment_status === "refunded"
+        ? `/api/invoices/${row.id}`
+        : null,
     paidAt: row.paid_at ?? null,
+    refundId: row.refund_id ?? null,
+    refundStatus: row.refund_status ?? null,
+    refundAmount:
+      row.refund_amount !== null && row.refund_amount !== undefined
+        ? Number(row.refund_amount)
+        : null,
+    refundedAt: row.refunded_at ?? null,
+    stockRestored: Boolean(row.stock_restored),
+    expiresAt: row.expires_at ?? null,
     items,
     createdAt: String(row.created_at),
   };
@@ -275,8 +289,57 @@ export function assertOrderScope(auth) {
   }
 }
 
+/**
+ * Mark unpaid pending_payment orders older than PENDING_ORDER_EXPIRY_MINUTES as 'expired'.
+ * Best-effort and idempotent; safe to call periodically or before checkout.
+ */
+export async function expireStalePendingOrders({ force = false, expiryMinutes = env.pendingOrderExpiryMinutes } = {}) {
+  const nowMs = Date.now();
+  if (!force && nowMs - lastExpiryCheckAt < EXPIRY_THROTTLE_MS) {
+    return { expiredCount: 0, skipped: true };
+  }
+  lastExpiryCheckAt = nowMs;
+
+  const cutoffIso = new Date(nowMs - expiryMinutes * 60_000).toISOString();
+  const { data, error } = await runExternal(
+    () =>
+      supabase
+        .from("orders")
+        .update({ status: "expired", payment_status: "expired" })
+        .eq("status", "pending_payment")
+        .eq("payment_status", "pending")
+        .lt("created_at", cutoffIso)
+        .select("id, user_id"),
+    { label: "supabase:expire_pending_orders" },
+  );
+
+  if (error) {
+    if (isOrdersTableMissing(error)) {
+      return { expiredCount: 0 };
+    }
+    console.error("[orders] expireStalePendingOrders error:", error.message);
+    return { expiredCount: 0 };
+  }
+
+  const expiredRows = data || [];
+  if (expiredRows.length > 0) {
+    await logEvent({
+      actor: "system",
+      role: "system",
+      action: "order:expired_batch",
+      source: "orderService",
+      input: { expiryMinutes, cutoffIso },
+      output: { expiredCount: expiredRows.length, orderIds: expiredRows.map((r) => r.id).slice(0, 20) },
+      status: "ok",
+    });
+  }
+
+  return { expiredCount: expiredRows.length };
+}
+
 export async function listOrdersScoped(auth, limit = 50) {
   assertOrderScope(auth);
+  await expireStalePendingOrders();
 
   // Query orders table (if applied) and unlinked legacy transactions
   const [ordersRes, txRes] = await Promise.all([
@@ -329,7 +392,11 @@ export async function getOrderByIdScoped(orderId, auth) {
   assertOrderScope(auth);
 
   const { data: orderRow, error: oErr } = await runExternal(
-    () => supabase.from("orders").select("*").eq("id", orderId).maybeSingle(),
+    () => {
+      let q = supabase.from("orders").select("*").eq("id", orderId);
+      if (auth.role === "customer") q = q.eq("user_id", auth.userId);
+      return q.maybeSingle();
+    },
     { label: "supabase:get_order_row" },
   );
 
@@ -338,24 +405,19 @@ export async function getOrderByIdScoped(orderId, auth) {
   }
 
   if (orderRow) {
-    if (auth.role === "customer" && orderRow.user_id !== auth.userId) {
-      throw new AppError(
-        403,
-        "FORBIDDEN",
-        "You do not have permission to view this order",
-      );
-    }
     return mapOrderRow(orderRow);
   }
 
   // Fallback to legacy transactions table (for B2 seeded rows)
   const { data: txRow, error: txErr } = await runExternal(
-    () =>
-      supabase
+    () => {
+      let q = supabase
         .from("transactions")
         .select("*, products(id, name, unit)")
-        .eq("id", orderId)
-        .maybeSingle(),
+        .eq("id", orderId);
+      if (auth.role === "customer") q = q.eq("user_id", auth.userId);
+      return q.maybeSingle();
+    },
     { label: "supabase:get_legacy_transaction" },
   );
 
@@ -363,14 +425,8 @@ export async function getOrderByIdScoped(orderId, auth) {
     throw new AppError(502, "DB_ERROR", `Failed to fetch order: ${txErr.message}`);
   }
   if (!txRow) {
+    // Return 404 (never 403) so order existence does not leak across customers
     throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
-  }
-  if (auth.role === "customer" && txRow.user_id !== auth.userId) {
-    throw new AppError(
-      403,
-      "FORBIDDEN",
-      "You do not have permission to view this order",
-    );
   }
   return mapLegacyTransactionRow(txRow);
 }

@@ -283,4 +283,92 @@ export const SUPPLEMENT = [
       ["गेहूं", "hi"],
     ],
   ],
+  [
+    "Turmeric",
+    "kg",
+    [
+      ["haldi", "hi-latn"],
+      ["haldi powder", "hi-latn"],
+    ],
+  ],
+  [
+    "Wheat Flour",
+    "kg",
+    [
+      ["atta", "hi-latn"],
+      ["aata", "hi-latn"],
+      ["gehu ka atta", "hi-latn"],
+    ],
+  ],
+  [
+    "Gram Flour",
+    "kg",
+    [
+      ["besan", "hi-latn"],
+    ],
+  ],
+  [
+    "Cumin seeds",
+    "kg",
+    [
+      ["jeera", "hi-latn"],
+      ["jira", "hi-latn"],
+    ],
+  ],
+  [
+    "Green Gram",
+    "kg",
+    [
+      ["moong dal", "hi-latn"],
+      ["mung dal", "hi-latn"],
+    ],
+  ],
+  [
+    "Red Gram",
+    "kg",
+    [
+      ["toor dal", "hi-latn"],
+      ["tur dal", "hi-latn"],
+      ["arhar dal", "hi-latn"],
+    ],
+  ],
+  [
+    "Black Gram",
+    "kg",
+    [
+      ["urad dal", "hi-latn"],
+    ],
+  ],
+  [
+    "Bengal Gram",
+    "kg",
+    [
+      ["chana dal", "hi-latn"],
+    ],
+  ],
+  [
+    "Kidney beans",
+    "kg",
+    [
+      ["rajma", "hi-latn"],
+    ],
+  ],
+  [
+    "A4 sheets",
+    "ream",
+    [
+      ["A4 paper", "en"],
+      ["a4 rim", "hi-latn"],
+      ["printing paper", "en"],
+    ],
+  ],
+  [
+    "Ball Pen Box",
+    "box",
+    [
+      ["ball pen", "en"],
+      ["blue pen box", "en"],
+      ["pen box", "en"],
+    ],
+  ],
 ];

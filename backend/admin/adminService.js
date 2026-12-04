@@ -6,7 +6,8 @@ import { runExternal } from "../db/query.js";
 import { logEvent } from "../audit/logger.js";
 import { AppError } from "../middleware/error.middleware.js";
 import { refreshIndex } from "../tools/match.js";
-import { isOrdersTableMissing } from "../orders/orderService.js";
+import { getOrderByIdScoped, isOrdersTableMissing } from "../orders/orderService.js";
+import { refundPaidOrder } from "../payments/razorpayService.js";
 import {
   getRowById,
   listRows,
@@ -407,7 +408,7 @@ export async function getLowStockAlerts({ actor = "admin" } = {}) {
   return alerts;
 }
 
-function mapApprovalRow(row) {
+export function mapApprovalRow(row) {
   return {
     ...row,
     requestedBy: row.requested_by ?? "customer",
@@ -416,7 +417,7 @@ function mapApprovalRow(row) {
   };
 }
 
-function mapComplaintRow(row, userMap = new Map()) {
+export function mapComplaintRow(row, userMap = new Map()) {
   const replies = row.admin_reply
     ? [{ message: row.admin_reply, at: row.replied_at || row.created_at }]
     : [];
@@ -430,14 +431,20 @@ function mapComplaintRow(row, userMap = new Map()) {
   };
 }
 
-function mapReturnRow(row) {
+export function mapReturnRow(row) {
   return {
     ...row,
     orderId: row.order_id,
     item: row.item_name || "Order cancellation",
     quantity: 1,
     policyOutcome: row.policy_citation || null,
-    refundAmount: null,
+    refundId: row.refund_id ?? null,
+    refundStatus: row.refund_status ?? null,
+    refundAmount:
+      row.refund_amount !== null && row.refund_amount !== undefined
+        ? Number(row.refund_amount)
+        : null,
+    refundedAt: row.refunded_at ?? null,
     createdAt: row.created_at,
   };
 }
@@ -501,6 +508,7 @@ export async function decideApproval({
   decision,
   note = "",
   actor = "admin",
+  overrideRazorpay = null,
 }) {
   const approval = await getRowById("approvals", approvalId);
   if (!approval) {
@@ -522,21 +530,77 @@ export async function decideApproval({
     decided_at: new Date().toISOString(),
   });
 
-  // Sync linked return / cancellation order status
-  const returnId = approval.details?.returnId;
-  const orderId = approval.details?.orderId;
+  // Sync linked return / cancellation order status and process Razorpay refund when paid
+  const returnId = approval.details?.returnId || null;
+  const orderId = approval.details?.orderId || null;
+  let refund = null;
+  let updatedDetails = approval.details && typeof approval.details === "object"
+    ? { ...approval.details }
+    : {};
+
   if (returnId) {
     await updateRowById("returns", returnId, { status: nextStatus });
   }
-  if (decision === "approve" && approval.kind === "cancellation" && orderId) {
-    await runExternal(
-      () =>
-        supabase
-          .from("orders")
-          .update({ status: "cancelled" })
-          .eq("id", orderId),
-      { label: "supabase:cancel_order_on_approval" },
-    );
+
+  if (
+    decision === "approve" &&
+    (approval.kind === "cancellation" || approval.kind === "return") &&
+    orderId
+  ) {
+    let order = null;
+    try {
+      order = await getOrderByIdScoped(orderId, { role: "admin", userId: null });
+    } catch {
+      order = null;
+    }
+
+    if (order && (order.paymentStatus === "paid" || order.paymentStatus === "refunded") && order.razorpayPaymentId) {
+      const shouldRestoreStock =
+        approval.kind === "cancellation" || approval.details?.isOpened === false;
+      try {
+        refund = await refundPaidOrder({
+          orderId,
+          returnId,
+          reason: approval.details?.reason || note || approval.kind,
+          restoreStock: shouldRestoreStock,
+          actor,
+          overrideRazorpay,
+        });
+        updatedDetails = {
+          ...updatedDetails,
+          refundId: refund.refundId,
+          refundStatus: refund.refundStatus,
+          refundAmount: refund.refundAmount,
+          stockRestored: refund.stockRestored,
+        };
+      } catch (refundErr) {
+        refund = {
+          refundStatus: "failed",
+          error: refundErr?.message || "Refund failed",
+        };
+        updatedDetails = {
+          ...updatedDetails,
+          refundStatus: "failed",
+          refundError: refundErr?.message || "Refund failed",
+        };
+        if (returnId) {
+          try {
+            await updateRowById("returns", returnId, { refund_status: "failed" });
+          } catch {}
+        }
+      }
+      await updateRowById("approvals", approvalId, { details: updatedDetails });
+      updated.details = updatedDetails;
+    } else if (approval.kind === "cancellation") {
+      await runExternal(
+        () =>
+          supabase
+            .from("orders")
+            .update({ status: "cancelled" })
+            .eq("id", orderId),
+        { label: "supabase:cancel_order_on_approval" },
+      );
+    }
   }
 
   await logEvent({
@@ -545,11 +609,17 @@ export async function decideApproval({
     action: "admin:decide_approval",
     source: "adminService",
     input: { approvalId, decision, note },
-    output: { status: nextStatus, kind: approval.kind },
+    output: {
+      status: nextStatus,
+      kind: approval.kind,
+      ...(refund ? { refundStatus: refund.refundStatus, refundId: refund.refundId } : {}),
+    },
     status: "ok",
   });
 
-  return mapApprovalRow(updated);
+  const mapped = mapApprovalRow(updated);
+  if (refund) mapped.refund = refund;
+  return mapped;
 }
 
 export async function getDailySummary({ date } = {}) {

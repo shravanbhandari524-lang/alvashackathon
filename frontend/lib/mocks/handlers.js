@@ -47,6 +47,19 @@ export function setMockError(errorSpec) {
     : null;
 }
 
+export async function mockGetAuthMe(identity) {
+  await delay(60);
+  const role = identity?.role === "admin" ? "admin" : "customer";
+  return {
+    id: identity?.userId || "cust-1",
+    authUserId: identity?.userId || "cust-1",
+    email: role === "admin" ? "owner@ashatraders.test" : "buyer@example.test",
+    name: role === "admin" ? "Asha (Owner)" : "Demo Buyer",
+    businessName: role === "admin" ? "Asha Traders" : "Demo Kirana Store",
+    role,
+  };
+}
+
 function maybeThrowForcedError() {
   if (state.forcedError) {
     const err = state.forcedError;

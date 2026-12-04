@@ -7,7 +7,9 @@ import { AIMessage } from "@langchain/core/messages";
 import app from "../app.js";
 import { env } from "../config/env.js";
 import supabase from "../db/db.js";
+import { createTestAuthSession } from "./_authHelper.js";
 import { handleChat } from "../agents/chatService.js";
+import { refundPaidOrder } from "../payments/razorpayService.js";
 import { checkStockTool } from "../tools/products.tool.js";
 import { createComplaintTool, requestReturnTool } from "../tools/support.tool.js";
 
@@ -64,13 +66,18 @@ const baseUrl = process.env.BASE_URL || `http://127.0.0.1:${port}`;
 
 const tempProductIds = [];
 const tempOrderIds = [];
+let custSession;
+let custSessionB;
+let adminSession;
 
 try {
-  const { data: users } = await supabase.from("users").select("id").limit(1);
-  assert.ok(users?.length >= 1, "Need at least 1 user in Supabase");
-  const customerId = users[0].id;
-  const custHeaders = { "x-role": "customer", "x-user-id": customerId };
-  const adminHeaders = { "x-role": "admin" };
+  custSession = await createTestAuthSession({ role: "customer", name: "E2E Customer" });
+  custSessionB = await createTestAuthSession({ role: "customer", name: "E2E Customer B" });
+  adminSession = await createTestAuthSession({ role: "admin", name: "E2E Admin" });
+  const customerId = custSession.id;
+  const custHeaders = custSession.headers;
+  const custBHeaders = custSessionB.headers;
+  const adminHeaders = adminSession.headers;
 
   // Seed 2 demo products via Admin REST
   const p1Res = await api(baseUrl, "POST", "/api/admin/products", {
@@ -101,7 +108,10 @@ try {
   const oosMarker = p2Res.json;
   tempProductIds.push(oosMarker.id);
 
-  await scenario("Security: customer is blocked (403) from admin routes", async () => {
+  await scenario("Security: missing JWT is 401 and customer is blocked (403) from admin routes", async () => {
+    const unauth = await api(baseUrl, "GET", "/api/orders");
+    assert.equal(unauth.status, 401);
+
     for (const [m, p] of [
       ["GET", "/api/admin/products"],
       ["GET", "/api/admin/alerts"],
@@ -114,9 +124,11 @@ try {
   });
 
   let happyOrderId = null;
+  let happyChatSessionId = null;
 
   await scenario("Scenario 1 (Happy path): Hinglish order -> confirm -> Razorpay test pay -> PDF invoice -> stock & tx updated", async () => {
     const sid = `e2e-happy-${Date.now()}`;
+    happyChatSessionId = sid;
     const m1 = scriptedModel((_msgs, round) => {
       if (round === 1) {
         return new AIMessage({
@@ -385,6 +397,71 @@ try {
     assert.equal(delRes.status, 200);
     assert.equal(delRes.json.isDeleted, true);
   });
+
+  await scenario("Scenario 5 (Isolation, Abuse Control & Idempotent Refund): 404 cross-user reads, 403 session reuse, 1000-char limit & single refund", async () => {
+    const otherOrder = await api(baseUrl, "GET", `/api/orders/${happyOrderId}`, {
+      headers: custBHeaders,
+    });
+    assert.equal(otherOrder.status, 404, `Expected 404, got ${otherOrder.status}`);
+
+    const otherInvoice = await api(baseUrl, "GET", `/api/invoices/${happyOrderId}`, {
+      headers: custBHeaders,
+    });
+    assert.equal(otherInvoice.status, 404, `Expected 404, got ${otherInvoice.status}`);
+
+    const hijackChat = await api(baseUrl, "POST", "/api/chat", {
+      headers: custBHeaders,
+      body: { sessionId: happyChatSessionId, message: "Show my order" },
+    });
+    assert.equal(hijackChat.status, 403, `Expected 403 on cross-user session reuse, got ${hijackChat.status}`);
+
+    const otherComplaint = await createComplaintTool.execute(
+      { orderId: happyOrderId, itemName: "__E2E Demo Notebook__", issue: "Probe" },
+      { role: "customer", userId: custSessionB.id },
+    );
+    assert.equal(otherComplaint.ok, false);
+    assert.equal(otherComplaint.error.code, "ORDER_NOT_FOUND");
+
+    const tooLong = await api(baseUrl, "POST", "/api/chat", {
+      headers: custHeaders,
+      body: { message: "a".repeat(1001) },
+    });
+    assert.equal(tooLong.status, 400);
+    assert.equal(tooLong.json.error.code, "VALIDATION_ERROR");
+
+    // Idempotent test-mode refund verification
+    let refundCalls = 0;
+    const mockRzp = {
+      payments: {
+        refund: async (paymentId, params) => {
+          refundCalls++;
+          assert.ok(paymentId && params.amount > 0);
+          return { id: `rfnd_e2e_${Date.now()}`, status: "processed", amount: params.amount };
+        },
+      },
+    };
+    const r1 = await refundPaidOrder({
+      orderId: happyOrderId,
+      reason: "E2E verified refund",
+      restoreStock: true,
+      actor: adminSession.id,
+      overrideRazorpay: mockRzp,
+    });
+    assert.equal(r1.alreadyRefunded, false);
+    assert.equal(r1.refundStatus, "processed");
+    assert.equal(refundCalls, 1);
+
+    const r2 = await refundPaidOrder({
+      orderId: happyOrderId,
+      reason: "Duplicate refund attempt",
+      restoreStock: true,
+      actor: adminSession.id,
+      overrideRazorpay: mockRzp,
+    });
+    assert.equal(r2.alreadyRefunded, true);
+    assert.ok(r2.refundId);
+    assert.equal(refundCalls, 1, "Refund gateway must not be called twice");
+  });
 } finally {
   if (tempOrderIds.length > 0) {
     await supabase.from("transactions").delete().in("order_id", tempOrderIds);
@@ -396,6 +473,7 @@ try {
   if (tempProductIds.length > 0) {
     await supabase.from("products").delete().in("id", tempProductIds);
   }
+  await Promise.all([custSession?.cleanup(), custSessionB?.cleanup(), adminSession?.cleanup()]);
   await new Promise((resolve) => server.close(resolve));
 }
 

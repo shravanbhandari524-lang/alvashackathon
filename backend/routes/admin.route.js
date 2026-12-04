@@ -20,11 +20,18 @@ import {
   subscribeAuditEvents,
 } from "../audit/logger.js";
 import { requireAuth } from "../middleware/role.middleware.js";
+import { AppError } from "../middleware/error.middleware.js";
 
 const adminRouter = Router();
 
 // Enforce admin role on every /api/admin/* route
 adminRouter.use(requireAuth(["admin"]));
+adminRouter.use((req, _res, next) => {
+  if (req.user?.role !== "admin") {
+    return next(new AppError(403, "FORBIDDEN", "Admin role required"));
+  }
+  return next();
+});
 
 const UuidSchema = z.string().uuid("id must be a valid UUID");
 

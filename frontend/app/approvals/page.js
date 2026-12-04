@@ -93,7 +93,7 @@ export default function ApprovalsPage() {
 
         <Empty
           title="Admin only"
-          description="Switch the role selector in the top bar to Admin to review and decide pending approvals."
+          description="Sign in with an owner/admin account to review and decide pending approvals."
         />
       </div>
     );

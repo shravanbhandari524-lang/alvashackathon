@@ -124,7 +124,7 @@ export function renderInvoicePdfBuffer(order, seller = null) {
 export async function getInvoicePdf(orderId, auth) {
   const order = await getOrderByIdScoped(orderId, auth);
 
-  if (order.paymentStatus !== "paid") {
+  if (order.paymentStatus !== "paid" && order.paymentStatus !== "refunded") {
     throw new AppError(
       409,
       "ORDER_NOT_PAID",

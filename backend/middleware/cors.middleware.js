@@ -1,27 +1,33 @@
 import { env } from "../config/env.js";
 
-const DEFAULT_ORIGINS = new Set([
+const DEV_ORIGINS = new Set([
   "http://localhost:3000",
   "http://127.0.0.1:3000",
-  "https://aquavern.com",
-  "https://www.aquavern.com",
-  "https://backend.aquavern.com",
-  "https://alvashackathon.onrender.com",
 ]);
 
-/** Allow frontend origins (and custom CORS_ORIGINS) with x-role and x-user-id headers. */
-export function corsMiddleware(req, res, next) {
-  const origin = req.headers.origin;
-  const allowed =
-    env.corsOrigins.includes("*") ||
-    (origin && (DEFAULT_ORIGINS.has(origin) || env.corsOrigins.includes(origin)));
+const DEFAULT_PROD_ORIGINS = new Set([
+  "https://alvashackathon-frontend.vercel.app",
+  "https://aquavern.com",
+  "https://www.aquavern.com",
+]);
 
-  if (origin && (allowed || env.corsOrigins.length === 0)) {
-    // Allow configured/default origins, or *.onrender.com / *.vercel.app frontend URLs
-    if (
-      allowed ||
-      /^https:\/\/[a-z0-9-]+\.(onrender\.com|vercel\.app)$/i.test(origin)
-    ) {
+function normalizeOrigin(origin) {
+  return String(origin || "").trim().replace(/\/+$/, "");
+}
+
+/**
+ * Strict CORS middleware: allows configured FRONTEND_URL / CORS_ORIGINS,
+ * plus known frontend domains (or localhost in non-production).
+ */
+export function corsMiddleware(req, res, next) {
+  const origin = normalizeOrigin(req.headers.origin);
+  if (origin) {
+    const hasConfigured = env.corsOrigins.length > 0;
+    const isConfigured = env.corsOrigins.includes(origin);
+    const isDevLocal = env.nodeEnv !== "production" && DEV_ORIGINS.has(origin);
+    const isDefaultProd = !hasConfigured && DEFAULT_PROD_ORIGINS.has(origin);
+
+    if (isConfigured || isDevLocal || isDefaultProd) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
     }
@@ -30,7 +36,7 @@ export function corsMiddleware(req, res, next) {
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
   res.setHeader(
     "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, x-role, x-user-id",
+    "Content-Type, Authorization",
   );
   res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
 

@@ -48,7 +48,7 @@ export function subscribeAuditEvents(listener) {
   return () => auditEmitter.off("event", listener);
 }
 
-function toSummaryString(val) {
+export function toSummaryString(val) {
   if (val === null || val === undefined) return "";
   if (typeof val === "string") return val;
   try {

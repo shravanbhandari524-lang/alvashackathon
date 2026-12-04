@@ -257,9 +257,9 @@ export function buildToolsForRole(auth) {
     }),
     wrapForLangChain({
       wrapper: dailySummaryTool,
-      description: "Get IST daily business summary (orders, revenue, pending payments, complaints, returns, low-stock items).",
+      description: "Get IST daily business summary (orders, revenue, pending payments, complaints, returns, low-stock items). Omit date for today.",
       schema: z.object({
-        date: z.string().optional(),
+        date: z.string().nullish(),
       }),
       auth,
     }),

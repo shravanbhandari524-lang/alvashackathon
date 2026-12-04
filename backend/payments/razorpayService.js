@@ -9,11 +9,13 @@ import { runExternal } from "../db/query.js";
 import { logEvent } from "../audit/logger.js";
 import { AppError } from "../middleware/error.middleware.js";
 import {
+  expireStalePendingOrders,
   getOrderByIdScoped,
   isOrdersTableMissing,
   mapOrderRow,
   recheckOrderStock,
 } from "../orders/orderService.js";
+import { updateRowById } from "../admin/opsStore.js";
 import { getInvoicePdf } from "../invoices/invoiceService.js";
 
 let rzpClient = null;
@@ -39,12 +41,20 @@ function getRazorpayClient() {
  * Converts rupees to paise strictly at this boundary.
  */
 export async function createRazorpayOrder({ orderId, auth }) {
+  await expireStalePendingOrders();
   const order = await getOrderByIdScoped(orderId, auth);
 
   if (order.paymentStatus === "paid") {
     throw new AppError(409, "ALREADY_PAID", "This order is already paid");
   }
-  if (order.status === "cancelled") {
+  if (order.status === "expired" || order.paymentStatus === "expired") {
+    throw new AppError(
+      409,
+      "ORDER_EXPIRED",
+      "This unpaid order expired after 30 minutes. Please create a new order.",
+    );
+  }
+  if (order.status === "cancelled" || order.status === "refunded") {
     throw new AppError(409, "ORDER_CANCELLED", "Cancelled orders cannot be paid");
   }
 
@@ -250,11 +260,7 @@ export async function verifyPayment({
 
   const order = await findOrderByRazorpayOrderId(razorpay_order_id);
   if (auth.role === "customer" && order.userId !== auth.userId) {
-    throw new AppError(
-      403,
-      "FORBIDDEN",
-      "You do not have permission to verify this payment",
-    );
+    throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
   }
 
   const valid = validatePaymentVerification(
@@ -398,4 +404,186 @@ export async function handleWebhook({ rawBody, signature }) {
   });
 
   return { received: true, event };
+}
+
+function isMissingRefundColumnError(err) {
+  if (!err) return false;
+  return (
+    err.code === "42703" ||
+    err.code === "PGRST204" ||
+    err.code === "PGRST202" ||
+    /refund_id|refund_status|refund_amount|refunded_at|restore_order_stock/i.test(
+      err.message || "",
+    )
+  );
+}
+
+/**
+ * Idempotently initiate a Razorpay test-mode refund for a paid order when an
+ * owner approves a cancellation or return, optionally restoring product stock.
+ */
+export async function refundPaidOrder({
+  orderId,
+  returnId = null,
+  reason = "",
+  restoreStock = false,
+  actor = "admin",
+  overrideRazorpay = null,
+}) {
+  const order = await getOrderByIdScoped(orderId, { role: "admin", userId: null });
+
+  if (
+    order.refundId ||
+    order.refundStatus === "processed" ||
+    order.paymentStatus === "refunded"
+  ) {
+    return {
+      alreadyRefunded: true,
+      orderId: order.id,
+      refundId: order.refundId || `rfnd_recorded_${order.id.slice(0, 8)}`,
+      refundStatus: order.refundStatus || "processed",
+      refundAmount: order.refundAmount ?? order.totalAmount,
+      refundedAt: order.refundedAt,
+      stockRestored: Boolean(order.stockRestored),
+    };
+  }
+
+  if (order.paymentStatus !== "paid" && order.paymentStatus !== "refunded") {
+    throw new AppError(
+      409,
+      "ORDER_NOT_PAID",
+      "Only paid orders can be refunded",
+    );
+  }
+
+  if (!order.razorpayPaymentId) {
+    throw new AppError(
+      409,
+      "PAYMENT_ID_MISSING",
+      "Order has no recorded Razorpay payment ID for refund",
+    );
+  }
+
+  const amountPaise = Math.round(Number(order.totalAmount || 0) * 100);
+  if (!Number.isInteger(amountPaise) || amountPaise <= 0) {
+    throw new AppError(400, "INVALID_REFUND_AMOUNT", "Invalid refund amount");
+  }
+
+  const rzp = overrideRazorpay || getRazorpayClient();
+  let rzpRefund;
+  try {
+    rzpRefund = await runExternal(
+      () =>
+        rzp.payments.refund(order.razorpayPaymentId, {
+          amount: amountPaise,
+          notes: {
+            orderId: order.id,
+            ...(returnId ? { returnId } : {}),
+            ...(reason ? { reason: String(reason).slice(0, 200) } : {}),
+          },
+        }),
+      { label: "razorpay:payments.refund", timeoutMs: 12000, retries: 1 },
+    );
+  } catch (err) {
+    await logEvent({
+      actor,
+      role: "admin",
+      action: "payment:refund",
+      source: "razorpay",
+      input: { orderId: order.id, returnId, amountPaise },
+      output: { message: err?.error?.description || err?.message },
+      status: "error",
+    });
+    if (err instanceof AppError) throw err;
+    throw new AppError(
+      502,
+      "RAZORPAY_REFUND_ERROR",
+      `Could not process Razorpay refund: ${err?.error?.description || err?.message || "Payment gateway error"}`,
+    );
+  }
+
+  const refundId = rzpRefund?.id || `rfnd_${Date.now()}`;
+  const refundStatus = rzpRefund?.status || "processed";
+  const refundAmount = Number(
+    ((rzpRefund?.amount ?? amountPaise) / 100).toFixed(2),
+  );
+  const refundedAt = new Date().toISOString();
+
+  // Persist refund fields on order (fallback gracefully if migration SQL not yet applied)
+  const { error: updErr } = await runExternal(
+    () =>
+      supabase
+        .from("orders")
+        .update({
+          status: "refunded",
+          payment_status: "refunded",
+          refund_id: refundId,
+          refund_status: refundStatus,
+          refund_amount: refundAmount,
+          refunded_at: refundedAt,
+        })
+        .eq("id", order.id),
+    { label: "supabase:save_order_refund" },
+  );
+
+  if (updErr) {
+    if (isMissingRefundColumnError(updErr)) {
+      await runExternal(
+        () =>
+          supabase
+            .from("orders")
+            .update({ status: "refunded", payment_status: "refunded" })
+            .eq("id", order.id),
+        { label: "supabase:save_order_refund_fallback" },
+      );
+    } else {
+      throw new AppError(502, "DB_ERROR", `Failed to save refund: ${updErr.message}`);
+    }
+  }
+
+  let stockRestored = Boolean(order.stockRestored);
+  if (restoreStock && !stockRestored) {
+    const { error: stockErr } = await runExternal(
+      () => supabase.rpc("restore_order_stock", { p_order_id: order.id }),
+      { label: "supabase:restore_order_stock" },
+    );
+    if (!stockErr) {
+      stockRestored = true;
+    } else if (!isMissingRefundColumnError(stockErr)) {
+      console.error("[refund] stock restore error:", stockErr.message);
+    }
+  }
+
+  if (returnId) {
+    try {
+      await updateRowById("returns", returnId, {
+        refund_id: refundId,
+        refund_status: refundStatus,
+        refund_amount: refundAmount,
+        refunded_at: refundedAt,
+      });
+    } catch {
+      // ignore if returns table lacks optional refund columns before SQL applied
+    }
+  }
+
+  await logEvent({
+    actor,
+    role: "admin",
+    action: "payment:refund",
+    source: "razorpay",
+    input: { orderId: order.id, returnId, restoreStock },
+    output: { refundId, refundStatus, refundAmount, stockRestored },
+    status: "ok",
+  });
+
+  return {
+    alreadyRefunded: false,
+    orderId: order.id,
+    refundId,
+    refundStatus,
+    refundAmount,
+    refundedAt,
+    stockRestored,
+  };
 }

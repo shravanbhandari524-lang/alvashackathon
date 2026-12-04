@@ -27,8 +27,8 @@ const BASE_URL = (
   "http://localhost:8080"
 ).replace(/\/+$/, "");
 
-const CUSTOMER_ID = "ef07e1bb-168b-4087-a30b-d95df621c62d";
-const ADMIN_ID = "ef07e1bb-168b-4087-a30b-d95df621c62d";
+const CUSTOMER_TOKEN = process.env.AUTH_TOKEN || fileEnv.AUTH_TOKEN || "";
+const ADMIN_TOKEN = process.env.ADMIN_AUTH_TOKEN || fileEnv.ADMIN_AUTH_TOKEN || "";
 
 const results = [];
 
@@ -44,10 +44,10 @@ async function check(name, fn) {
   }
 }
 
-async function fetchJson(route, { method = "GET", role, userId, body } = {}) {
+async function fetchJson(route, { method = "GET", role, body } = {}) {
   const headers = {};
-  if (role) headers["x-role"] = role;
-  if (userId) headers["x-user-id"] = userId;
+  const token = role === "admin" ? ADMIN_TOKEN : CUSTOMER_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(`${BASE_URL}${route}`, {
     method,
@@ -68,7 +68,7 @@ await check("GET /api/health", async () => {
 });
 
 await check("Customer read (GET /api/orders)", async () => {
-  const r = await fetchJson("/api/orders", { role: "customer", userId: CUSTOMER_ID });
+  const r = await fetchJson("/api/orders", { role: "customer" });
   if (!r.ok || !Array.isArray(r.json)) {
     throw new Error(`HTTP ${r.status} ${JSON.stringify(r.json)}`);
   }
@@ -76,7 +76,7 @@ await check("Customer read (GET /api/orders)", async () => {
 });
 
 await check("Admin read (GET /api/orders as admin)", async () => {
-  const r = await fetchJson("/api/orders", { role: "admin", userId: ADMIN_ID });
+  const r = await fetchJson("/api/orders", { role: "admin" });
   if (!r.ok || !Array.isArray(r.json)) {
     throw new Error(`HTTP ${r.status} ${JSON.stringify(r.json)}`);
   }
@@ -87,7 +87,6 @@ await check("Chat message (POST /api/chat)", async () => {
   const r = await fetchJson("/api/chat", {
     method: "POST",
     role: "customer",
-    userId: CUSTOMER_ID,
     body: { sessionId: null, message: "Tata Salt ka rate aur stock batao" },
   });
   if (!r.ok || typeof r.json?.reply !== "string") {

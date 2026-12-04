@@ -17,7 +17,7 @@ const norm = (s) =>
     .toLowerCase();
 
 // ---------- trigram similarity (same idea as pg_trgm) ----------
-function trigrams(s) {
+export function trigrams(s) {
   const set = new Set();
   for (const word of s.split(" ")) {
     if (!word) continue;
@@ -27,7 +27,7 @@ function trigrams(s) {
   return set;
 }
 
-function similarity(a, b) {
+export function similarity(a, b) {
   if (!a.size || !b.size) return 0;
   const [small, large] = a.size < b.size ? [a, b] : [b, a];
   let shared = 0;

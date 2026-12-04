@@ -33,7 +33,8 @@ export default function OrderDetail({
 }) {
   if (!order) return null;
 
-  const isPaid = order.paymentStatus === "paid";
+  const isPaid = order.paymentStatus === "paid" || order.paymentStatus === "refunded";
+  const isRefunded = order.paymentStatus === "refunded" || Boolean(order.refundId);
 
   return (
     <div className="space-y-5">
@@ -123,7 +124,12 @@ export default function OrderDetail({
           </div>
 
           <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start">
-            {isPaid ? (
+            {isRefunded ? (
+              <span className="inline-flex min-h-10 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-900">
+                Refund {order.refundStatus || "processed"}
+                {order.refundId ? ` (${order.refundId})` : ""}
+              </span>
+            ) : isPaid ? (
               <span className="inline-flex min-h-10 items-center justify-center rounded-lg bg-secondary-container px-4 py-2 text-sm font-medium text-on-secondary-container">
                 Paid
               </span>

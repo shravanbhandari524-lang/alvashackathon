@@ -114,10 +114,13 @@ export const restockTool = createTool({
   },
 });
 
+const optionalTrimmed = (schema) =>
+  z.preprocess((v) => (v === "" || v === null ? undefined : v), schema.optional());
+
 export const listComplaintsTool = createTool({
   name: "list_complaints",
   inputSchema: z.object({
-    status: z.enum(["open", "replied", "resolved"]).optional(),
+    status: optionalTrimmed(z.enum(["open", "replied", "resolved"])),
   }),
   outputSchema: z.array(z.record(z.string(), z.any())),
   run: async ({ status }, context) => {
@@ -146,9 +149,9 @@ export const replyComplaintTool = createTool({
 export const listReturnsTool = createTool({
   name: "list_returns",
   inputSchema: z.object({
-    status: z
-      .enum(["auto_approved", "pending_approval", "approved", "rejected"])
-      .optional(),
+    status: optionalTrimmed(
+      z.enum(["auto_approved", "pending_approval", "approved", "rejected"]),
+    ),
   }),
   outputSchema: z.array(z.record(z.string(), z.any())),
   run: async ({ status }, context) => {
@@ -160,7 +163,7 @@ export const listReturnsTool = createTool({
 export const dailySummaryTool = createTool({
   name: "daily_summary",
   inputSchema: z.object({
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    date: optionalTrimmed(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
   }),
   outputSchema: z.record(z.string(), z.any()),
   run: async ({ date }, context) => {

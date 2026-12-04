@@ -6,6 +6,7 @@ import {
 } from "@langchain/core/messages";
 import {
   END,
+  MemorySaver,
   MessagesValue,
   START,
   StateGraph,
@@ -57,6 +58,8 @@ const AgentState = new StateSchema({
   errorMessage: z.string().nullable().default(null),
 });
 
+const sharedCheckpointer = new MemorySaver();
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -80,6 +83,9 @@ function summarizeToolResult(toolName, rawText) {
     if (Array.isArray(d)) return `returned ${d.length} item(s)`;
     if (toolName === "create_order" && d?.id) {
       return `order ${d.id.slice(0, 8)} created (INR ${d.totalAmount})`;
+    }
+    if (d?.refund?.refundId) {
+      return `status: ${d.status} (refund ${d.refund.refundId}: ${d.refund.refundStatus})`;
     }
     if (d?.status) return `status: ${d.status}`;
     return "completed";
@@ -338,7 +344,7 @@ export function buildAgentGraph(auth, { overrideModels = null } = {}) {
     .addEdge("action", "reason")
     .addEdge("confirmation", "reply")
     .addEdge("reply", END)
-    .compile();
+    .compile({ checkpointer: sharedCheckpointer });
 }
 
 export function buildCustomerGraph(auth, options) {

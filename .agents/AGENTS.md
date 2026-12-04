@@ -156,7 +156,10 @@ Needs from owner: <keys, SQL to approve, decisions>
 
 ## 7. API contract (shared by frontend and backend)
 
-All requests carry headers `x-role: customer | admin` and `x-user-id: <users.id>` (temporary until real auth). Errors: HTTP status + `{ "error": { "code": "...", "message": "..." } }`. **Do not change this contract without recording it in the changelog below and telling both developers.**
+All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; role and `userId` are resolved server-side from the verified token + database, never from client headers). Errors: HTTP status + `{ "error": { "code": "...", "message": "..." } }`. **Do not change this contract without recording it in the changelog below and telling both developers.**
+
+**Auth (both roles)**
+- `GET /api/auth/me` → `{ id, authUserId, email, name, businessName, role }` (`customer | admin`)
 
 **Chat (both roles)**
 - `POST /api/chat` body `{ sessionId, message }` → `{ sessionId, reply, steps: [{ type, name, summary, at }], pendingApproval: null | { id, kind, details }, paymentRequest: null | { orderId, amount, currency }, attachments: [{ type, label, url }] }`
@@ -182,7 +185,7 @@ All requests carry headers `x-role: customer | admin` and `x-user-id: <users.id>
 - `GET /api/admin/events/stream` → Server-Sent Events of live audit events
 
 **Contract changelog**
-- (empty)
+- 2026-12-04 (Step 1 Auth): Replaced temporary `x-role` / `x-user-id` headers with `Authorization: Bearer <JWT>` verified via Supabase Auth + DB `users.role`, and added `GET /api/auth/me`.
 
 ---
 

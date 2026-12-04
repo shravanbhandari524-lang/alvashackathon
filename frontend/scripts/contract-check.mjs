@@ -27,15 +27,13 @@ const BASE_URL = (
   "http://localhost:8080"
 ).replace(/\/+$/, "");
 
-const CUSTOMER_USER_ID =
-  process.env.CONTRACT_CUSTOMER_ID || "ef07e1bb-168b-4087-a30b-d95df621c62d";
-const ADMIN_USER_ID =
-  process.env.CONTRACT_ADMIN_ID || "ef07e1bb-168b-4087-a30b-d95df621c62d";
+const CUSTOMER_TOKEN = process.env.AUTH_TOKEN || fileEnv.AUTH_TOKEN || "";
+const ADMIN_TOKEN = process.env.ADMIN_AUTH_TOKEN || fileEnv.ADMIN_AUTH_TOKEN || "";
 
-async function callEndpoint(method, routePath, { role, userId, body } = {}) {
+async function callEndpoint(method, routePath, { role, body } = {}) {
   const headers = {};
-  if (role) headers["x-role"] = role;
-  if (userId) headers["x-user-id"] = userId;
+  const token = role === "admin" ? ADMIN_TOKEN : CUSTOMER_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
   const controller = new AbortController();

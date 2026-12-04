@@ -10,16 +10,26 @@ dotenv.config({ path: envPath });
 
 const EnvSchema = z
   .object({
+    NODE_ENV: z.string().optional().default("development"),
     PORT: z.coerce.number().int().positive().default(8080),
+    FRONTEND_URL: z.string().optional(),
     CORS_ORIGINS: z.string().optional(),
     REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
     DB_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+    MAX_BODY_SIZE: z.string().optional().default("64kb"),
+    MAX_CHAT_MESSAGE_CHARS: z.coerce.number().int().positive().default(1000),
+    RATE_LIMIT_CHAT_PER_MIN: z.coerce.number().int().positive().default(20),
+    RATE_LIMIT_PAYMENTS_PER_MIN: z.coerce.number().int().positive().default(10),
+    RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().positive().default(10),
+    DAILY_CHAT_LIMIT: z.coerce.number().int().positive().default(100),
+    PENDING_ORDER_EXPIRY_MINUTES: z.coerce.number().int().positive().default(30),
+    SKIP_STARTUP_ENV_CHECK: z.string().optional(),
     SUPABASE_URL: z.string().url("SUPABASE_URL must be a valid URL"),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
     SUPABASE_SECRET_KEY: z.string().min(1).optional(),
-    LLM_PROVIDER: z.string().optional(),
-    LLM_API_KEY: z.string().optional(),
-    LLM_MODEL: z.string().optional(),
+    LLM_PROVIDER: z.string().min(1, "LLM_PROVIDER is required").optional(),
+    LLM_API_KEY: z.string().min(1, "LLM_API_KEY is required").optional(),
+    LLM_MODEL: z.string().min(1, "LLM_MODEL is required").optional(),
     FALLBACK_LLM_PROVIDER: z.string().optional(),
     FALLBACK_LLM_API_KEY: z.string().optional(),
     FALLBACK_LLM_MODEL: z.string().optional(),
@@ -48,6 +58,25 @@ const EnvSchema = z
           "Either SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY is required",
       });
     }
+
+    if (data.SKIP_STARTUP_ENV_CHECK !== "true") {
+      for (const reqKey of [
+        "LLM_PROVIDER",
+        "LLM_API_KEY",
+        "LLM_MODEL",
+        "EMBEDDING_API_KEY",
+        "RAZORPAY_KEY_ID",
+        "RAZORPAY_KEY_SECRET",
+      ]) {
+        if (!data[reqKey] || !String(data[reqKey]).trim()) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [reqKey],
+            message: `${reqKey} is required on startup`,
+          });
+        }
+      }
+    }
   });
 
 const parsed = EnvSchema.safeParse(process.env);
@@ -61,6 +90,12 @@ if (!parsed.success) {
 }
 
 const raw = parsed.data;
+
+if (raw.NODE_ENV === "production" && process.env.NEXT_PUBLIC_USE_MOCKS === "true") {
+  console.warn(
+    "[startup-warning] NEXT_PUBLIC_USE_MOCKS=true is set while NODE_ENV=production. Disable mocks for live runs.",
+  );
+}
 
 const fallbackLlmKeys = [
   ...new Set(
@@ -76,13 +111,27 @@ const fallbackLlmKeys = [
 
 /** Validated, secret-safe runtime configuration. */
 export const env = {
+  nodeEnv: raw.NODE_ENV,
   port: raw.PORT,
-  corsOrigins: (raw.CORS_ORIGINS || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean),
+  frontendUrl: (raw.FRONTEND_URL || "").trim().replace(/\/+$/, ""),
+  corsOrigins: [
+    ...(raw.CORS_ORIGINS || "")
+      .split(",")
+      .map((s) => s.trim().replace(/\/+$/, ""))
+      .filter(Boolean),
+    ...((raw.FRONTEND_URL || "").trim()
+      ? [raw.FRONTEND_URL.trim().replace(/\/+$/, "")]
+      : []),
+  ],
   requestTimeoutMs: raw.REQUEST_TIMEOUT_MS,
   dbTimeoutMs: raw.DB_TIMEOUT_MS,
+  maxBodySize: raw.MAX_BODY_SIZE,
+  maxChatMessageChars: raw.MAX_CHAT_MESSAGE_CHARS,
+  rateLimitChatPerMin: raw.RATE_LIMIT_CHAT_PER_MIN,
+  rateLimitPaymentsPerMin: raw.RATE_LIMIT_PAYMENTS_PER_MIN,
+  rateLimitAuthPerMin: raw.RATE_LIMIT_AUTH_PER_MIN,
+  dailyChatLimit: raw.DAILY_CHAT_LIMIT,
+  pendingOrderExpiryMinutes: raw.PENDING_ORDER_EXPIRY_MINUTES,
   supabaseUrl: raw.SUPABASE_URL,
   supabaseKey: raw.SUPABASE_SERVICE_ROLE_KEY || raw.SUPABASE_SECRET_KEY,
   embeddingApiKey: raw.EMBEDDING_API_KEY || "",

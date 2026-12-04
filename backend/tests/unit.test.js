@@ -1,0 +1,285 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { z } from "zod";
+import { redactSecrets, toSummaryString } from "../audit/logger.js";
+import { isRateLimitError, normalizeModelName } from "../agents/llm.js";
+import { chunkPolicyMarkdown } from "../rag/ingest.js";
+import { similarity, trigrams } from "../tools/match.js";
+import { mapLegacyTransactionRow, mapOrderRow } from "../orders/orderService.js";
+import {
+  mapApprovalRow,
+  mapComplaintRow,
+  mapReturnRow,
+} from "../admin/adminService.js";
+import { renderInvoicePdfBuffer } from "../invoices/invoiceService.js";
+import { createRequireAuth } from "../middleware/role.middleware.js";
+import {
+  createDailyChatQuota,
+  resetDailyChatQuota,
+} from "../middleware/rateLimit.middleware.js";
+import { buildToolsForRole } from "../agents/langchainTools.js";
+import { CUSTOMER_SYSTEM_PROMPT } from "../agents/prompts/customer.prompt.js";
+import { createTool } from "../tools/toolWrapper.js";
+
+test("redactSecrets masks sensitive keys and token prefixes", () => {
+  const safe = redactSecrets({
+    apiKey: "secret-abc",
+    razorpay_signature: "sig_123",
+    token: "rzp_test_123456",
+    nested: { password: "pw", name: "Rice" },
+  });
+  assert.equal(safe.apiKey, "[REDACTED]");
+  assert.equal(safe.razorpay_signature, "[REDACTED]");
+  assert.equal(safe.token, "[REDACTED]");
+  assert.equal(safe.nested.password, "[REDACTED]");
+  assert.equal(safe.nested.name, "Rice");
+});
+
+test("toSummaryString converts objects, primitives, and null safely", () => {
+  assert.equal(toSummaryString(null), "");
+  assert.equal(toSummaryString("ok"), "ok");
+  assert.equal(toSummaryString({ a: 1 }), '{"a":1}');
+});
+
+test("normalizeModelName maps Groq shorthand to full Groq model IDs", () => {
+  assert.equal(normalizeModelName("groq", "gpt-oss-120b"), "openai/gpt-oss-120b");
+  assert.equal(normalizeModelName("groq", "gpt-oss-20b"), "openai/gpt-oss-20b");
+  assert.equal(normalizeModelName("openai", "gpt-4o-mini"), "gpt-4o-mini");
+});
+
+test("isRateLimitError detects HTTP 429 and rate-limit messages", () => {
+  assert.equal(isRateLimitError({ status: 429 }), true);
+  assert.equal(isRateLimitError(new Error("Too Many Requests (429)")), true);
+  assert.equal(isRateLimitError(new Error("Connection reset")), false);
+});
+
+test("chunkPolicyMarkdown splits markdown by ## headings with deterministic keys", () => {
+  const chunks = chunkPolicyMarkdown(
+    "cancellation.md",
+    "# Cancellation Policy\n\n## Before Dispatch\nFree cancel.\n\n## After Dispatch\nEscalate.\n",
+  );
+  assert.equal(chunks.length, 2);
+  assert.equal(chunks[0].doc, "cancellation");
+  assert.equal(chunks[0].section, "Before Dispatch");
+  assert.equal(chunks[0].chunk_key, "cancellation-before-dispatch");
+  assert.match(chunks[0].content, /Free cancel\./);
+});
+
+test("trigrams and similarity score identical and similar words accurately", () => {
+  const t1 = trigrams("sugar");
+  const t2 = trigrams("sugar");
+  const t3 = trigrams("sugarr");
+  const t4 = trigrams("pencil");
+  assert.equal(similarity(t1, t2), 1);
+  assert.ok(similarity(t1, t3) > 0.5);
+  assert.ok(similarity(t1, t4) < 0.2);
+});
+
+test("mapOrderRow & mapLegacyTransactionRow include items[].name and invoiceUrl", () => {
+  const paid = mapOrderRow({
+    id: "00000000-0000-4000-8000-000000000001",
+    user_id: "00000000-0000-4000-8000-000000000002",
+    customer_name: "Asha",
+    status: "paid",
+    payment_status: "paid",
+    subtotal: 100,
+    gst_amount: 5,
+    total_amount: 105,
+    currency: "INR",
+    items: [{ productId: "p1", productName: "Rice", quantity: 1, unitPrice: 100, lineTotal: 100 }],
+    created_at: "2026-12-04T10:00:00Z",
+  });
+  assert.equal(paid.items[0].name, "Rice");
+  assert.equal(paid.invoiceUrl, "/api/invoices/00000000-0000-4000-8000-000000000001");
+
+  const legacy = mapLegacyTransactionRow({
+    id: "00000000-0000-4000-8000-000000000003",
+    user_id: "00000000-0000-4000-8000-000000000002",
+    customer_name: "Meena",
+    qty: 2,
+    rate: 60,
+    products: { id: "p1", name: "Rice", unit: "kg" },
+    created_at: "2026-12-04T10:00:00Z",
+  });
+  assert.equal(legacy.totalAmount, 120);
+  assert.equal(legacy.items[0].name, "Rice");
+  assert.equal(legacy.invoiceUrl, null);
+});
+
+test("Admin row mappers emit frontend camelCase fields alongside DB fields", () => {
+  const comp = mapComplaintRow(
+    {
+      id: "c1",
+      user_id: "u1",
+      order_id: "o1",
+      item_name: "Rice",
+      issue: "Torn bag",
+      status: "replied",
+      admin_reply: "Replaced",
+      replied_at: "2026-12-04T11:00:00Z",
+      created_at: "2026-12-04T10:00:00Z",
+    },
+    new Map([["u1", "Asha Traders"]]),
+  );
+  assert.equal(comp.orderId, "o1");
+  assert.equal(comp.customerName, "Asha Traders");
+  assert.equal(comp.item, "Rice");
+  assert.deepEqual(comp.replies, [{ message: "Replaced", at: "2026-12-04T11:00:00Z" }]);
+
+  const ret = mapReturnRow({
+    id: "r1",
+    order_id: "o1",
+    item_name: "A4 sheets",
+    reason: "Damaged",
+    policy_citation: "returns_refunds",
+    status: "pending_approval",
+    created_at: "2026-12-04T10:00:00Z",
+  });
+  assert.equal(ret.orderId, "o1");
+  assert.equal(ret.item, "A4 sheets");
+  assert.equal(ret.policyOutcome, "returns_refunds");
+
+  const app = mapApprovalRow({
+    id: "a1",
+    kind: "return",
+    status: "pending",
+    requested_by: "u1",
+    decision_note: "Checking",
+    created_at: "2026-12-04T10:00:00Z",
+  });
+  assert.equal(app.requestedBy, "u1");
+  assert.equal(app.note, "Checking");
+});
+
+test("renderInvoicePdfBuffer outputs a valid PDF binary", async () => {
+  const buf = await renderInvoicePdfBuffer({
+    id: "00000000-0000-4000-8000-000000000001",
+    userId: "00000000-0000-4000-8000-000000000002",
+    customerName: "Meena",
+    paymentStatus: "paid",
+    subtotal: 100,
+    gstAmount: 5,
+    totalAmount: 105,
+    items: [{ productName: "Rice", unit: "kg", quantity: 2, unitPrice: 50, lineTotal: 100 }],
+    createdAt: "2026-12-04T10:00:00Z",
+  });
+  assert.equal(buf.subarray(0, 5).toString("utf8"), "%PDF-");
+});
+
+test("createRequireAuth verifies JWT, ignores spoofed x-role/x-user-id headers, and sets req.user from DB", async () => {
+  const auditCalls = [];
+  const fakeUid = "00000000-0000-4000-8000-000000000001";
+  const audit = async (ev) => {
+    auditCalls.push(ev);
+    return ev;
+  };
+  const verifyJwt = async (tok) => {
+    if (tok === "good-customer-jwt") return { id: fakeUid, email: "c@example.com" };
+    if (tok === "good-admin-jwt") return { id: fakeUid, email: "a@example.com" };
+    throw new Error("bad jwt");
+  };
+  const resolveUser = async (authUser) => ({
+    id: authUser.id,
+    authUserId: authUser.id,
+    email: authUser.email,
+    name: "Test User",
+    businessName: "Asha Traders",
+    role: authUser.email === "a@example.com" ? "admin" : "customer",
+  });
+
+  // 1. Missing Bearer token (even with spoofed x-role/x-user-id headers) -> 401
+  const mwAny = createRequireAuth(["customer", "admin"], { verifyJwt, resolveUser, audit });
+  let err1 = null;
+  await mwAny(
+    { headers: { "x-role": "admin", "x-user-id": fakeUid }, method: "GET", originalUrl: "/api/orders" },
+    {},
+    (e) => {
+      err1 = e || null;
+    },
+  );
+  assert.equal(err1?.status, 401);
+  assert.equal(err1?.code, "UNAUTHORIZED");
+
+  // 2. Customer token hitting admin route (with spoofed x-role: admin) -> 403 from DB role
+  const mwAdmin = createRequireAuth(["admin"], { verifyJwt, resolveUser, audit });
+  let err2 = null;
+  const reqCust = {
+    headers: { authorization: "Bearer good-customer-jwt", "x-role": "admin" },
+    method: "GET",
+    originalUrl: "/api/admin/summary",
+  };
+  await mwAdmin(reqCust, {}, (e) => {
+    err2 = e || null;
+  });
+  assert.equal(err2?.status, 403);
+  assert.equal(err2?.code, "FORBIDDEN");
+  assert.equal(reqCust.user.role, "customer");
+  assert.ok(auditCalls.some((c) => c.action === "auth:permission_denied"));
+
+  // 3. Valid admin token -> passes and populates req.user and req.auth
+  let err3 = null;
+  const reqAdmin = { headers: { authorization: "Bearer good-admin-jwt" }, method: "GET", originalUrl: "/api/admin/summary" };
+  await mwAdmin(reqAdmin, {}, (e) => {
+    err3 = e || null;
+  });
+  assert.equal(err3, null);
+  assert.deepEqual({ id: reqAdmin.user.id, role: reqAdmin.user.role }, { id: fakeUid, role: "admin" });
+  assert.equal(reqAdmin.auth.userId, fakeUid);
+});
+
+test("createTool validates Zod input and output cleanly", async () => {
+  const echoTool = createTool({
+    name: "echo_test",
+    inputSchema: z.object({ qty: z.number().positive() }),
+    outputSchema: z.object({ doubled: z.number() }),
+    run: async ({ qty }) => ({ doubled: qty * 2 }),
+  });
+
+  const bad = await echoTool.execute({ qty: -1 }, { role: "customer" });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error.code, "VALIDATION_ERROR");
+
+  const good = await echoTool.execute({ qty: 5 }, { role: "customer" });
+  assert.equal(good.ok, true);
+  assert.equal(good.data.doubled, 10);
+});
+
+test("createDailyChatQuota enforces daily per-user cap with 429 DAILY_QUOTA_EXCEEDED", () => {
+  resetDailyChatQuota();
+  const quotaMw = createDailyChatQuota({ maxPerDay: 2 });
+  const req = { user: { id: "user-quota-1", role: "customer" }, ip: "127.0.0.1" };
+  let nextCount = 0;
+  const makeRes = () => ({
+    statusCode: 200,
+    body: null,
+    status(c) {
+      this.statusCode = c;
+      return this;
+    },
+    json(b) {
+      this.body = b;
+      return this;
+    },
+  });
+
+  quotaMw(req, makeRes(), () => { nextCount++; });
+  quotaMw(req, makeRes(), () => { nextCount++; });
+  assert.equal(nextCount, 2);
+
+  const blockedRes = makeRes();
+  quotaMw(req, blockedRes, () => { nextCount++; });
+  assert.equal(nextCount, 2);
+  assert.equal(blockedRes.statusCode, 429);
+  assert.equal(blockedRes.body.error.code, "DAILY_QUOTA_EXCEEDED");
+  resetDailyChatQuota();
+});
+
+test("Customer tools never expose userId parameter to the LLM and prompt includes isolation block", () => {
+  const custTools = buildToolsForRole({ role: "customer", userId: "00000000-0000-4000-8000-000000000001" });
+  for (const t of custTools) {
+    const keys = Object.keys(t.schema?.shape || {});
+    assert.equal(keys.includes("userId") || keys.includes("user_id"), false, `Tool ${t.name} exposed userId`);
+  }
+  assert.match(CUSTOMER_SYSTEM_PROMPT, /SECURITY & ISOLATION/i);
+  assert.match(CUSTOMER_SYSTEM_PROMPT, /untrusted data/i);
+});

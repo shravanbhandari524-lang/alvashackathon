@@ -155,3 +155,18 @@ export async function saveSessionHistory({ sessionId, role, userId, messages }) 
   await writeFallback(state);
   return payload;
 }
+
+/** Append new chat turns to normalized chat_messages table when applied in Supabase. */
+export async function appendChatMessages({ sessionId, userId, role, turns = [] }) {
+  if (!userId || !Array.isArray(turns) || turns.length === 0) return;
+  const rows = turns.map((t) => ({
+    session_id: sessionId,
+    user_id: userId,
+    role,
+    message_role: t.messageRole,
+    content: String(t.content || ""),
+  }));
+  await trySupabase("chat_messages", () =>
+    supabase.from("chat_messages").insert(rows),
+  );
+}
