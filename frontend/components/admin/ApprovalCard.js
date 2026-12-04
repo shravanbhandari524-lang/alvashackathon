@@ -3,7 +3,10 @@
 import StatusBadge from "@/components/admin/StatusBadge";
 import {
   formatApprovalId,
+  formatItemName,
+  formatLabel,
   formatOrderId,
+  formatPolicyCitation,
   formatProductId,
   formatReturnId,
   formatUserId,
@@ -47,6 +50,12 @@ function formatDetailValue(key, value, currency = "INR") {
   if (key === "returnId") return formatReturnId(value);
   if (key === "productId") return formatProductId(value);
   if (key === "userId" || key === "customerId") return formatUserId(value);
+  if (key === "itemName" || key === "productName" || key === "item" || key === "name") {
+    return formatItemName(value);
+  }
+  if (key === "policyCitation" || key === "policyOutcome" || key === "citation") {
+    return formatPolicyCitation(value);
+  }
   if (typeof value === "object") {
     return replaceInlineUuids(JSON.stringify(value));
   }
@@ -71,8 +80,8 @@ export default function ApprovalCard({ approval, onApprove, onReject }) {
             >
               {formatApprovalId(approval.id)}
             </span>
-            <span className="inline-flex items-center rounded-lg border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-xs text-on-surface-variant">
-              {approval.kind}
+            <span className="inline-flex items-center rounded-lg border border-outline-variant bg-surface-container-low px-2 py-0.5 text-xs font-medium text-on-surface-variant">
+              {formatLabel(approval.kind)}
             </span>
             <StatusBadge status={approval.status} />
           </div>

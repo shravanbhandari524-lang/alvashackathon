@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import ErrorState from "@/components/ErrorState";
+import { formatItemName, formatProductId } from "@/lib/formatId";
 
 export default function RestockDialog({
   product = null,
@@ -47,12 +48,16 @@ export default function RestockDialog({
           <h2 id="restock-dialog-title" className="text-base font-semibold text-on-surface">
             Restock Product
           </h2>
-          <span className="font-mono text-xs text-on-surface-variant">{productId}</span>
+          <span title={productId} className="font-mono text-xs text-on-surface-variant">
+            {formatProductId(productId)}
+          </span>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="flex items-center justify-between gap-2 rounded-lg bg-surface-container-low px-3.5 py-2.5 text-sm">
-            <span className="font-medium text-on-surface">{productName}</span>
+            <span title={productName} className="font-medium text-on-surface">
+              {formatItemName(productName)}
+            </span>
             <span className="shrink-0 text-xs font-medium tabular-nums text-on-surface-variant">
               Current: {currentStock}
             </span>

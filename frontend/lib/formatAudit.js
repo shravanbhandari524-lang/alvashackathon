@@ -1,7 +1,10 @@
 import {
   formatApprovalId,
   formatComplaintId,
+  formatItemName,
+  formatLabel,
   formatOrderId,
+  formatPolicyCitation,
   formatProductId,
   formatReturnId,
   formatUserId,
@@ -138,6 +141,12 @@ function formatKeyName(key) {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function cleanSummaryText(str) {
+  return replaceInlineUuids(String(str || ""))
+    .replace(/__([^_]+)__/g, "$1")
+    .trim();
+}
+
 function formatFieldValue(key, value) {
   if (value === null || value === undefined || value === "") return null;
   if (key === "orderId" || key === "order_id") return formatOrderId(value);
@@ -146,6 +155,15 @@ function formatFieldValue(key, value) {
   if (key === "returnId" || key === "return_id") return formatReturnId(value);
   if (key === "approvalId" || key === "approval_id") return formatApprovalId(value);
   if (key === "userId" || key === "user_id" || key === "requested_by") return formatUserId(value);
+  if (key === "itemName" || key === "productName" || key === "item" || key === "name") {
+    return formatItemName(value);
+  }
+  if (key === "policyCitation" || key === "policy_citation" || key === "citation") {
+    return formatPolicyCitation(value);
+  }
+  if (key === "status" || key === "paymentStatus" || key === "refundStatus" || key === "kind") {
+    return formatLabel(value);
+  }
   if (key === "duration_ms" && Number.isFinite(Number(value))) return `${value}ms`;
   if ((key === "totalAmount" || key === "unitPrice" || key === "refundAmount" || key === "revenue") && Number.isFinite(Number(value))) {
     return `₹${Number(value)}`;
@@ -156,20 +174,21 @@ function formatFieldValue(key, value) {
       .slice(0, 4)
       .map((item) => {
         if (item && typeof item === "object") {
-          const name = item.productName || item.name || formatProductId(item.productId || item.id);
+          const rawName = item.productName || item.name;
+          const name = rawName ? formatItemName(rawName) : formatProductId(item.productId || item.id);
           return item.quantity ? `${item.quantity}x ${name}` : name;
         }
-        return replaceInlineUuids(String(item));
+        return cleanSummaryText(item);
       })
       .join(", ");
   }
   if (typeof value === "object") {
     return Object.entries(value)
       .slice(0, 3)
-      .map(([k, v]) => `${formatKeyName(k)}: ${replaceInlineUuids(String(v))}`)
+      .map(([k, v]) => `${formatKeyName(k)}: ${cleanSummaryText(v)}`)
       .join(", ");
   }
-  return replaceInlineUuids(String(value));
+  return cleanSummaryText(value);
 }
 
 const SKIP_NOISY_KEYS = new Set(["sessionId", "stepCount", "confirmed", "duration_ms"]);
@@ -184,7 +203,7 @@ export function formatAuditSummary(rawSummary, rawObject = null) {
 
   if (!obj) {
     const str = String(rawSummary || "").trim();
-    return str ? replaceInlineUuids(str) : "—";
+    return str ? cleanSummaryText(str) : "—";
   }
 
   if (Array.isArray(obj)) {
@@ -194,19 +213,19 @@ export function formatAuditSummary(rawSummary, rawObject = null) {
 
   // Targeted friendly phrases for the most frequent operations
   if (typeof obj.message === "string" && !obj.code && !obj.orderId) {
-    return replaceInlineUuids(obj.message);
+    return cleanSummaryText(obj.message);
   }
   if (obj.code && obj.message) {
-    return `${titleize(obj.code)}: ${replaceInlineUuids(obj.message)}`;
+    return `${titleize(obj.code)}: ${cleanSummaryText(obj.message)}`;
   }
   if (obj.replyPreview) {
-    return replaceInlineUuids(obj.replyPreview);
+    return cleanSummaryText(obj.replyPreview);
   }
   if (obj.invoiceNumber) {
     return `Invoice ${obj.invoiceNumber}${obj.alreadyPaid ? " (already issued)" : ""}`;
   }
   if (obj.name && obj.newStock !== undefined) {
-    return `${obj.name}: ${obj.newStock} in stock`;
+    return `${formatItemName(obj.name)}: ${obj.newStock} in stock`;
   }
   if (obj.addedQuantity !== undefined && obj.productId) {
     return `Added +${obj.addedQuantity} units (${formatProductId(obj.productId)})`;

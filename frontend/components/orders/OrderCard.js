@@ -4,7 +4,7 @@ import Link from "next/link";
 import InvoiceButton from "@/components/orders/InvoiceButton";
 import PayButton from "@/components/orders/PayButton";
 import PaymentStatusBadge from "@/components/orders/PaymentStatusBadge";
-import { formatOrderId } from "@/lib/formatId";
+import { formatItemName, formatOrderId } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 function formatOrderDate(iso) {
@@ -22,7 +22,7 @@ function formatOrderDate(iso) {
 
 function summarizeItems(items = []) {
   if (!items.length) return "No items listed";
-  return items.map((i) => `${i.quantity}x ${i.name}`).join(", ");
+  return items.map((i) => `${i.quantity}x ${formatItemName(i.name)}`).join(", ");
 }
 
 export default function OrderCard({

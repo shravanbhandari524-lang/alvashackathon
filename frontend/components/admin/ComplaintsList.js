@@ -5,7 +5,7 @@ import ErrorState from "@/components/ErrorState";
 import Loading from "@/components/Loading";
 import ComplaintReplyForm from "@/components/admin/ComplaintReplyForm";
 import StatusBadge from "@/components/admin/StatusBadge";
-import { formatComplaintId, formatOrderId } from "@/lib/formatId";
+import { formatComplaintId, formatItemName, formatOrderId } from "@/lib/formatId";
 
 function formatDate(iso) {
   if (!iso) return "";
@@ -83,8 +83,11 @@ export default function ComplaintsList({
             </div>
 
             {complaint.item ? (
-              <p className="text-xs font-medium text-on-surface">
-                Item: {complaint.item}
+              <p
+                title={complaint.item}
+                className="text-xs font-medium text-on-surface"
+              >
+                Item: {formatItemName(complaint.item)}
               </p>
             ) : null}
 

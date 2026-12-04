@@ -74,7 +74,7 @@ export default function StepsPanel({ steps = [] }) {
                     {formatAuditAction(step.name)}
                   </p>
                   <p className="text-xs text-on-surface-variant break-words">
-                    {replaceInlineUuids(step.summary)}
+                    {replaceInlineUuids(step.summary).replace(/__([^_]+)__/g, "$1")}
                   </p>
                 </div>
               </div>

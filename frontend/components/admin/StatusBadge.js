@@ -25,9 +25,33 @@ const STATUS_MAP = {
     label: "Approved",
     classes: "border-primary/20 bg-secondary-container text-on-secondary-container",
   },
+  auto_approved: {
+    label: "Auto-Approved",
+    classes: "border-primary/20 bg-secondary-container text-on-secondary-container",
+  },
   rejected: {
     label: "Rejected",
     classes: "border-error/20 bg-error-container text-on-error-container",
+  },
+  cancelled: {
+    label: "Cancelled",
+    classes: "border-outline-variant bg-surface-container text-on-surface-variant",
+  },
+  resolved: {
+    label: "Resolved",
+    classes: "border-primary/20 bg-secondary-container text-on-secondary-container",
+  },
+  paid: {
+    label: "Paid",
+    classes: "border-primary/20 bg-secondary-container text-on-secondary-container",
+  },
+  refunded: {
+    label: "Refunded",
+    classes: "border-outline-variant bg-surface-container text-on-surface-variant",
+  },
+  ok: {
+    label: "Success",
+    classes: "border-primary/20 bg-secondary-container text-on-secondary-container",
   },
   pending_owner_approval: {
     label: "Pending Owner Approval",
@@ -58,7 +82,9 @@ const STATUS_MAP = {
 export default function StatusBadge({ status, label = null }) {
   const key = String(status || "").toLowerCase();
   const entry = STATUS_MAP[key] || {
-    label: String(status || "Unknown").replace(/_/g, " "),
+    label: String(status || "Unknown")
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase()),
     classes: "border-outline-variant bg-surface-container text-on-surface-variant",
   };
 

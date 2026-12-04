@@ -4,7 +4,14 @@ import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
 import Loading from "@/components/Loading";
 import StatusBadge from "@/components/admin/StatusBadge";
-import { formatOrderId, formatReturnId, replaceInlineUuids } from "@/lib/formatId";
+import {
+  formatItemName,
+  formatLabel,
+  formatOrderId,
+  formatPolicyCitation,
+  formatReturnId,
+  replaceInlineUuids,
+} from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 export default function ReturnsList({
@@ -91,14 +98,22 @@ export default function ReturnsList({
                   >
                     {formatOrderId(ret.orderId)}
                   </td>
-                  <td className="px-4 py-3.5 text-on-surface">{ret.item}</td>
+                  <td
+                    title={ret.item || undefined}
+                    className="px-4 py-3.5 text-on-surface"
+                  >
+                    {formatItemName(ret.item)}
+                  </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-on-surface">
                     {ret.quantity}
                   </td>
                   <td className="px-4 py-3.5 text-on-surface-variant">{ret.reason}</td>
                   {hasAnyPolicyOutcome ? (
-                    <td className="px-4 py-3.5 text-on-surface-variant">
-                      {policyOutcome || "—"}
+                    <td
+                      title={policyOutcome || undefined}
+                      className="px-4 py-3.5 text-on-surface-variant"
+                    >
+                      {policyOutcome ? formatPolicyCitation(policyOutcome) : "—"}
                     </td>
                   ) : null}
                   <td className="whitespace-nowrap px-4 py-3.5 text-right font-medium tabular-nums text-on-surface">
@@ -110,7 +125,7 @@ export default function ReturnsList({
                         title={ret.refundId || undefined}
                         className="text-[11px] font-normal text-on-surface-variant"
                       >
-                        {ret.refundStatus}
+                        {formatLabel(ret.refundStatus)}
                         {ret.refundId ? ` · ${replaceInlineUuids(ret.refundId, "RFD")}` : ""}
                       </div>
                     ) : null}

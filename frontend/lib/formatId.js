@@ -53,3 +53,60 @@ export function replaceInlineUuids(text, prefix = "#") {
     return prefix === "#" ? `#${code}` : `${prefix}-${code}`;
   });
 }
+
+const POLICY_DOC_LABELS = {
+  returns_refunds: "Returns & Refunds",
+  return_refunds: "Returns & Refunds",
+  cancellation: "Cancellation",
+  cancellations: "Cancellations",
+  ordering_payment: "Ordering & Payment",
+  ordering_payments: "Ordering & Payments",
+  delivery_shipping: "Delivery & Shipping",
+  complaints_escalation: "Complaints & Escalation",
+  store_policy: "Store Policy",
+  store_policies: "Store Policies",
+};
+
+/**
+ * Strip surrounding/internal underscores from item names for clean display
+ * (e.g. "__E2E Demo Notebook__" -> "E2E Demo Notebook").
+ */
+export function formatItemName(name) {
+  if (name === null || name === undefined || name === "") return "—";
+  const cleaned = String(name)
+    .replace(/^_+|_+$/g, "")
+    .replace(/_+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned || String(name).trim();
+}
+
+/**
+ * Format snake_case labels like "auto_approved" or "price_change" into Title Case.
+ */
+export function formatLabel(text) {
+  if (text === null || text === undefined || text === "") return "—";
+  return String(text)
+    .trim()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * Clean up policy citations such as
+ * "returns_refunds — Return Window and Eligibility" ->
+ * "Returns & Refunds — Return Window and Eligibility".
+ */
+export function formatPolicyCitation(text) {
+  if (text === null || text === undefined || text === "") return "—";
+  const raw = String(text).trim();
+  return raw.replace(
+    /^([a-z0-9_]+)(\s*[—–-]\s*|$)/i,
+    (_full, slug, sep) => {
+      const mapped = POLICY_DOC_LABELS[slug.toLowerCase()];
+      const label = mapped || formatLabel(slug);
+      return `${label}${sep}`;
+    }
+  );
+}

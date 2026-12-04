@@ -14,7 +14,7 @@ import ProductsTable from "@/components/admin/ProductsTable";
 import RestockDialog from "@/components/admin/RestockDialog";
 import ReturnsList from "@/components/admin/ReturnsList";
 import SummaryCards from "@/components/admin/SummaryCards";
-import { formatComplaintId } from "@/lib/formatId";
+import { formatComplaintId, formatItemName } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 import { useRole } from "@/lib/role-context";
 import { useAdminDashboard } from "@/lib/useAdminDashboard";
@@ -81,7 +81,7 @@ export default function DashboardPage() {
       setConfirmState({
         kind: "edit_price",
         title: "Confirm Price Change",
-        message: `Change price of ${original.name} from ${formatINR(
+        message: `Change price of ${formatItemName(original.name)} from ${formatINR(
           original.unitPrice
         )} to ${formatINR(values.unitPrice)}. Existing orders are not affected.`,
         confirmLabel: "Update Price",
@@ -95,7 +95,7 @@ export default function DashboardPage() {
     try {
       const updated = await editProduct(original.id, values);
       setProductModal(null);
-      setBannerNotice(`Updated "${updated.name}".`);
+      setBannerNotice(`Updated "${formatItemName(updated.name)}".`);
     } catch (err) {
       setModalError(err);
     } finally {
@@ -124,7 +124,7 @@ export default function DashboardPage() {
     setConfirmState({
       kind: "restock",
       title: "Confirm Restock",
-      message: `Restock ${productName} by +${quantity} (stock ${currentStock} → ${
+      message: `Restock ${formatItemName(productName)} by +${quantity} (stock ${currentStock} → ${
         currentStock + quantity
       }).`,
       confirmLabel: "Confirm Restock",
@@ -139,7 +139,7 @@ export default function DashboardPage() {
     setConfirmState({
       kind: "soft_delete",
       title: "Confirm Soft Delete",
-      message: `Soft delete "${product.name}"? This is a soft delete that hides the item from active catalog and ordering; existing orders are not affected.`,
+      message: `Soft delete "${formatItemName(product.name)}"? This is a soft delete that hides the item from active catalog and ordering; existing orders are not affected.`,
       confirmLabel: "Soft Delete",
       variant: "danger",
       payload: { product },
@@ -156,18 +156,18 @@ export default function DashboardPage() {
         const { id, patch } = confirmState.payload;
         const updated = await editProduct(id, patch);
         setBannerNotice(
-          `Updated price of "${updated.name}" to ${formatINR(updated.unitPrice)}.`
+          `Updated price of "${formatItemName(updated.name)}" to ${formatINR(updated.unitPrice)}.`
         );
       } else if (confirmState.kind === "restock") {
         const { productId, quantity, productName } = confirmState.payload;
         const updated = await restockItem({ productId, quantity });
         setBannerNotice(
-          `Restocked "${productName}" (+${quantity}). Current stock: ${updated.stock}.`
+          `Restocked "${formatItemName(productName)}" (+${quantity}). Current stock: ${updated.stock}.`
         );
       } else if (confirmState.kind === "soft_delete") {
         const { product } = confirmState.payload;
         await softDeleteProduct(product.id);
-        setBannerNotice(`Soft deleted "${product.name}".`);
+        setBannerNotice(`Soft deleted "${formatItemName(product.name)}".`);
       }
       setConfirmState(null);
     } catch (err) {
