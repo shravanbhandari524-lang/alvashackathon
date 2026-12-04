@@ -528,7 +528,7 @@ export async function refundPaidOrder({
             ...(reason ? { reason: String(reason).slice(0, 200) } : {}),
           },
         }),
-      { label: "razorpay:payments.refund", timeoutMs: 12000, retries: 1 },
+      { label: "razorpay:payments.refund", timeoutMs: 6000, retries: 0 },
     );
   } catch (err) {
     await logEvent({

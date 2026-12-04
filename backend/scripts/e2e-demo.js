@@ -374,11 +374,16 @@ try {
     assert.ok(ssePayload.includes("admin:restock"), "Expected SSE audit stream to receive restock event");
 
     // 4. Summary, metrics, audit, soft delete
-    const summaryRes = await api(baseUrl, "GET", "/api/admin/summary", {
+    const happyIstDate = new Date(
+      new Date(pastOrder.json.createdAt).getTime() + 5.5 * 60 * 60 * 1000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    const summaryRes = await api(baseUrl, "GET", `/api/admin/summary?date=${happyIstDate}`, {
       headers: adminHeaders,
     });
     assert.equal(summaryRes.status, 200);
-    assert.ok(summaryRes.json.ordersCount >= 1 && summaryRes.json.revenue >= 210);
+    assert.ok(summaryRes.json.ordersCount >= 1 && summaryRes.json.grossRevenue >= 210);
 
     const metricsRes = await api(baseUrl, "GET", "/api/admin/metrics", {
       headers: adminHeaders,
