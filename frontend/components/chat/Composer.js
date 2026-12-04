@@ -36,12 +36,12 @@ export default function Composer({
           onKeyDown={handleKeyDown}
           aria-label="Message input"
           placeholder="Type in English, Hinglish, or हिंदी... (Enter to send, Shift+Enter for newline)"
-          className="max-h-36 flex-1 resize-y rounded-lg border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 font-body text-sm leading-relaxed text-on-surface placeholder:text-on-surface-variant focus:border-primary-container focus:outline-none focus:ring-1 focus:ring-primary-container disabled:cursor-not-allowed disabled:bg-surface-container-low/50 disabled:opacity-60"
+          className="min-h-12 max-h-36 flex-1 resize-y rounded-lg border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 font-body text-sm leading-[1.6] text-on-surface placeholder:text-on-surface-variant focus:border-primary-container focus:outline-none focus:ring-1 focus:ring-primary-container disabled:cursor-not-allowed disabled:bg-surface-container-low/50 disabled:opacity-60"
         />
         <button
           type="submit"
           disabled={disabled || !String(value || "").trim()}
-          className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-container px-4 py-2.5 text-sm font-medium text-on-primary transition-colors hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-primary-container px-4 py-2.5 text-sm font-medium text-on-primary transition-colors hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50"
         >
           <span>{disabled ? "Sending..." : "Send"}</span>
           <svg

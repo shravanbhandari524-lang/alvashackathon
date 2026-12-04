@@ -56,10 +56,10 @@ export default function AppShell({ children }) {
 
           <div className="flex flex-wrap items-center gap-3">
             <RoleSwitcher />
-            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-600">
+            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-1 font-mono text-xs text-slate-600">
               x-role: {role} | x-user-id: {userId}
             </span>
-            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700">
+            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">
               {mocksEnabled ? "MOCK MODE" : "LIVE API"}
             </span>
           </div>

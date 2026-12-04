@@ -18,7 +18,7 @@ export default function StepsPanel({ steps = [] }) {
   if (!steps.length) return null;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-outline-variant bg-surface-container-low/40">
+    <div className="overflow-hidden rounded-lg bg-surface-container-low/75">
       <button
         type="button"
         aria-expanded={expanded}
@@ -57,14 +57,14 @@ export default function StepsPanel({ steps = [] }) {
       </button>
 
       {expanded ? (
-        <div className="divide-y divide-outline-variant/60 border-t border-outline-variant bg-surface-container-lowest">
+        <div className="divide-y divide-outline-variant/60 border-t border-outline-variant/70 bg-surface-container-lowest">
           {steps.map((step, index) => (
             <div
               key={`${step.name || "step"}-${index}`}
               className="flex items-start justify-between gap-3 px-3 py-2"
             >
               <div className="flex min-w-0 items-start gap-2">
-                <span className="shrink-0 rounded bg-secondary-container px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-on-secondary-container">
+                <span className="shrink-0 rounded bg-secondary-container px-1.5 py-0.5 font-mono text-xs font-semibold uppercase text-on-secondary-container">
                   {step.type || "step"}
                 </span>
                 <div className="min-w-0">
@@ -77,7 +77,7 @@ export default function StepsPanel({ steps = [] }) {
                 </div>
               </div>
               {step.at ? (
-                <span className="shrink-0 text-[11px] text-on-surface-variant">
+                <span className="shrink-0 text-xs tabular-nums text-on-surface-variant">
                   {formatStepTime(step.at)}
                 </span>
               ) : null}

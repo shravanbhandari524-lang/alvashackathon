@@ -30,45 +30,47 @@ export default function MessageList({
   return (
     <div className="flex flex-col gap-5">
       {messages.length === 0 ? (
-        <section className="flex flex-col gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-5">
-          <div>
-            <h2 className="text-base font-semibold text-on-surface">
-              Welcome to Asha Traders Copilot
-            </h2>
-            <p className="mt-0.5 font-body text-xs text-on-surface-variant">
-              Wholesale support in English, Hinglish, and हिंदी. Here is what I can help you with:
-            </p>
-          </div>
+        <div className="flex flex-col gap-4">
+          <section className="flex flex-col gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-5 sm:p-6">
+            <div>
+              <h2 className="text-base font-semibold tracking-[-0.015em] text-on-surface">
+                Welcome to Asha Traders Copilot
+              </h2>
+              <p className="mt-1 font-body text-sm leading-relaxed text-on-surface-variant">
+                Wholesale support in English, Hinglish, and हिंदी. Here is what I can help you with:
+              </p>
+            </div>
 
-          <ol className="grid grid-cols-1 gap-2 text-xs text-on-surface sm:grid-cols-2">
-            {CAPABILITIES.map((capability, index) => (
-              <li
-                key={capability}
-                className={`flex items-center gap-2.5 rounded-lg border border-outline-variant/60 bg-surface-container-low/60 px-3 py-2 ${
-                  index === CAPABILITIES.length - 1 ? "sm:col-span-2" : ""
-                }`}
-              >
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-secondary-container text-[11px] font-medium text-on-secondary-container">
-                  {index + 1}
-                </span>
-                <span>{capability}</span>
-              </li>
-            ))}
-          </ol>
+            <ol className="grid grid-cols-1 gap-2 text-sm leading-snug text-on-surface sm:grid-cols-2">
+              {CAPABILITIES.map((capability, index) => (
+                <li
+                  key={capability}
+                  className={`flex items-center gap-2.5 rounded-lg bg-surface-container-low px-3 py-2 ${
+                    index === CAPABILITIES.length - 1 ? "sm:col-span-2" : ""
+                  }`}
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-secondary-container text-xs font-semibold tabular-nums text-on-secondary-container">
+                    {index + 1}
+                  </span>
+                  <span>{capability}</span>
+                </li>
+              ))}
+            </ol>
+
+            <SuggestionChips
+              suggestions={suggestions}
+              onSelect={onSelectSuggestion}
+              disabled={loading}
+            />
+          </section>
 
           {!loading ? (
             <Empty
               title="Start a conversation"
-              description="Tap a suggestion below or type your message in English, Hinglish, or हिंदी."
+              description="Tap a suggestion above or type your message in English, Hinglish, or हिंदी."
             />
           ) : null}
-
-          <SuggestionChips
-            suggestions={suggestions}
-            onSelect={onSelectSuggestion}
-            disabled={loading}
-          />
-        </section>
+        </div>
       ) : null}
 
       <div className="flex flex-col gap-4">

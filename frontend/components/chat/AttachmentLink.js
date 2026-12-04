@@ -7,10 +7,10 @@ export default function AttachmentLink({ attachment, onDownload }) {
     <button
       type="button"
       onClick={() => onDownload(attachment)}
-      className="group flex w-full items-center justify-between gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 text-left transition-colors hover:bg-surface-container-low"
+      className="group flex min-h-11 w-full items-center justify-between gap-3 rounded-lg bg-surface-container-low px-3.5 py-2.5 text-left transition-colors hover:bg-surface-container"
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary-container/60 text-primary">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary-container/70 text-primary">
           <svg
             aria-hidden="true"
             viewBox="0 0 20 20"
@@ -28,7 +28,7 @@ export default function AttachmentLink({ attachment, onDownload }) {
           <p className="truncate text-sm font-medium text-on-surface group-hover:text-primary">
             {attachment.label || "Download attachment"}
           </p>
-          <p className="text-[11px] uppercase tracking-wide text-on-surface-variant">
+          <p className="text-xs uppercase tracking-wide text-on-surface-variant">
             {attachment.type || "file"} · Download
           </p>
         </div>

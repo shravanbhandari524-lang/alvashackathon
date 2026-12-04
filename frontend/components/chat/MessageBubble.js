@@ -9,14 +9,14 @@ export default function MessageBubble({ message, onDownloadAttachment }) {
 
   if (isUser) {
     return (
-      <div className="flex max-w-[85%] flex-col items-end gap-1 self-end sm:max-w-[75%]">
+      <div className="flex max-w-[85%] flex-col items-end gap-1.5 self-end sm:max-w-[75%]">
         <div className="rounded-xl rounded-br-sm bg-primary-container px-4 py-3 text-on-primary">
-          <p className="font-body text-sm leading-relaxed whitespace-pre-wrap break-words">
+          <p className="max-w-[65ch] font-body text-sm leading-[1.6] whitespace-pre-wrap break-words">
             {message.text}
           </p>
         </div>
         {message.at ? (
-          <span className="px-1 text-[11px] font-medium text-on-surface-variant">
+          <span className="px-1 text-xs font-medium tabular-nums text-on-surface-variant">
             {message.at}
           </span>
         ) : null}
@@ -25,18 +25,18 @@ export default function MessageBubble({ message, onDownloadAttachment }) {
   }
 
   return (
-    <div className="flex w-full max-w-[95%] flex-col items-start gap-1 self-start sm:max-w-[88%]">
-      <div className="flex w-full flex-col gap-3.5 rounded-xl rounded-bl-sm border border-outline-variant bg-surface-container-lowest p-4 text-on-surface">
+    <div className="flex w-full max-w-[95%] flex-col items-start gap-1.5 self-start sm:max-w-[88%]">
+      <div className="flex w-full flex-col gap-3.5 rounded-xl rounded-bl-sm border border-outline-variant bg-surface-container-lowest p-4 text-on-surface sm:p-5">
         <StepsPanel steps={message.steps || []} />
 
-        <p className="font-body text-sm leading-relaxed text-on-surface whitespace-pre-wrap break-words">
+        <p className="max-w-[68ch] font-body text-sm leading-[1.6] text-on-surface whitespace-pre-wrap break-words">
           {message.text}
         </p>
 
         <PaymentRequestCard paymentRequest={message.paymentRequest} />
 
         {message.pendingApproval ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-container-low px-3.5 py-2.5">
             <div className="flex items-center gap-2">
               <svg
                 aria-hidden="true"
@@ -54,7 +54,7 @@ export default function MessageBubble({ message, onDownloadAttachment }) {
                 Request sent to the owner for approval
               </span>
             </div>
-            <span className="rounded border border-outline-variant bg-surface-container-lowest px-2 py-0.5 font-mono text-[11px] text-on-surface-variant">
+            <span className="rounded bg-surface-container-lowest px-2 py-0.5 font-mono text-xs font-medium text-on-surface-variant">
               {message.pendingApproval.kind}
             </span>
           </div>
@@ -74,7 +74,7 @@ export default function MessageBubble({ message, onDownloadAttachment }) {
       </div>
 
       {message.at ? (
-        <span className="px-1 text-[11px] font-medium text-on-surface-variant">
+        <span className="px-1 text-xs font-medium tabular-nums text-on-surface-variant">
           {message.at}
         </span>
       ) : null}
