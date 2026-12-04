@@ -1184,6 +1184,158 @@ export async function mockRunCleanup({ target, olderThanDays, confirmed }, ident
   };
 }
 
+export async function mockCreateManualOrder({ items, confirmed }, identity) {
+  await delay(180);
+  if (confirmed !== true) {
+    throw new ApiError("CONFIRMATION_REQUIRED", "Order must be confirmed first.", 400);
+  }
+  const lockedItems = [];
+  let subtotal = 0;
+  for (const item of items || []) {
+    const prod = state.products.find((p) => p.id === item.productId && !p.deleted);
+    if (!prod) throw new ApiError("PRODUCT_NOT_FOUND", "Product not found.", 404);
+    if (prod.stock < item.quantity) {
+      throw new ApiError("INSUFFICIENT_STOCK", `Only ${prod.stock} left for ${prod.name}`, 409);
+    }
+    const lineTotal = Number((prod.unitPrice * item.quantity).toFixed(2));
+    subtotal += lineTotal;
+    lockedItems.push({
+      productId: prod.id,
+      productName: prod.name,
+      name: prod.name,
+      unit: prod.unit,
+      quantity: item.quantity,
+      unitPrice: prod.unitPrice,
+      lineTotal,
+    });
+  }
+  const gstAmount = Number((subtotal * 0.05).toFixed(2));
+  const totalAmount = Number((subtotal + gstAmount).toFixed(2));
+  const created = {
+    id: `ORD-M-${Date.now()}`,
+    userId: identity?.userId || "cust-meena-001",
+    customerName: identity?.userId === "cust-kiran-002" ? "Kiran Stationery Mart" : "Meena Kirana Store",
+    status: "pending_payment",
+    paymentStatus: "pending",
+    subtotal,
+    gstAmount,
+    totalAmount,
+    currency: "INR",
+    items: lockedItems,
+    fulfillmentHistory: [],
+    createdAt: new Date().toISOString(),
+  };
+  state.orders.unshift(created);
+  return clone(created);
+}
+
+export async function mockGetCustomerComplaints(identity) {
+  await delay(140);
+  return clone(state.complaints.filter((c) => c.userId === identity?.userId || identity?.role === "admin"));
+}
+
+export async function mockCreateCustomerComplaint({ orderId, itemName, issue }, identity) {
+  await delay(160);
+  const created = {
+    id: `cmp-mock-${Date.now()}`,
+    orderId,
+    userId: identity?.userId,
+    customerName: "Customer",
+    item: itemName,
+    item_name: itemName,
+    issue,
+    status: "open",
+    replies: [],
+    createdAt: new Date().toISOString(),
+  };
+  state.complaints.unshift(created);
+  return clone(created);
+}
+
+export async function mockGetCustomerReturns(identity) {
+  await delay(140);
+  return clone(state.returns.filter((r) => r.userId === identity?.userId || identity?.role === "admin"));
+}
+
+export async function mockCreateCustomerReturn({ orderId, itemName, reason, quantity = 1 }, identity) {
+  await delay(160);
+  const created = {
+    id: `ret-mock-${Date.now()}`,
+    orderId,
+    userId: identity?.userId,
+    kind: "return",
+    item: itemName,
+    quantity,
+    reason,
+    policyOutcome: "returns_refunds — Auto-Approval vs Owner Escalation",
+    status: "pending_approval",
+    createdAt: new Date().toISOString(),
+  };
+  state.returns.unshift(created);
+  return { ...clone(created), policyCitation: created.policyOutcome, message: "Return escalated to owner." };
+}
+
+export async function mockCreateCustomerCancellation({ orderId, reason }, identity) {
+  await delay(160);
+  const order = state.orders.find((o) => o.id === orderId);
+  const status = order?.paymentStatus === "paid" ? "pending_approval" : "auto_approved";
+  if (order && status === "auto_approved") order.status = "cancelled";
+  state.returns.unshift({
+    id: `ret-mock-${Date.now()}`,
+    orderId,
+    userId: identity?.userId,
+    kind: "cancellation",
+    item: "Order cancellation",
+    quantity: 1,
+    reason,
+    policyOutcome: "cancellation — Cancellation Before Dispatch",
+    status,
+    createdAt: new Date().toISOString(),
+  });
+  return {
+    status,
+    orderId,
+    policyCitation: "cancellation — Cancellation Before Dispatch",
+    message: status === "auto_approved" ? "Order cancelled automatically." : "Cancellation escalated to owner.",
+  };
+}
+
+export async function mockGetAdminOrders(identity, { from, to, status } = {}) {
+  await delay(160);
+  assertAdmin(identity);
+  const filtered = filterMockByRange(state.orders, from, to).filter((o) =>
+    status ? String(o.status || "").toLowerCase() === status.toLowerCase() : true,
+  );
+  return clone(filtered);
+}
+
+export async function mockUpdateAdminOrderStatus(id, { status, note = "" }, identity) {
+  await delay(160);
+  assertAdmin(identity);
+  const order = state.orders.find((o) => o.id === id);
+  if (!order) throw new ApiError("ORDER_NOT_FOUND", "Order not found.", 404);
+  if (order.paymentStatus !== "paid") {
+    throw new ApiError("ORDER_NOT_PAID", "Only paid orders can advance fulfillment.", 409);
+  }
+  order.status = status;
+  order.fulfillmentHistory = [
+    ...(Array.isArray(order.fulfillmentHistory) ? order.fulfillmentHistory : []),
+    { status, at: new Date().toISOString(), note: note || status, actor: identity?.userId || "admin" },
+  ];
+  return clone(order);
+}
+
+export async function mockSimulateAdminOrderDelivery(id, identity) {
+  assertAdmin(identity);
+  const steps = [];
+  let latest;
+  for (const st of ["processing", "dispatched", "delivered"]) {
+    latest = await mockUpdateAdminOrderStatus(id, { status: st, note: `Simulated ${st}` }, identity);
+    steps.push(st);
+  }
+  return { order: latest, simulatedSteps: steps };
+}
+
 const SIMULATED_STREAM_EVENTS = [
   {
     action: "lookup_products_sql",

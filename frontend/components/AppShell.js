@@ -13,9 +13,10 @@ const ADMIN_ROUTES = ["/dashboard", "/approvals", "/audit"];
 
 const NAV_BY_ROLE = {
   customer: [
-    { href: "/", label: "Catalog" },
-    { href: "/chat", label: "Chat" },
+    { href: "/chat", label: "Copilot Chat" },
+    { href: "/", label: "Catalog & Order" },
     { href: "/orders", label: "Orders" },
+    { href: "/support", label: "Complaints & Returns" },
   ],
   admin: [
     { href: "/dashboard", label: "Dashboard" },

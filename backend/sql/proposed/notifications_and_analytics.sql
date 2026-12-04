@@ -44,6 +44,9 @@ alter table public.returns
 alter table public.products
   add column if not exists category text;
 
+alter table public.orders
+  add column if not exists fulfillment_history jsonb not null default '[]'::jsonb;
+
 create index if not exists idx_complaints_archived_at
   on public.complaints (archived_at, created_at desc);
 

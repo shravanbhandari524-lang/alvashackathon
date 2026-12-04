@@ -4,6 +4,10 @@ import {
   isMockStreamFailure,
   mockBulkAdminProducts,
   mockCreateAdminProduct,
+  mockCreateCustomerCancellation,
+  mockCreateCustomerComplaint,
+  mockCreateCustomerReturn,
+  mockCreateManualOrder,
   mockCreatePayment,
   mockDecideApproval,
   mockDeleteAdminProduct,
@@ -15,11 +19,14 @@ import {
   mockGetAdminAudit,
   mockGetAdminComplaints,
   mockGetAdminMetrics,
+  mockGetAdminOrders,
   mockGetAdminProducts,
   mockGetAdminReturns,
   mockGetAdminSummary,
   mockGetAdminSummaryHistory,
   mockGetAuthMe,
+  mockGetCustomerComplaints,
+  mockGetCustomerReturns,
   mockGetNotifications,
   mockGetOrderById,
   mockGetOrders,
@@ -35,9 +42,11 @@ import {
   mockRunCleanup,
   mockSendChatMessage,
   mockSignupWithPassword,
+  mockSimulateAdminOrderDelivery,
   mockSubscribeAdminEvents,
   mockSubscribePush,
   mockUnsubscribePush,
+  mockUpdateAdminOrderStatus,
   mockUpdateAdminProduct,
   mockUpdatePassword,
   mockVerifyPayment,
@@ -806,6 +815,104 @@ export async function getAdminAudit(limit = 50, { from = "", to = "" } = {}) {
   if (to) params.set("to", to);
   const qs = params.toString();
   return request(`/api/admin/audit${qs ? `?${qs}` : ""}`);
+}
+
+export async function createManualOrder({ items, confirmed = true }) {
+  if (isMockMode()) {
+    return mockCreateManualOrder({ items, confirmed }, getApiIdentity());
+  }
+  const data = await request("/api/orders", {
+    method: "POST",
+    body: { items, confirmed },
+  });
+  return normalizeOrder(data);
+}
+
+export async function getCustomerComplaints() {
+  if (isMockMode()) {
+    return mockGetCustomerComplaints(getApiIdentity());
+  }
+  return request("/api/complaints");
+}
+
+export async function createCustomerComplaint({ orderId, itemName, issue }) {
+  if (isMockMode()) {
+    return mockCreateCustomerComplaint({ orderId, itemName, issue }, getApiIdentity());
+  }
+  return request("/api/complaints", {
+    method: "POST",
+    body: { orderId, itemName, issue },
+  });
+}
+
+export async function getCustomerReturns() {
+  if (isMockMode()) {
+    return mockGetCustomerReturns(getApiIdentity());
+  }
+  return request("/api/returns");
+}
+
+export async function createCustomerReturn({
+  orderId,
+  itemName,
+  reason,
+  quantity,
+  hoursSinceDelivery = 48,
+  isOpened = true,
+}) {
+  if (isMockMode()) {
+    return mockCreateCustomerReturn(
+      { orderId, itemName, reason, quantity, hoursSinceDelivery, isOpened },
+      getApiIdentity(),
+    );
+  }
+  return request("/api/returns", {
+    method: "POST",
+    body: { orderId, itemName, reason, quantity, hoursSinceDelivery, isOpened },
+  });
+}
+
+export async function createCustomerCancellation({ orderId, reason }) {
+  if (isMockMode()) {
+    return mockCreateCustomerCancellation({ orderId, reason }, getApiIdentity());
+  }
+  return request("/api/cancellations", {
+    method: "POST",
+    body: { orderId, reason },
+  });
+}
+
+export async function getAdminOrders({ from = "", to = "", status = "" } = {}) {
+  if (isMockMode()) {
+    return mockGetAdminOrders(getApiIdentity(), { from, to, status });
+  }
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (status) params.set("status", status);
+  const qs = params.toString();
+  const data = await request(`/api/admin/orders${qs ? `?${qs}` : ""}`);
+  return Array.isArray(data) ? data.map(normalizeOrder) : [];
+}
+
+export async function updateAdminOrderStatus(id, { status, note = "" }) {
+  if (isMockMode()) {
+    return mockUpdateAdminOrderStatus(id, { status, note }, getApiIdentity());
+  }
+  const data = await request(`/api/admin/orders/${encodeURIComponent(id)}/status`, {
+    method: "POST",
+    body: { status, note },
+  });
+  return normalizeOrder(data);
+}
+
+export async function simulateAdminOrderDelivery(id) {
+  if (isMockMode()) {
+    return mockSimulateAdminOrderDelivery(id, getApiIdentity());
+  }
+  return request(`/api/admin/orders/${encodeURIComponent(id)}/simulate-delivery`, {
+    method: "POST",
+  });
 }
 
 export function subscribeAdminEvents({ onEvent, onNotification, onError, onOpen } = {}) {

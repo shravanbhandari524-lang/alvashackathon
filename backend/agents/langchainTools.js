@@ -27,6 +27,7 @@ import {
   replyComplaintTool,
   restockTool,
   softDeleteProductTool,
+  updateOrderStatusTool,
   updatePriceTool,
 } from "../tools/admin.tool.js";
 
@@ -281,6 +282,17 @@ export function buildToolsForRole(auth) {
       schema: z.object({
         from: z.string().nullish(),
         to: z.string().nullish(),
+      }),
+      auth,
+    }),
+    wrapForLangChain({
+      wrapper: updateOrderStatusTool,
+      description:
+        "Mark a paid customer order as processing, dispatched, or delivered.",
+      schema: z.object({
+        orderId: z.string().uuid(),
+        status: z.enum(["processing", "dispatched", "delivered"]),
+        note: z.string().optional().default(""),
       }),
       auth,
     }),

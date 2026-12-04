@@ -11,12 +11,14 @@ import {
   getAdminAnalytics,
   getAdminComplaints,
   getAdminMetrics,
+  getAdminOrders,
   getAdminProducts,
   getAdminReturns,
   getAdminSummary,
   replyToComplaint,
   restoreAdminProduct,
   restockProduct,
+  updateAdminOrderStatus,
   updateAdminProduct,
 } from "@/lib/api";
 
@@ -44,11 +46,13 @@ export function useAdminDashboard({ role, userId }) {
   const [overviewState, setOverviewState] = useState(INITIAL_OVERVIEW);
   const [productsState, setProductsState] = useState(INITIAL_SECTION);
   const [deletedProductsState, setDeletedProductsState] = useState(INITIAL_SECTION);
+  const [ordersState, setOrdersState] = useState(INITIAL_SECTION);
   const [alertsState, setAlertsState] = useState(INITIAL_SECTION);
   const [complaintsState, setComplaintsState] = useState(INITIAL_SECTION);
   const [returnsState, setReturnsState] = useState(INITIAL_SECTION);
   const [ticks, setTicks] = useState({
     overview: 0,
+    orders: 0,
     products: 0,
     deletedProducts: 0,
     alerts: 0,
@@ -159,6 +163,27 @@ export function useAdminDashboard({ role, userId }) {
   useEffect(() => {
     if (role !== "admin") return undefined;
     let active = true;
+    getAdminOrders({ from: dateRange.from, to: dateRange.to })
+      .then((data) => {
+        if (!active) return;
+        setOrdersState({
+          loading: false,
+          items: Array.isArray(data) ? data : [],
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setOrdersState({ loading: false, items: [], error: err });
+      });
+    return () => {
+      active = false;
+    };
+  }, [role, userId, dateRange.from, dateRange.to, ticks.orders]);
+
+  useEffect(() => {
+    if (role !== "admin") return undefined;
+    let active = true;
     getAdminComplaints({ from: dateRange.from, to: dateRange.to })
       .then((data) => {
         if (!active) return;
@@ -217,6 +242,7 @@ export function useAdminDashboard({ role, userId }) {
       return;
     }
     const setters = {
+      orders: setOrdersState,
       products: setProductsState,
       deletedProducts: setDeletedProductsState,
       alerts: setAlertsState,
@@ -322,12 +348,44 @@ export function useAdminDashboard({ role, userId }) {
     return generated;
   }, [selectedDate]);
 
+  const setOrderFulfillmentStatus = useCallback(async (orderId, nextStatus, note = "") => {
+    const updated = await updateAdminOrderStatus(orderId, { status: nextStatus, note });
+    setOrdersState((prev) => ({
+      ...prev,
+      items: prev.items.map((o) => (o.id === orderId ? updated : o)),
+    }));
+    return updated;
+  }, []);
+
+  const simulateDeliveryFlow = useCallback(
+    async (order) => {
+      const stages = ["processing", "dispatched", "delivered"];
+      const currentIdx = stages.indexOf(String(order.status || "").toLowerCase());
+      const remaining = stages.slice(currentIdx + 1);
+      let latest = order;
+      for (let i = 0; i < remaining.length; i++) {
+        const nextStatus = remaining[i];
+        latest = await setOrderFulfillmentStatus(
+          order.id,
+          nextStatus,
+          `Simulated ${nextStatus} step`,
+        );
+        if (i < remaining.length - 1) {
+          await new Promise((r) => setTimeout(r, 850));
+        }
+      }
+      return latest;
+    },
+    [setOrderFulfillmentStatus],
+  );
+
   return {
     selectedDate,
     changeSummaryDate,
     dateRange,
     changeDateRange,
     overviewState,
+    ordersState,
     productsState,
     deletedProductsState,
     alertsState,
@@ -342,5 +400,7 @@ export function useAdminDashboard({ role, userId }) {
     restockItem,
     sendComplaintReply,
     generateSummaryNow,
+    setOrderFulfillmentStatus,
+    simulateDeliveryFlow,
   };
 }

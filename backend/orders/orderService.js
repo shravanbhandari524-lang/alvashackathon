@@ -1,9 +1,42 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import supabase from "../db/db.js";
 import { env } from "../config/env.js";
 import { runExternal } from "../db/query.js";
 import { logEvent } from "../audit/logger.js";
 import { AppError } from "../middleware/error.middleware.js";
+import { notify } from "../notifications/notify.js";
 import { parseOptionalIstRange } from "../utils/istDate.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FULFILLMENT_FALLBACK_FILE = path.resolve(
+  __dirname,
+  "../logs/order_fulfillment_fallback.json",
+);
+const FULFILLMENT_ORDER = {
+  paid: 0,
+  confirmed: 0,
+  processing: 1,
+  dispatched: 2,
+  delivered: 3,
+};
+export const VALID_FULFILLMENT_STATUSES = ["processing", "dispatched", "delivered"];
+
+async function readFulfillmentFallback() {
+  try {
+    const raw = await fs.readFile(FULFILLMENT_FALLBACK_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeFulfillmentFallback(map) {
+  await fs.mkdir(path.dirname(FULFILLMENT_FALLBACK_FILE), { recursive: true });
+  await fs.writeFile(FULFILLMENT_FALLBACK_FILE, JSON.stringify(map, null, 2), "utf8");
+}
 
 const DEFAULT_GST_RATE = 0.05;
 let lastExpiryCheckAt = 0;
@@ -57,6 +90,9 @@ export function mapOrderRow(row) {
     refundedAt: row.refunded_at ?? null,
     stockRestored: Boolean(row.stock_restored),
     expiresAt: row.expires_at ?? null,
+    fulfillmentHistory: Array.isArray(row.fulfillment_history)
+      ? row.fulfillment_history
+      : [],
     items,
     createdAt: String(row.created_at),
   };
@@ -387,7 +423,16 @@ export async function listOrdersScoped(auth, limit = 50, { from = null, to = nul
     }
   }
 
+  const fallbackHistory = await readFulfillmentFallback();
+  const hydrate = (ord) => {
+    if ((!ord.fulfillmentHistory || ord.fulfillmentHistory.length === 0) && fallbackHistory[ord.id]) {
+      return { ...ord, fulfillmentHistory: fallbackHistory[ord.id] };
+    }
+    return ord;
+  };
+
   return orders
+    .map(hydrate)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, limit);
 }
@@ -409,7 +454,12 @@ export async function getOrderByIdScoped(orderId, auth) {
   }
 
   if (orderRow) {
-    return mapOrderRow(orderRow);
+    const mapped = mapOrderRow(orderRow);
+    if (!mapped.fulfillmentHistory || mapped.fulfillmentHistory.length === 0) {
+      const fb = await readFulfillmentFallback();
+      if (fb[mapped.id]) mapped.fulfillmentHistory = fb[mapped.id];
+    }
+    return mapped;
   }
 
   // Fallback to legacy transactions table (for B2 seeded rows)
@@ -433,4 +483,160 @@ export async function getOrderByIdScoped(orderId, auth) {
     throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
   }
   return mapLegacyTransactionRow(txRow);
+}
+
+const STATUS_DISPLAY_LABELS = {
+  processing: "Processing / Packing",
+  dispatched: "Dispatched (Out for Delivery)",
+  delivered: "Delivered",
+};
+
+/**
+ * Advance a paid order through practical wholesale fulfillment stages:
+ * paid -> processing -> dispatched -> delivered.
+ */
+export async function updateOrderFulfillmentStatus({
+  orderId,
+  status,
+  note = "",
+  actor = "admin",
+}) {
+  if (!VALID_FULFILLMENT_STATUSES.includes(status)) {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      `status must be one of: ${VALID_FULFILLMENT_STATUSES.join(", ")}`,
+    );
+  }
+
+  const order = await getOrderByIdScoped(orderId, { role: "admin", userId: null });
+  if (order.paymentStatus !== "paid") {
+    throw new AppError(
+      409,
+      "ORDER_NOT_PAID",
+      `Cannot update delivery status: order payment status is '${order.paymentStatus}'`,
+    );
+  }
+  if (order.status === "cancelled" || order.status === "refunded" || order.status === "expired") {
+    throw new AppError(
+      409,
+      "INVALID_ORDER_STATE",
+      `Cannot fulfill order in '${order.status}' state`,
+    );
+  }
+
+  if (order.status === status) {
+    return order;
+  }
+
+  const currentRank = FULFILLMENT_ORDER[order.status] ?? 0;
+  const nextRank = FULFILLMENT_ORDER[status];
+  if (nextRank < currentRank) {
+    throw new AppError(
+      409,
+      "INVALID_STATUS_TRANSITION",
+      `Order is already '${order.status}' and cannot move back to '${status}'`,
+    );
+  }
+
+  const existingHistory = Array.isArray(order.fulfillmentHistory)
+    ? [...order.fulfillmentHistory]
+    : [];
+  const nextEntry = {
+    status,
+    at: new Date().toISOString(),
+    note: String(note || "").trim() || STATUS_DISPLAY_LABELS[status],
+    actor: String(actor || "admin"),
+  };
+  const nextHistory = [...existingHistory, nextEntry];
+
+  let res = await runExternal(
+    () =>
+      supabase
+        .from("orders")
+        .update({ status, fulfillment_history: nextHistory })
+        .eq("id", orderId)
+        .select("*")
+        .single(),
+    { label: "supabase:update_order_fulfillment" },
+  );
+
+  let usedFallback = false;
+  if (res.error && /fulfillment_history/i.test(res.error.message || "")) {
+    usedFallback = true;
+    res = await runExternal(
+      () =>
+        supabase
+          .from("orders")
+          .update({ status })
+          .eq("id", orderId)
+          .select("*")
+          .single(),
+      { label: "supabase:update_order_status_only" },
+    );
+  }
+
+  if (res.error) {
+    throw new AppError(502, "DB_ERROR", `Failed to update order status: ${res.error.message}`);
+  }
+
+  if (usedFallback) {
+    const fb = await readFulfillmentFallback();
+    fb[orderId] = nextHistory;
+    await writeFulfillmentFallback(fb);
+  }
+
+  await logEvent({
+    actor,
+    role: "admin",
+    action: "admin:update_order_status",
+    source: "orderService",
+    input: { orderId, status, note: nextEntry.note },
+    output: { oldStatus: order.status, newStatus: status },
+    status: "ok",
+  });
+
+  if (order.userId) {
+    const shortId = order.id.slice(0, 6).toUpperCase();
+    await notify(order.userId, "order_status_updated", {
+      title: `Order ORD-${shortId}: ${STATUS_DISPLAY_LABELS[status]}`,
+      body: nextEntry.note,
+      link: `/orders/${order.id}`,
+    });
+  }
+
+  const updated = mapOrderRow(res.data);
+  updated.fulfillmentHistory = nextHistory;
+  return updated;
+}
+
+/**
+ * Simulate completing all remaining delivery milestones (processing -> dispatched -> delivered)
+ * for demo & QA verification while preserving audit and notification events at each step.
+ */
+export async function simulateOrderDelivery({ orderId, actor = "admin" }) {
+  const order = await getOrderByIdScoped(orderId, { role: "admin", userId: null });
+  if (order.paymentStatus !== "paid") {
+    throw new AppError(
+      409,
+      "ORDER_NOT_PAID",
+      "Only paid orders can be simulated for delivery",
+    );
+  }
+
+  const startRank = FULFILLMENT_ORDER[order.status] ?? 0;
+  let latest = order;
+  const steps = [];
+  for (const stage of VALID_FULFILLMENT_STATUSES) {
+    if (FULFILLMENT_ORDER[stage] > startRank) {
+      latest = await updateOrderFulfillmentStatus({
+        orderId,
+        status: stage,
+        note: `${STATUS_DISPLAY_LABELS[stage]} (Simulated workflow)`,
+        actor,
+      });
+      steps.push(stage);
+    }
+  }
+  return { order: latest, simulatedSteps: steps };
 }

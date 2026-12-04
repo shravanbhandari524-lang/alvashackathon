@@ -34,6 +34,11 @@ import {
 import { AppError } from "../middleware/error.middleware.js";
 import { requireAuth } from "../middleware/role.middleware.js";
 import { subscribeNotifications } from "../notifications/notify.js";
+import {
+  listOrdersScoped,
+  simulateOrderDelivery,
+  updateOrderFulfillmentStatus,
+} from "../orders/orderService.js";
 
 const adminRouter = Router();
 
@@ -112,6 +117,11 @@ const GenerateSummarySchema = z.object({
 
 const RunCleanupSchema = CleanupRequestSchema.extend({
   confirmed: z.boolean().optional().default(false),
+});
+
+const UpdateOrderStatusSchema = z.object({
+  status: z.enum(["processing", "dispatched", "delivered"]),
+  note: z.string().trim().max(240).optional().default(""),
 });
 
 function parseRangeQuery(query) {
@@ -361,6 +371,63 @@ adminRouter.post("/cleanup/run", async (req, res, next) => {
     const body = RunCleanupSchema.parse(req.body || {});
     const result = await runCleanup({
       ...body,
+      actor: req.auth.userId || "admin",
+    });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.get("/orders", async (req, res, next) => {
+  try {
+    const { from, to } = parseRangeQuery(req.query);
+    const statusFilter =
+      typeof req.query.status === "string" && req.query.status.trim()
+        ? req.query.status.trim().toLowerCase()
+        : "";
+    const limit = z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(200)
+      .default(100)
+      .parse(req.query.limit ?? 100);
+    const rows = await listOrdersScoped(
+      { role: "admin", userId: null },
+      limit,
+      { from, to },
+    );
+    const filtered = statusFilter
+      ? rows.filter((o) => String(o.status || "").toLowerCase() === statusFilter)
+      : rows;
+    return res.json(filtered);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post("/orders/:id/status", async (req, res, next) => {
+  try {
+    const orderId = UuidSchema.parse(req.params.id);
+    const { status, note } = UpdateOrderStatusSchema.parse(req.body || {});
+    const updated = await updateOrderFulfillmentStatus({
+      orderId,
+      status,
+      note,
+      actor: req.auth.userId || "admin",
+    });
+    return res.json(updated);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post("/orders/:id/simulate-delivery", async (req, res, next) => {
+  try {
+    const orderId = UuidSchema.parse(req.params.id);
+    const result = await simulateOrderDelivery({
+      orderId,
       actor: req.auth.userId || "admin",
     });
     return res.json(result);

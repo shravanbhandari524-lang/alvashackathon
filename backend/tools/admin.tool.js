@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getAdminAnalytics } from "../analytics/analyticsService.js";
+import { updateOrderFulfillmentStatus } from "../orders/orderService.js";
 import {
   addProduct,
   decideApproval,
@@ -203,5 +204,24 @@ export const getAnalyticsTool = createTool({
   run: async ({ from, to, groupBy }, context) => {
     assertAdmin(context);
     return getAdminAnalytics({ from, to, groupBy });
+  },
+});
+
+export const updateOrderStatusTool = createTool({
+  name: "update_order_status",
+  inputSchema: z.object({
+    orderId: z.string().uuid("orderId must be a valid UUID"),
+    status: z.enum(["processing", "dispatched", "delivered"]),
+    note: z.string().optional().default(""),
+  }),
+  outputSchema: z.record(z.string(), z.any()),
+  run: async ({ orderId, status, note }, context) => {
+    assertAdmin(context);
+    return updateOrderFulfillmentStatus({
+      orderId,
+      status,
+      note,
+      actor: context.userId || "admin",
+    });
   },
 });

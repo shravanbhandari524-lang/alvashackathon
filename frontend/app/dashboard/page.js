@@ -5,6 +5,7 @@ import DateRangeFilter from "@/components/DateRangeFilter";
 import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
 import Loading from "@/components/Loading";
+import AdminOrdersList from "@/components/admin/AdminOrdersList";
 import AlertsList from "@/components/admin/AlertsList";
 import AnalyticsPanel from "@/components/admin/AnalyticsPanel";
 import CleanupPanel from "@/components/admin/CleanupPanel";
@@ -30,6 +31,7 @@ export default function DashboardPage() {
     dateRange,
     changeDateRange,
     overviewState,
+    ordersState,
     productsState,
     deletedProductsState,
     alertsState,
@@ -44,6 +46,8 @@ export default function DashboardPage() {
     restockItem,
     sendComplaintReply,
     generateSummaryNow,
+    setOrderFulfillmentStatus,
+    simulateDeliveryFlow,
   } = useAdminDashboard({ role, userId });
 
   const [activeTab, setActiveTab] = useState("overview");
@@ -257,6 +261,12 @@ export default function DashboardPage() {
   const tabs = [
     { id: "overview", label: "Overview", count: null, badgeClass: "" },
     {
+      id: "orders",
+      label: "Orders",
+      count: ordersState.items.length,
+      badgeClass: "bg-secondary-container text-on-secondary-container",
+    },
+    {
       id: "products",
       label: "Products",
       count: productsState.items.length,
@@ -405,6 +415,32 @@ export default function DashboardPage() {
             </>
           )}
         </section>
+      ) : null}
+
+      {activeTab === "orders" ? (
+        <div className="space-y-4">
+          <DateRangeFilter
+            from={dateRange.from}
+            to={dateRange.to}
+            onChange={changeDateRange}
+          />
+          <AdminOrdersList
+            orders={ordersState.items}
+            loading={ordersState.loading}
+            error={ordersState.error}
+            onRetry={() => reloadSection("orders")}
+            onUpdateStatus={async (orderId, nextStatus) => {
+              const updated = await setOrderFulfillmentStatus(orderId, nextStatus);
+              setBannerNotice(`Order updated to "${updated.status}".`);
+            }}
+            onSimulateDelivery={async (order) => {
+              const finalOrder = await simulateDeliveryFlow(order);
+              setBannerNotice(
+                `Simulated delivery complete — order is now "${finalOrder.status}".`,
+              );
+            }}
+          />
+        </div>
       ) : null}
 
       {activeTab === "products" ? (

@@ -37,6 +37,7 @@ const OrderSchema = z.object({
   refundAmount: z.number().nullable().optional(),
   refundedAt: z.string().nullable().optional(),
   stockRestored: z.boolean().optional(),
+  fulfillmentHistory: z.array(z.record(z.string(), z.any())).optional(),
   items: z.array(OrderItemSchema),
   createdAt: z.string(),
 });

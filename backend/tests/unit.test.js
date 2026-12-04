@@ -370,6 +370,8 @@ test("V1 security & cleanup schema: no cleanup chat tool, get_analytics is admin
 
   assert.equal(custTools.has("get_analytics"), false);
   assert.equal(adminTools.has("get_analytics"), true);
+  assert.equal(custTools.has("update_order_status"), false);
+  assert.equal(adminTools.has("update_order_status"), true);
   assert.equal(custTools.has("cleanup"), false);
   assert.equal(adminTools.has("cleanup"), false);
 
