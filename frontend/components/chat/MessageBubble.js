@@ -32,11 +32,11 @@ export default function MessageBubble({
   }
 
   return (
-    <div className="flex w-full max-w-[95%] flex-col items-start gap-1.5 self-start sm:max-w-[88%]">
-      <div className="flex w-full flex-col gap-3.5 rounded-xl rounded-bl-sm border border-outline-variant bg-surface-container-lowest p-4 text-on-surface sm:p-5">
+    <div className="flex w-full min-w-0 max-w-[95%] flex-col items-start gap-1.5 self-start sm:max-w-[88%]">
+      <div className="flex w-full min-w-0 flex-col gap-3.5 overflow-hidden rounded-xl rounded-bl-sm border border-outline-variant bg-surface-container-lowest p-4 text-on-surface sm:p-5">
         <StepsPanel steps={message.steps || []} />
 
-        <div className="w-full min-w-0">
+        <div className="w-full min-w-0 max-w-full [overflow-wrap:anywhere] [&_.overflow-x-auto]:max-w-full [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
           <MarkdownContent content={message.text} />
         </div>
 

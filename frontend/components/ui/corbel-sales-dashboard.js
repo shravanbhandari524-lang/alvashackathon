@@ -2534,14 +2534,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
     }
   };
 
-  const beamVariant =
-    palette === "mono"
-      ? "mono"
-      : palette === "ocean"
-        ? "ocean"
-        : palette === "sage"
-          ? "forest"
-          : "colorful";
+  const beamVariant = "colorful";
 
   return (
     <div className="flex min-w-0 flex-col gap-3.5 lg:min-h-0 lg:flex-1">
@@ -2687,7 +2680,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
             colorVariant={beamVariant}
             borderRadius={20}
             active={!sending}
-            strength={theme === "dark" ? 0.9 : 0.65}
+            strength={theme === "dark" ? 1 : 0.95}
             className="w-full"
           >
             <form

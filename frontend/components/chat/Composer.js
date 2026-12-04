@@ -1,5 +1,9 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
+import { ArrowUp, AtSign } from "lucide-react";
+import { BorderBeam } from "@/components/ui/border-beam";
+
 const MAX_MESSAGE_CHARS = 1000;
 
 export default function Composer({
@@ -7,12 +11,21 @@ export default function Composer({
   onChange,
   onSend,
   disabled = false,
+  contextLabel = "Asha Traders",
 }) {
+  const textareaRef = useRef(null);
   const length = String(value || "").length;
   const overLimit = length > MAX_MESSAGE_CHARS;
 
+  useLayoutEffect(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(136, Math.max(44, ta.scrollHeight))}px`;
+  }, [value]);
+
   function handleKeyDown(e) {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent?.isComposing) {
       e.preventDefault();
       if (!disabled && !overLimit && String(value || "").trim()) {
         onSend();
@@ -28,49 +41,73 @@ export default function Composer({
   }
 
   return (
-    <div className="sticky bottom-0 z-20 border-t border-outline-variant bg-surface-container-lowest/95 backdrop-blur">
-      <form
-        onSubmit={handleSubmit}
-        className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-4 py-3"
-      >
-        <div className="flex w-full items-end gap-2.5">
-          <textarea
-            rows={2}
-            maxLength={MAX_MESSAGE_CHARS}
-            value={value}
-            disabled={disabled}
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            aria-label="Message input"
-            placeholder="Type in English, Hinglish, ಕನ್ನಡ, or हिंदी... (Enter to send, Shift+Enter for newline)"
-            className="min-h-12 max-h-36 flex-1 resize-y rounded-lg border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 font-body text-sm leading-[1.6] text-on-surface placeholder:text-on-surface-variant focus:border-primary-container focus:outline-none focus:ring-1 focus:ring-primary-container disabled:cursor-not-allowed disabled:bg-surface-container-low/50 disabled:opacity-60"
-          />
-          <button
-            type="submit"
-            disabled={disabled || overLimit || !String(value || "").trim()}
-            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-primary-container px-4 py-2.5 text-sm font-medium text-on-primary transition-colors hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50"
+    <div className="sticky bottom-0 z-20 border-t border-outline-variant/60 bg-surface-container-lowest/90 py-3 backdrop-blur-md">
+      <div className="mx-auto w-full max-w-3xl px-4">
+        <BorderBeam
+          size="md"
+          colorVariant="colorful"
+          theme="light"
+          borderRadius={20}
+          active={!disabled}
+          strength={0.95}
+          className="w-full"
+        >
+          <form
+            onSubmit={handleSubmit}
+            className="relative w-full overflow-hidden rounded-[20px] bg-white p-3 shadow-[inset_0_0_0_1px_rgba(20,32,42,0.12)]"
           >
-            <span>{disabled ? "Sending..." : "Send"}</span>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-              className="h-4 w-4"
-            >
-              <path d="M3.105 2.288a.75.75 0 0 0-.826.95l1.414 4.926A1.5 1.5 0 0 0 5.135 9.25h6.115a.75.75 0 0 1 0 1.5H5.135a1.5 1.5 0 0 0-1.442 1.086l-1.414 4.926a.75.75 0 0 0 .826.95 28.897 28.897 0 0 0 15.293-7.155.75.75 0 0 0 0-1.114A28.897 28.897 0 0 0 3.105 2.288Z" />
-            </svg>
-          </button>
-        </div>
-        {length >= 800 ? (
-          <p
-            className={`text-right text-[11px] tabular-nums ${
-              overLimit ? "text-error font-medium" : "text-on-surface-variant"
-            }`}
-          >
-            {length} / {MAX_MESSAGE_CHARS} characters
-          </p>
-        ) : null}
-      </form>
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-slate-100 px-2.5 text-[11.5px] font-semibold text-slate-600 ring-1 ring-inset ring-slate-200/80">
+                  <AtSign size={13} aria-hidden="true" />
+                  <span className="max-w-[200px] truncate">{contextLabel}</span>
+                </span>
+                <span className="hidden text-[11px] text-slate-400 sm:inline">
+                  Enter to send · Shift+Enter for new line
+                </span>
+              </div>
+
+              <textarea
+                ref={textareaRef}
+                rows={2}
+                maxLength={MAX_MESSAGE_CHARS}
+                value={value}
+                disabled={disabled}
+                onChange={(e) => onChange(e.target.value)}
+                onKeyDown={handleKeyDown}
+                aria-label="Message input"
+                placeholder="Type in English, Hinglish, ಕನ್ನಡ, or हिंदी... (Enter to send, Shift+Enter for newline)"
+                className="min-h-[44px] max-h-[136px] w-full resize-none bg-transparent px-1 py-0.5 font-body text-[13.5px] leading-[1.45] text-slate-900 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
+              />
+
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                {length >= 800 ? (
+                  <p
+                    className={`text-[11px] tabular-nums ${
+                      overLimit ? "font-medium text-error" : "text-slate-500"
+                    }`}
+                  >
+                    {length} / {MAX_MESSAGE_CHARS} characters
+                  </p>
+                ) : (
+                  <span className="text-[11px] text-slate-400">
+                    English · Hinglish · हिंदी
+                  </span>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={disabled || overLimit || !String(value || "").trim()}
+                  aria-label={disabled ? "Sending message" : "Send message"}
+                  className="ml-auto grid h-8 w-8 flex-none place-items-center rounded-full bg-slate-900 text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ArrowUp size={15} aria-hidden="true" className={disabled ? "animate-pulse" : ""} />
+                </button>
+              </div>
+            </div>
+          </form>
+        </BorderBeam>
+      </div>
     </div>
   );
 }
