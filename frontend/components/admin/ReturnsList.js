@@ -41,7 +41,7 @@ export default function ReturnsList({
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left">
           <thead>
-            <tr className="border-b border-outline-variant bg-surface-container-low text-xs font-medium text-on-surface-variant">
+            <tr className="border-b border-outline-variant/75 bg-surface-container-low text-xs font-medium text-on-surface-variant">
               <th scope="col" className="px-4 py-3">
                 Return ID
               </th>
@@ -70,7 +70,7 @@ export default function ReturnsList({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-outline-variant/65 text-sm">
+          <tbody className="divide-y divide-outline-variant/60 text-sm">
             {returns.map((ret) => {
               const policyOutcome = ret.policyOutcome ?? ret.policy_outcome ?? null;
               return (

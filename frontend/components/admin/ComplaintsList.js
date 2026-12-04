@@ -82,7 +82,7 @@ export default function ComplaintsList({
               </p>
             ) : null}
 
-            <p className="font-body text-sm leading-relaxed text-on-surface-variant">
+            <p className="max-w-[68ch] font-body text-sm leading-relaxed text-on-surface-variant">
               {issueText}
             </p>
 
@@ -91,12 +91,14 @@ export default function ComplaintsList({
                 {complaint.replies.map((reply, idx) => (
                   <div
                     key={`${complaint.id}-reply-${idx}`}
-                    className="space-y-1 rounded-lg bg-surface-container-low p-3"
+                    className="space-y-1 rounded-lg bg-surface-container-low p-3.5"
                   >
-                    <p className="text-xs font-medium text-primary">
+                    <p className="text-xs font-medium tabular-nums text-primary">
                       Owner Reply{reply.at ? ` · ${formatDate(reply.at)}` : ""}
                     </p>
-                    <p className="font-body text-sm text-on-surface">{reply.message}</p>
+                    <p className="max-w-[68ch] font-body text-sm leading-relaxed text-on-surface">
+                      {reply.message}
+                    </p>
                   </div>
                 ))}
               </div>

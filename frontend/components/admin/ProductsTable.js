@@ -118,7 +118,7 @@ export default function ProductsTable({
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-outline-variant bg-surface-container-low text-xs font-medium text-on-surface-variant">
+                <tr className="border-b border-outline-variant/75 bg-surface-container-low text-xs font-medium text-on-surface-variant">
                   <th scope="col" className="px-4 py-3">
                     Item Name
                   </th>
@@ -136,7 +136,7 @@ export default function ProductsTable({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-outline-variant/65 text-sm">
+              <tbody className="divide-y divide-outline-variant/60 text-sm">
                 {filteredProducts.map((product) => {
                   const status = getProductStockStatus(product);
                   return (
@@ -146,14 +146,14 @@ export default function ProductsTable({
                     >
                       <td className="px-4 py-3.5">
                         <div className="font-medium text-on-surface">{product.name}</div>
-                        <div className="font-mono text-xs text-on-surface-variant">
+                        <div className="font-mono text-xs whitespace-nowrap text-on-surface-variant">
                           {product.id}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-on-surface-variant">
                         {product.unit || "unit"}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-right font-medium tabular-nums text-on-surface">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right font-medium tracking-tight tabular-nums text-on-surface">
                         {formatINR(product.unitPrice)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-right">
@@ -169,21 +169,21 @@ export default function ProductsTable({
                           <button
                             type="button"
                             onClick={() => onEditClick(product)}
-                            className="rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low"
+                            className="min-h-8 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low"
                           >
                             Edit
                           </button>
                           <button
                             type="button"
                             onClick={() => onRestockClick(product)}
-                            className="rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-surface-container-low"
+                            className="min-h-8 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-surface-container-low"
                           >
                             Restock
                           </button>
                           <button
                             type="button"
                             onClick={() => onDeleteClick(product)}
-                            className="rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1 text-xs font-medium text-on-surface-variant transition-colors hover:border-error/40 hover:bg-error-container hover:text-on-error-container"
+                            className="min-h-8 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1 text-xs font-medium text-on-surface-variant transition-colors hover:border-error/40 hover:bg-error-container hover:text-on-error-container"
                           >
                             Soft Delete
                           </button>

@@ -28,7 +28,7 @@ export default function ConfirmDialog({
       className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/45 p-4 backdrop-blur-[2px]"
     >
       <div className="w-full max-w-md space-y-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-5 text-on-surface sm:p-6">
-        <div className="flex items-center gap-2 border-b border-outline-variant/75 pb-3">
+        <div className="flex items-center gap-2 border-b border-outline-variant/65 pb-3">
           {variant === "danger" ? (
             <svg
               aria-hidden="true"
@@ -43,7 +43,7 @@ export default function ConfirmDialog({
               />
             </svg>
           ) : null}
-          <h2 id="confirm-dialog-title" className="text-base font-semibold text-on-surface">
+          <h2 id="confirm-dialog-title" className="text-base font-semibold tracking-tight text-on-surface">
             {title}
           </h2>
         </div>

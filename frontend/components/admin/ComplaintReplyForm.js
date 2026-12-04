@@ -34,7 +34,7 @@ export default function ComplaintReplyForm({ complaintId, onSendReply }) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="space-y-2.5 border-t border-outline-variant/75 pt-3"
+      className="space-y-2.5 border-t border-outline-variant/65 pt-3.5"
     >
       <label
         htmlFor={`reply-${complaintId}`}

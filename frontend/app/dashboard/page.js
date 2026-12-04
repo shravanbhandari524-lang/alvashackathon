@@ -263,7 +263,7 @@ export default function DashboardPage() {
       ) : null}
 
       <div className="border-b border-outline-variant">
-        <nav aria-label="Operations sections" className="-mb-px flex flex-wrap gap-6">
+        <nav aria-label="Operations sections" className="-mb-px flex flex-wrap gap-5 sm:gap-6">
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -271,7 +271,7 @@ export default function DashboardPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition-colors ${
+                className={`flex min-h-10 items-center gap-2 whitespace-nowrap border-b-2 pb-3 text-sm font-medium transition-colors ${
                   active
                     ? "border-primary-container text-primary"
                     : "border-transparent text-on-surface-variant hover:text-on-surface"

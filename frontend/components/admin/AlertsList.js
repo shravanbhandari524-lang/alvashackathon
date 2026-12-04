@@ -34,7 +34,7 @@ export default function AlertsList({
       {alerts.map((alert) => (
         <article
           key={alert.productId}
-          className="flex flex-col justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4"
+          className="flex flex-col justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 transition-colors hover:border-outline sm:p-5"
         >
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -43,7 +43,9 @@ export default function AlertsList({
                 {alert.productId}
               </span>
             </div>
-            <h3 className="text-base font-semibold text-on-surface">{alert.name}</h3>
+            <h3 className="text-base font-semibold leading-snug tracking-tight text-on-surface">
+              {alert.name}
+            </h3>
             <p className="text-sm tabular-nums text-on-surface-variant">
               {alert.stock} remaining · Threshold: {alert.threshold}
             </p>
