@@ -24,8 +24,11 @@ import {
   useTransform,
 } from "motion/react";
 import {
+  ArrowDown,
   ArrowUp,
+  AtSign,
   Bell,
+  Bot,
   Check,
   ChevronDown,
   Clock,
@@ -45,12 +48,15 @@ import {
   Search,
   Settings,
   ShoppingCart,
+  Sparkles,
   Store,
   Sun,
   Trash2,
   TriangleAlert,
   X,
 } from "lucide-react";
+import { BorderBeam } from "@/components/ui/border-beam";
+import MarkdownContent from "@/components/chat/MarkdownContent";
 import { useAuth } from "@/lib/role-context";
 import {
   createAdminProduct,
@@ -197,6 +203,7 @@ const STYLE = `
   --cb-up:#22735c;--cb-up-soft:#d5eee4;--cb-down:#b1412a;--cb-down-soft:#f8e1da;
   --cb-warn:#85580a;--cb-warn-soft:#f5ead2;--cb-sea:#1b6e78;--cb-sea-soft:#d3ecee;
   --background:var(--cb-bg);--foreground:var(--cb-text);--muted-foreground:var(--cb-muted);--border:var(--cb-line);--card:var(--cb-float);
+  --color-on-surface:var(--cb-text);--color-on-surface-variant:var(--cb-muted);--color-surface-container-lowest:var(--cb-surface);--color-surface-container-low:var(--cb-surface-2);--color-surface-container:var(--cb-well);--color-outline-variant:var(--cb-line-2);--color-primary:var(--cb-primary);--color-primary-container:var(--cb-primary);
   color-scheme:light;color:var(--cb-text);background:var(--cb-bg);
   font-family:'Urbanist','Avenir Next','Avenir','Segoe UI Variable Display','Segoe UI','Helvetica Neue',ui-sans-serif,system-ui,-apple-system,sans-serif;
   font-size:14px;font-weight:500;line-height:1.45;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
@@ -2398,21 +2405,81 @@ const CHAT_PROMPTS = [
   "Check recent orders",
 ];
 
-function ChatView({ account, storeName, ownerName, isAdmin, onGo, onRefreshAfterChat, toast }) {
+function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", palette = "mono", onGo, onRefreshAfterChat, toast }) {
   const displayStore = account?.storeName ?? storeName;
+  const reduce = useReducedMotion();
   const msgSeq = useRef(1);
   const [sessionId, setSessionId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [chatErr, setChatErr] = useState(null);
+  const [showPrompts, setShowPrompts] = useState(true);
+  const [mode, setMode] = useState("Auto");
+  const [isScrolledUp, setIsScrolledUp] = useState(false);
+
   const scrollRef = useRef(null);
+  const listRef = useRef(null);
+  const textareaRef = useRef(null);
+  const stickToBottomRef = useRef(true);
+  const forceScrollRef = useRef(false);
+
+  const scrollToBottom = useCallback((instant = false) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: instant || reduce ? "auto" : "smooth",
+    });
+    stickToBottomRef.current = true;
+    setIsScrolledUp(false);
+  }, [reduce]);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = dist <= 72;
+    stickToBottomRef.current = nearBottom;
+    setIsScrolledUp(!nearBottom && el.scrollHeight > el.clientHeight + 24);
+  }, []);
+
+  // Auto-scroll when messages arrive or streaming indicator toggles (unless user intentionally scrolled up)
+  useEffect(() => {
+    if (!forceScrollRef.current && !stickToBottomRef.current) return;
+    forceScrollRef.current = false;
+    const raf = window.requestAnimationFrame(() => scrollToBottom(false));
+    return () => window.cancelAnimationFrame(raf);
+  }, [messages.length, sending, scrollToBottom]);
+
+  // Keep pinned to bottom when inner Markdown/table layout finishes expanding
+  useEffect(() => {
+    const inner = listRef.current;
+    if (!inner || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => {
+      if (stickToBottomRef.current && scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    });
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, []);
+
+  // Auto-resize composer textarea cleanly within compact bounds
+  useLayoutEffect(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(136, Math.max(44, ta.scrollHeight))}px`;
+  }, [draft]);
 
   const sendMessage = async (raw) => {
     const text = raw.trim();
     if (!text || sending) return;
     msgSeq.current += 1;
     const uid = `u-${msgSeq.current}`;
+    forceScrollRef.current = true;
+    stickToBottomRef.current = true;
     setMessages((prev) => [...prev, { id: uid, role: "user", text }]);
     setDraft("");
     setChatErr(null);
@@ -2438,9 +2505,6 @@ function ChatView({ account, storeName, ownerName, isAdmin, onGo, onRefreshAfter
       setChatErr(toErrorInfo(error).message);
     } finally {
       setSending(false);
-      window.setTimeout(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      }, 30);
     }
   };
 
@@ -2454,8 +2518,17 @@ function ChatView({ account, storeName, ownerName, isAdmin, onGo, onRefreshAfter
     }
   };
 
+  const beamVariant =
+    palette === "mono"
+      ? "mono"
+      : palette === "ocean"
+        ? "ocean"
+        : palette === "sage"
+          ? "forest"
+          : "colorful";
+
   return (
-    <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
+    <div className="flex min-w-0 flex-col gap-3.5 lg:min-h-0 lg:flex-1">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="cb-btn !h-8 cursor-default bg-[var(--cb-glass-3)] px-3 text-xs font-semibold shadow-[inset_0_0_0_1px_var(--cb-line-2)] [.cb[data-theme=dark]_&]:bg-white/15">
@@ -2473,106 +2546,210 @@ function ChatView({ account, storeName, ownerName, isAdmin, onGo, onRefreshAfter
       {chatErr && (
         <div className="cb-pane flex items-center gap-2 border border-[var(--cb-down)] px-4 py-2.5 text-[13px] text-[var(--cb-down)]" role="alert">
           <TriangleAlert size={16} aria-hidden="true" />
-          <span>{chatErr}</span>
+          <span className="min-w-0 break-words">{chatErr}</span>
         </div>
       )}
 
-      <Land i={0} className="cb-pane flex min-h-[420px] flex-1 flex-col overflow-hidden lg:min-h-0" label="Operations Copilot chat">
-        <div ref={scrollRef} className="cb-scroll flex-1 space-y-3 overflow-y-auto p-5 max-sm:p-4">
-          {messages.length === 0 && (
-            <div className="flex justify-start">
-              <div className="max-w-[min(640px,88%)] rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] px-4 py-3 text-[13.5px] leading-relaxed shadow-[inset_0_0_0_1px_var(--cb-line)]">
-                <p className="cb-faint mb-1 text-[11px] font-semibold uppercase tracking-[0.05em]">Operations Copilot</p>
-                <p>Connected to backend agent API for {displayStore}. Ask to check stock, manage orders, inspect returns/complaints, or run daily summaries.</p>
-              </div>
-            </div>
-          )}
-          {messages.map((m) => {
-            const isUser = m.role === "user";
-            return (
-              <div key={m.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
-                <div
-                  className={`max-w-[min(640px,88%)] px-4 py-3 text-[13.5px] leading-relaxed ${
-                    isUser
-                      ? "rounded-[18px] rounded-br-[6px] bg-[var(--cb-pill)] text-[var(--cb-on-pill)]"
-                      : "rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] text-[var(--cb-text)] shadow-[inset_0_0_0_1px_var(--cb-line)]"
-                  }`}
-                >
-                  {!isUser && <p className="cb-faint mb-1 text-[11px] font-semibold uppercase tracking-[0.05em]">Operations Copilot</p>}
-                  <p className="whitespace-pre-wrap">{m.text}</p>
-                  {m.steps?.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {m.steps.map((s, idx) => (
-                        <span key={idx} className="cb-well cb-faint rounded-full px-2 py-0.5 text-[11px] font-semibold">{s.name}: {s.summary}</span>
-                      ))}
-                    </div>
-                  )}
-                  {m.pendingApproval && isAdmin && (
-                    <div className="cb-well mt-2.5 grid gap-2 rounded-[12px] p-2.5 text-xs">
-                      <span className="font-semibold">Approval required: {m.pendingApproval.kind}</span>
-                      <div className="flex gap-2">
-                        <button type="button" onClick={() => handleChatApproval(m.pendingApproval.id, "approve")} className="cb-btn cb-btn-ink cb-btn-sm">Approve</button>
-                        <button type="button" onClick={() => handleChatApproval(m.pendingApproval.id, "reject")} className="cb-btn cb-btn-sm text-[var(--cb-down)]">Reject</button>
-                      </div>
-                    </div>
-                  )}
-                  {m.paymentRequest && (
-                    <div className="cb-well mt-2.5 rounded-[12px] p-2.5 text-xs">
-                      Payment requested: <b>{money2(m.paymentRequest.amount)}</b> ({m.paymentRequest.currency || "INR"}) · Order {shortOrderId(m.paymentRequest.orderId)}
-                    </div>
-                  )}
-                  {m.attachments?.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {m.attachments.map((att, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => att.url?.includes("/invoices/") && downloadAndSaveInvoice(att.url.split("/").pop())}
-                          className="cb-btn cb-btn-sm"
-                        >
-                          <Download size={13} aria-hidden="true" />
-                          {att.label || "Download"}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+      <Land i={0} className="cb-pane relative flex h-[calc(100dvh-230px)] min-h-[440px] min-w-0 flex-1 flex-col overflow-hidden lg:h-auto lg:min-h-0" label="Operations Copilot chat">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <div ref={scrollRef} onScroll={handleScroll} className="cb-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-5 max-sm:p-3.5">
+            <div ref={listRef} className="flex min-w-0 flex-col gap-3">
+              {messages.length === 0 && (
+                <div className="flex min-w-0 justify-start">
+                  <div className="min-w-0 max-w-[min(680px,88%)] max-sm:max-w-[94%] rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] px-4 py-3 text-[13.5px] leading-relaxed shadow-[inset_0_0_0_1px_var(--cb-line)]">
+                    <p className="cb-faint mb-1 text-[11px] font-semibold uppercase tracking-[0.05em]">Operations Copilot</p>
+                    <p>Connected to backend agent API for {displayStore}. Ask to check stock, manage orders, inspect returns/complaints, or run daily summaries.</p>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-          {sending && (
-            <div className="flex justify-start">
-              <div className="rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] px-4 py-2.5 text-xs cb-muted shadow-[inset_0_0_0_1px_var(--cb-line)]">
-                Running agent workflow...
-              </div>
+              )}
+              {messages.map((m) => {
+                const isUser = m.role === "user";
+                return (
+                  <div key={m.id} className={`flex w-full min-w-0 ${isUser ? "justify-end" : "justify-start"}`}>
+                    <div
+                      className={`min-w-0 max-w-[min(760px,88%)] overflow-hidden px-4 py-3 text-[13.5px] leading-relaxed max-sm:max-w-[94%] ${
+                        isUser
+                          ? "rounded-[18px] rounded-br-[6px] bg-[var(--cb-pill)] text-[var(--cb-on-pill)]"
+                          : "rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] text-[var(--cb-text)] shadow-[inset_0_0_0_1px_var(--cb-line)]"
+                      }`}
+                    >
+                      {!isUser && <p className="cb-faint mb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em]">Operations Copilot</p>}
+                      {isUser ? (
+                        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.text}</p>
+                      ) : (
+                        <div className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_.overflow-x-auto]:cb-scroll [&_.overflow-x-auto]:max-w-full [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
+                          <MarkdownContent content={m.text} />
+                        </div>
+                      )}
+                      {m.steps?.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {m.steps.map((s, idx) => (
+                            <span key={idx} className="cb-well cb-faint max-w-full truncate rounded-full px-2 py-0.5 text-[11px] font-semibold">{s.name}: {s.summary}</span>
+                          ))}
+                        </div>
+                      )}
+                      {m.pendingApproval && isAdmin && (
+                        <div className="cb-well mt-2.5 grid gap-2 rounded-[12px] p-2.5 text-xs">
+                          <span className="font-semibold">Approval required: {m.pendingApproval.kind}</span>
+                          <div className="flex gap-2">
+                            <button type="button" onClick={() => handleChatApproval(m.pendingApproval.id, "approve")} className="cb-btn cb-btn-ink cb-btn-sm">Approve</button>
+                            <button type="button" onClick={() => handleChatApproval(m.pendingApproval.id, "reject")} className="cb-btn cb-btn-sm text-[var(--cb-down)]">Reject</button>
+                          </div>
+                        </div>
+                      )}
+                      {m.paymentRequest && (
+                        <div className="cb-well mt-2.5 rounded-[12px] p-2.5 text-xs">
+                          Payment requested: <b>{money2(m.paymentRequest.amount)}</b> ({m.paymentRequest.currency || "INR"}) · Order {shortOrderId(m.paymentRequest.orderId)}
+                        </div>
+                      )}
+                      {m.attachments?.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {m.attachments.map((att, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => att.url?.includes("/invoices/") && downloadAndSaveInvoice(att.url.split("/").pop())}
+                              className="cb-btn cb-btn-sm"
+                            >
+                              <Download size={13} aria-hidden="true" />
+                              {att.label || "Download"}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {sending && (
+                <div className="flex min-w-0 justify-start">
+                  <div className="rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] px-4 py-2.5 text-xs cb-muted shadow-[inset_0_0_0_1px_var(--cb-line)]">
+                    Running agent workflow...
+                  </div>
+                </div>
+              )}
             </div>
-          )}
+          </div>
+
+          <AnimatePresence>
+            {isScrolledUp && messages.length > 0 && (
+              <motion.button
+                type="button"
+                onClick={() => scrollToBottom(false)}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={{ duration: 0.2 }}
+                className="cb-float absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow-[var(--cb-shadow-lift)]"
+                aria-label="Scroll to latest message"
+              >
+                <ArrowDown size={13} aria-hidden="true" />
+                Jump to latest
+              </motion.button>
+            )}
+          </AnimatePresence>
         </div>
 
-        <div className="border-t border-[var(--cb-line)] bg-[var(--cb-surface-2)] p-4 max-sm:p-3">
-          <div className="mb-2.5 flex flex-wrap gap-1.5">
-            {CHAT_PROMPTS.map((chip) => (
-              <button key={chip} type="button" disabled={sending} onClick={() => sendMessage(chip)} className="cb-btn cb-btn-sm !h-7 !px-2.5 text-xs disabled:opacity-50">
-                {chip}
-              </button>
-            ))}
-          </div>
-          <form onSubmit={(e) => { e.preventDefault(); sendMessage(draft); }} className="flex items-center gap-2">
-            <label htmlFor="cb-chat-input" className="sr-only">Message operations copilot</label>
-            <input
-              id="cb-chat-input"
-              type="text"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              disabled={sending}
-              placeholder={`Message operations copilot for ${displayStore}...`}
-              className="cb-input flex-1"
-            />
-            <button type="submit" disabled={sending || !draft.trim()} className="cb-btn cb-btn-ink flex-none disabled:opacity-50" aria-label="Send message">
-              <ArrowUp size={16} aria-hidden="true" />
-              {sending ? "Sending" : "Send"}
-            </button>
-          </form>
+        <div className="border-t border-[var(--cb-line)] bg-[var(--cb-surface-2)] p-3.5 max-sm:p-3">
+          {showPrompts && (
+            <div className="cb-noscroll mb-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {CHAT_PROMPTS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={sending}
+                  onClick={() => sendMessage(chip)}
+                  className="cb-btn cb-btn-sm !h-7 flex-none whitespace-nowrap !px-2.5 text-xs disabled:opacity-50"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <BorderBeam
+            size="md"
+            theme={theme === "dark" ? "dark" : "light"}
+            colorVariant={beamVariant}
+            borderRadius={20}
+            active={!sending}
+            strength={theme === "dark" ? 0.9 : 0.65}
+            className="w-full"
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendMessage(draft);
+              }}
+              className="relative w-full overflow-hidden rounded-[20px] bg-[var(--cb-surface)] p-2.5 shadow-[inset_0_0_0_1px_var(--cb-line-2)]"
+            >
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className="inline-flex h-6 items-center gap-1.5 rounded-full bg-[var(--cb-well)] px-2.5 text-[11.5px] font-semibold text-[var(--cb-muted)] shadow-[inset_0_0_0_1px_var(--cb-line)]"
+                    title={`Context: ${displayStore}`}
+                  >
+                    <AtSign size={13} aria-hidden="true" />
+                    <span className="max-w-[180px] truncate">{displayStore}</span>
+                  </span>
+                  <span className="cb-faint hidden text-[11px] sm:inline">
+                    Enter to send · Shift+Enter for new line
+                  </span>
+                </div>
+
+                <label htmlFor="cb-chat-input" className="sr-only">Message operations copilot</label>
+                <textarea
+                  ref={textareaRef}
+                  id="cb-chat-input"
+                  rows={2}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent?.isComposing) {
+                      e.preventDefault();
+                      sendMessage(draft);
+                    }
+                  }}
+                  disabled={sending}
+                  placeholder={`Message operations copilot for ${displayStore}...`}
+                  className="cb-scroll min-h-[44px] max-h-[136px] w-full resize-none bg-transparent px-1 py-0.5 text-[13.5px] leading-[1.45] text-[var(--cb-text)] outline-none placeholder:text-[var(--cb-faint)] disabled:opacity-60"
+                />
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowPrompts((s) => !s)}
+                    className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--cb-well)] px-2.5 text-xs font-semibold text-[var(--cb-muted)] shadow-[inset_0_0_0_1px_var(--cb-line)] transition-colors hover:text-[var(--cb-text)]"
+                    aria-expanded={showPrompts}
+                  >
+                    <Bot size={13} aria-hidden="true" />
+                    <span>{isAdmin ? "Agent" : "Assistant"}</span>
+                    <ChevronDown size={13} aria-hidden="true" className={`transition-transform duration-200 ${showPrompts ? "rotate-180" : ""}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setMode((m) => (m === "Auto" ? "SQL + Policy" : "Auto"))}
+                    className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--cb-well)] px-2.5 text-xs font-semibold text-[var(--cb-muted)] shadow-[inset_0_0_0_1px_var(--cb-line)] transition-colors hover:text-[var(--cb-text)]"
+                    title="Agent tool routing mode"
+                  >
+                    <Sparkles size={12} aria-hidden="true" />
+                    <span>{mode}</span>
+                    <ChevronDown size={13} aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={sending || !draft.trim()}
+                    aria-label={sending ? "Sending message" : "Send message"}
+                    className="ml-auto grid h-8 w-8 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-[var(--cb-on-pill)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
+                  >
+                    <ArrowUp size={15} aria-hidden="true" className={sending ? "animate-pulse" : ""} />
+                  </button>
+                </div>
+              </div>
+            </form>
+          </BorderBeam>
         </div>
       </Land>
     </div>
@@ -3210,6 +3387,8 @@ export default function CorbelDashboard({
                     storeName={storeName}
                     ownerName={displayOwnerName}
                     isAdmin={isAdmin}
+                    theme={theme}
+                    palette={palette}
                     onGo={go}
                     onRefreshAfterChat={reloadAll}
                     toast={toast}
