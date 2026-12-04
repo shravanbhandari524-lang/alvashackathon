@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import AttachmentLink from "@/components/chat/AttachmentLink";
 import PaymentRequestCard from "@/components/chat/PaymentRequestCard";
 import StepsPanel from "@/components/chat/StepsPanel";
 
 export default function MessageBubble({
   message,
+  role = "customer",
   onDownloadAttachment,
   onPaymentSuccess = null,
 }) {
@@ -61,9 +63,19 @@ export default function MessageBubble({
                 Request sent to the owner for approval
               </span>
             </div>
-            <span className="rounded bg-surface-container-lowest px-2 py-0.5 font-mono text-xs font-medium text-on-surface-variant">
-              {message.pendingApproval.kind}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-surface-container-lowest px-2 py-0.5 font-mono text-xs font-medium text-on-surface-variant">
+                {message.pendingApproval.kind}
+              </span>
+              {role === "admin" ? (
+                <Link
+                  href="/approvals"
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  Review in Approvals →
+                </Link>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

@@ -3,13 +3,17 @@
 import { useState } from "react";
 import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
+import Loading from "@/components/Loading";
 import AlertsList from "@/components/admin/AlertsList";
 import ComplaintsList from "@/components/admin/ComplaintsList";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
+import DatePicker from "@/components/admin/DatePicker";
+import MetricsPanel from "@/components/admin/MetricsPanel";
 import ProductForm from "@/components/admin/ProductForm";
 import ProductsTable from "@/components/admin/ProductsTable";
 import RestockDialog from "@/components/admin/RestockDialog";
 import ReturnsList from "@/components/admin/ReturnsList";
+import SummaryCards from "@/components/admin/SummaryCards";
 import { formatINR } from "@/lib/money";
 import { useRole } from "@/lib/role-context";
 import { useAdminDashboard } from "@/lib/useAdminDashboard";
@@ -17,6 +21,9 @@ import { useAdminDashboard } from "@/lib/useAdminDashboard";
 export default function DashboardPage() {
   const { role, userId } = useRole();
   const {
+    selectedDate,
+    changeSummaryDate,
+    overviewState,
     productsState,
     alertsState,
     complaintsState,
@@ -29,7 +36,7 @@ export default function DashboardPage() {
     sendComplaintReply,
   } = useAdminDashboard({ role, userId });
 
-  const [activeTab, setActiveTab] = useState("products");
+  const [activeTab, setActiveTab] = useState("overview");
   const [productModal, setProductModal] = useState(null); // null | { mode: "add" } | { mode: "edit", product }
   const [restockTarget, setRestockTarget] = useState(null);
   const [confirmState, setConfirmState] = useState(null);
@@ -191,6 +198,12 @@ export default function DashboardPage() {
 
   const tabs = [
     {
+      id: "overview",
+      label: "Overview",
+      count: null,
+      badgeClass: "",
+    },
+    {
       id: "products",
       label: "Products",
       count: productsState.items.length,
@@ -278,16 +291,44 @@ export default function DashboardPage() {
                 }`}
               >
                 <span>{tab.label}</span>
-                <span
-                  className={`rounded-lg px-2 py-0.5 text-xs font-medium tabular-nums ${tab.badgeClass}`}
-                >
-                  {tab.count}
-                </span>
+                {tab.count !== null ? (
+                  <span
+                    className={`rounded-lg px-2 py-0.5 text-xs font-medium tabular-nums ${tab.badgeClass}`}
+                  >
+                    {tab.count}
+                  </span>
+                ) : null}
               </button>
             );
           })}
         </nav>
       </div>
+
+      {activeTab === "overview" ? (
+        <section aria-label="Overview" className="space-y-6">
+          <DatePicker
+            date={selectedDate || overviewState.summary?.date || ""}
+            onChange={changeSummaryDate}
+            onRefresh={() => reloadSection("overview")}
+            disabled={overviewState.loading}
+          />
+
+          {overviewState.loading ? (
+            <Loading label="Loading daily summary and copilot metrics..." />
+          ) : (
+            <>
+              {overviewState.error ? (
+                <ErrorState
+                  error={overviewState.error}
+                  onRetry={() => reloadSection("overview")}
+                />
+              ) : null}
+              <SummaryCards summary={overviewState.summary} />
+              <MetricsPanel metrics={overviewState.metrics} />
+            </>
+          )}
+        </section>
+      ) : null}
 
       {activeTab === "products" ? (
         <ProductsTable

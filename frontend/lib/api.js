@@ -1,6 +1,7 @@
 import { ApiError, toErrorInfo } from "./errors.js";
 import { MOCK_USERS } from "./mocks/data.js";
 import {
+  isMockStreamFailure,
   mockCreateAdminProduct,
   mockCreatePayment,
   mockDecideApproval,
@@ -23,6 +24,7 @@ import {
   mockSubscribeAdminEvents,
   mockUpdateAdminProduct,
   mockVerifyPayment,
+  setMockStreamFailure,
 } from "./mocks/handlers.js";
 
 const DEFAULT_TIMEOUT_MS = 10000;
@@ -497,6 +499,10 @@ export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
           }
         }
       }
+
+      if (!controller.signal.aborted && onError) {
+        onError(new ApiError("STREAM_CLOSED", "Live audit stream disconnected.", 0));
+      }
     } catch (err) {
       if (err?.name === "AbortError") return;
       if (onError) onError(normaliseThrownError(err));
@@ -508,4 +514,4 @@ export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
   };
 }
 
-export { ApiError, toErrorInfo };
+export { ApiError, toErrorInfo, setMockStreamFailure, isMockStreamFailure };

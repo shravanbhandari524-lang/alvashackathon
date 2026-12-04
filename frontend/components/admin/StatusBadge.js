@@ -37,6 +37,22 @@ const STATUS_MAP = {
     label: "Pending",
     classes: "border-tertiary/20 bg-tertiary-fixed text-tertiary",
   },
+  success: {
+    label: "Success",
+    classes: "border-primary/20 bg-secondary-container text-on-secondary-container",
+  },
+  pending_approval: {
+    label: "Pending Approval",
+    classes: "border-tertiary/20 bg-tertiary-fixed text-tertiary",
+  },
+  escalated: {
+    label: "Escalated",
+    classes: "border-tertiary/30 bg-tertiary-container text-on-tertiary",
+  },
+  error: {
+    label: "Error",
+    classes: "border-error/20 bg-error-container text-on-error-container",
+  },
 };
 
 export default function StatusBadge({ status, label = null }) {

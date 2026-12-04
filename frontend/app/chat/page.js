@@ -21,20 +21,32 @@ const CUSTOMER_SUGGESTIONS = [
 ];
 
 const ADMIN_SUGGESTIONS = [
-  "Show today's summary and low stock alerts",
-  "Check pending owner approvals",
+  "What happened today?",
+  "Which items are low on stock?",
+  "Restock Basmati rice by 50",
+  "Show open complaints",
 ];
 
 export default function ChatPage() {
   const { role, currentUser } = useRole();
   const nextIdRef = useRef(1);
-  const [sessionId, setSessionId] = useState(null);
+  const [chatState, setChatState] = useState({
+    activeRole: role,
+    sessionId: null,
+    messages: [],
+    error: null,
+    lastFailedMessage: "",
+  });
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [lastFailedMessage, setLastFailedMessage] = useState("");
   const mocksEnabled = isMockMode();
+
+  // Isolate customer and admin chat threads when role changes without setState-in-effect.
+  const isRoleMatched = chatState.activeRole === role;
+  const sessionId = isRoleMatched ? chatState.sessionId : null;
+  const messages = isRoleMatched ? chatState.messages : [];
+  const error = isRoleMatched ? chatState.error : null;
+  const lastFailedMessage = isRoleMatched ? chatState.lastFailedMessage : "";
 
   function allocateId(prefix) {
     const id = nextIdRef.current;
@@ -53,42 +65,71 @@ export default function ChatPage() {
     const trimmed = String(textToSend || "").trim();
     if (!trimmed || loading) return;
 
+    const currentMessages = isRoleMatched ? chatState.messages : [];
+    const currentSessionId = isRoleMatched ? chatState.sessionId : null;
+
     if (appendUserBubble) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: allocateId("user"),
-          sender: "user",
-          text: trimmed,
-          at: formatNow(),
-        },
-      ]);
+      setChatState({
+        activeRole: role,
+        sessionId: currentSessionId,
+        messages: [
+          ...currentMessages,
+          {
+            id: allocateId("user"),
+            sender: "user",
+            text: trimmed,
+            at: formatNow(),
+          },
+        ],
+        error: null,
+        lastFailedMessage: "",
+      });
       setInput("");
+    } else {
+      setChatState((prev) => ({
+        ...prev,
+        activeRole: role,
+        error: null,
+        lastFailedMessage: "",
+      }));
     }
 
     setLoading(true);
-    setError(null);
-    setLastFailedMessage("");
 
     try {
-      const response = await sendChatMessage({ sessionId, message: trimmed });
-      setSessionId(response.sessionId);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: allocateId("bot"),
-          sender: "assistant",
-          text: response.reply,
-          steps: response.steps || [],
-          pendingApproval: response.pendingApproval || null,
-          paymentRequest: response.paymentRequest || null,
-          attachments: response.attachments || [],
-          at: formatNow(),
-        },
-      ]);
+      const response = await sendChatMessage({
+        sessionId: currentSessionId,
+        message: trimmed,
+      });
+      setChatState((prev) => {
+        const baseMessages = prev.activeRole === role ? prev.messages : [];
+        return {
+          activeRole: role,
+          sessionId: response.sessionId,
+          messages: [
+            ...baseMessages,
+            {
+              id: allocateId("bot"),
+              sender: "assistant",
+              text: response.reply,
+              steps: response.steps || [],
+              pendingApproval: response.pendingApproval || null,
+              paymentRequest: response.paymentRequest || null,
+              attachments: response.attachments || [],
+              at: formatNow(),
+            },
+          ],
+          error: null,
+          lastFailedMessage: "",
+        };
+      });
     } catch (err) {
-      setError(err);
-      setLastFailedMessage(trimmed);
+      setChatState((prev) => ({
+        ...prev,
+        activeRole: role,
+        error: err,
+        lastFailedMessage: trimmed,
+      }));
     } finally {
       setLoading(false);
     }
@@ -100,13 +141,13 @@ export default function ChatPage() {
   }
 
   async function handleDownloadAttachment(attachment) {
-    setError(null);
+    setChatState((prev) => ({ ...prev, activeRole: role, error: null }));
     try {
       const urlParts = String(attachment.url || "").split("/").filter(Boolean);
       const orderId = urlParts[urlParts.length - 1];
       await downloadAndSaveInvoice(orderId);
     } catch (err) {
-      setError(err);
+      setChatState((prev) => ({ ...prev, activeRole: role, error: err }));
     }
   }
 
@@ -119,10 +160,13 @@ export default function ChatPage() {
   }
 
   function handleNewChat() {
-    setSessionId(null);
-    setMessages([]);
-    setError(null);
-    setLastFailedMessage("");
+    setChatState({
+      activeRole: role,
+      sessionId: null,
+      messages: [],
+      error: null,
+      lastFailedMessage: "",
+    });
   }
 
   const suggestions = role === "admin" ? ADMIN_SUGGESTIONS : CUSTOMER_SUGGESTIONS;
@@ -188,6 +232,7 @@ export default function ChatPage() {
         </div>
 
         <MessageList
+          role={role}
           messages={messages}
           suggestions={suggestions}
           loading={loading}

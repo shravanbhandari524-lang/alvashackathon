@@ -6,26 +6,76 @@ import {
   deleteAdminProduct,
   getAdminAlerts,
   getAdminComplaints,
+  getAdminMetrics,
   getAdminProducts,
   getAdminReturns,
+  getAdminSummary,
   replyToComplaint,
   restockProduct,
   updateAdminProduct,
 } from "@/lib/api";
 
+export function getTodayIST() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 const INITIAL_SECTION = { loading: true, items: [], error: null };
+const INITIAL_OVERVIEW = {
+  loading: true,
+  summary: null,
+  metrics: null,
+  error: null,
+};
 
 export function useAdminDashboard({ role, userId }) {
+  const [selectedDate, setSelectedDate] = useState("");
+  const [overviewState, setOverviewState] = useState(INITIAL_OVERVIEW);
   const [productsState, setProductsState] = useState(INITIAL_SECTION);
   const [alertsState, setAlertsState] = useState(INITIAL_SECTION);
   const [complaintsState, setComplaintsState] = useState(INITIAL_SECTION);
   const [returnsState, setReturnsState] = useState(INITIAL_SECTION);
   const [ticks, setTicks] = useState({
+    overview: 0,
     products: 0,
     alerts: 0,
     complaints: 0,
     returns: 0,
   });
+
+  useEffect(() => {
+    if (role !== "admin") return undefined;
+    let active = true;
+    const queryDate = selectedDate || getTodayIST();
+    Promise.allSettled([getAdminSummary(queryDate), getAdminMetrics()]).then(
+      ([summaryRes, metricsRes]) => {
+        if (!active) return;
+        const summary =
+          summaryRes.status === "fulfilled" ? summaryRes.value || null : null;
+        const metrics =
+          metricsRes.status === "fulfilled" ? metricsRes.value || null : null;
+        const error =
+          summaryRes.status === "rejected"
+            ? summaryRes.reason
+            : metricsRes.status === "rejected"
+            ? metricsRes.reason
+            : null;
+        setOverviewState({
+          loading: false,
+          summary,
+          metrics,
+          error,
+        });
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [role, userId, selectedDate, ticks.overview]);
 
   useEffect(() => {
     if (role !== "admin") return undefined;
@@ -111,7 +161,17 @@ export function useAdminDashboard({ role, userId }) {
     };
   }, [role, userId, ticks.returns]);
 
+  const changeSummaryDate = useCallback((nextDate) => {
+    setOverviewState((prev) => ({ ...prev, loading: true, error: null }));
+    setSelectedDate(nextDate || getTodayIST());
+  }, []);
+
   const reloadSection = useCallback((section) => {
+    if (section === "overview") {
+      setOverviewState((prev) => ({ ...prev, loading: true, error: null }));
+      setTicks((prev) => ({ ...prev, overview: prev.overview + 1 }));
+      return;
+    }
     const setters = {
       products: setProductsState,
       alerts: setAlertsState,
@@ -188,6 +248,9 @@ export function useAdminDashboard({ role, userId }) {
   }, []);
 
   return {
+    selectedDate,
+    changeSummaryDate,
+    overviewState,
     productsState,
     alertsState,
     complaintsState,
