@@ -1,0 +1,477 @@
+import { ApiError, toErrorInfo } from "./errors.js";
+import { MOCK_USERS } from "./mocks/data.js";
+import {
+  mockCreateAdminProduct,
+  mockCreatePayment,
+  mockDecideApproval,
+  mockDeleteAdminProduct,
+  mockDownloadInvoice,
+  mockGetAdminAlerts,
+  mockGetAdminApprovals,
+  mockGetAdminAudit,
+  mockGetAdminComplaints,
+  mockGetAdminMetrics,
+  mockGetAdminProducts,
+  mockGetAdminReturns,
+  mockGetAdminSummary,
+  mockGetOrderById,
+  mockGetOrders,
+  mockGetProducts,
+  mockReplyToComplaint,
+  mockRestockProduct,
+  mockSendChatMessage,
+  mockSubscribeAdminEvents,
+  mockUpdateAdminProduct,
+  mockVerifyPayment,
+} from "./mocks/handlers.js";
+
+const DEFAULT_TIMEOUT_MS = 10000;
+const DEFAULT_MAX_RETRIES = 2;
+const RETRY_DELAY_MS = 300;
+const RETRYABLE_STATUSES = new Set([408, 429, 502, 503, 504]);
+
+const defaultCustomer = MOCK_USERS.find((u) => u.role === "customer") || MOCK_USERS[0];
+
+let currentIdentity = {
+  role: defaultCustomer.role,
+  userId: defaultCustomer.id,
+};
+
+export function setApiIdentity({ role, userId }) {
+  currentIdentity = {
+    role: role === "admin" ? "admin" : "customer",
+    userId: String(userId || defaultCustomer.id),
+  };
+}
+
+export function getApiIdentity() {
+  return { ...currentIdentity };
+}
+
+export function isMockMode() {
+  return process.env.NEXT_PUBLIC_USE_MOCKS === "true";
+}
+
+function getBaseUrl() {
+  const raw = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+  return raw.replace(/\/+$/, "");
+}
+
+function buildHeaders(extraHeaders = {}, identityOverride = null) {
+  const identity = identityOverride || currentIdentity;
+  return {
+    "x-role": identity.role,
+    "x-user-id": identity.userId,
+    ...extraHeaders,
+  };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function parseErrorResponse(response) {
+  let body = null;
+  try {
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      body = await response.json();
+    } else {
+      const text = await response.text();
+      body = text ? { message: text } : null;
+    }
+  } catch {
+    body = null;
+  }
+
+  if (body && body.error && typeof body.error === "object") {
+    return new ApiError(
+      String(body.error.code || `HTTP_${response.status}`),
+      String(body.error.message || response.statusText || "Request failed"),
+      response.status
+    );
+  }
+
+  if (body && (body.code || body.message)) {
+    return new ApiError(
+      String(body.code || `HTTP_${response.status}`),
+      String(body.message || response.statusText || "Request failed"),
+      response.status
+    );
+  }
+
+  const statusCodeMap = {
+    400: "BAD_REQUEST",
+    401: "UNAUTHORIZED",
+    403: "FORBIDDEN",
+    404: "NOT_FOUND",
+    408: "TIMEOUT",
+    429: "RATE_LIMITED",
+  };
+
+  const code =
+    statusCodeMap[response.status] ||
+    (response.status >= 500 ? "SERVER_ERROR" : "HTTP_ERROR");
+
+  return new ApiError(
+    code,
+    response.statusText || `Request failed with status ${response.status}`,
+    response.status
+  );
+}
+
+function normaliseThrownError(err) {
+  if (err instanceof ApiError) {
+    return err;
+  }
+  if (err && err.name === "AbortError") {
+    return new ApiError("TIMEOUT", "Request timed out. Please try again.", 408);
+  }
+  if (err instanceof TypeError) {
+    return new ApiError(
+      "NETWORK_ERROR",
+      "Unable to reach the backend server. Check NEXT_PUBLIC_API_BASE_URL or enable mock mode.",
+      0
+    );
+  }
+  const info = toErrorInfo(err);
+  return new ApiError(info.code, info.message, err?.status || 0);
+}
+
+function shouldRetry(err, method, attempt, maxRetries) {
+  if (attempt >= maxRetries) return false;
+  if (method !== "GET") return false;
+  if (err.code === "TIMEOUT" || err.code === "NETWORK_ERROR") return true;
+  return RETRYABLE_STATUSES.has(err.status);
+}
+
+async function request(path, options = {}) {
+  const {
+    method = "GET",
+    body,
+    headers = {},
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    maxRetries = method === "GET" ? DEFAULT_MAX_RETRIES : 0,
+    responseType = "json",
+    identityOverride = null,
+  } = options;
+
+  const url = `${getBaseUrl()}${path}`;
+  let attempt = 0;
+
+  while (true) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const requestHeaders = buildHeaders(
+        body !== undefined ? { "Content-Type": "application/json", ...headers } : headers,
+        identityOverride
+      );
+
+      const response = await fetch(url, {
+        method,
+        headers: requestHeaders,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timer);
+
+      if (!response.ok) {
+        throw await parseErrorResponse(response);
+      }
+
+      if (responseType === "blob") {
+        const blob = await response.blob();
+        const disposition = response.headers.get("content-disposition") || "";
+        const match = disposition.match(/filename="?([^"]+)"?/i);
+        return {
+          blob,
+          filename: match ? match[1] : "download.pdf",
+        };
+      }
+
+      if (response.status === 204) {
+        return null;
+      }
+
+      return await response.json();
+    } catch (rawError) {
+      clearTimeout(timer);
+      const err = normaliseThrownError(rawError);
+      if (shouldRetry(err, method, attempt, maxRetries)) {
+        attempt += 1;
+        await sleep(RETRY_DELAY_MS * attempt);
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+// Chat (both roles)
+export async function sendChatMessage({ sessionId = null, message }) {
+  if (isMockMode()) {
+    return mockSendChatMessage({ sessionId, message }, getApiIdentity());
+  }
+  return request("/api/chat", {
+    method: "POST",
+    body: { sessionId, message },
+  });
+}
+
+// Customer endpoints
+export async function getProducts(q = "") {
+  if (isMockMode()) {
+    return mockGetProducts(q);
+  }
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  const qs = params.toString();
+  return request(`/api/products${qs ? `?${qs}` : ""}`);
+}
+
+export async function getOrders() {
+  if (isMockMode()) {
+    return mockGetOrders(getApiIdentity());
+  }
+  return request("/api/orders");
+}
+
+export async function getOrderById(id) {
+  if (isMockMode()) {
+    return mockGetOrderById(id, getApiIdentity());
+  }
+  return request(`/api/orders/${encodeURIComponent(id)}`);
+}
+
+export async function createPayment({ orderId }) {
+  if (isMockMode()) {
+    return mockCreatePayment({ orderId }, getApiIdentity());
+  }
+  return request("/api/payments/create", {
+    method: "POST",
+    body: { orderId },
+  });
+}
+
+export async function verifyPayment({
+  razorpay_order_id,
+  razorpay_payment_id,
+  razorpay_signature,
+}) {
+  if (isMockMode()) {
+    return mockVerifyPayment(
+      { razorpay_order_id, razorpay_payment_id, razorpay_signature },
+      getApiIdentity()
+    );
+  }
+  return request("/api/payments/verify", {
+    method: "POST",
+    body: { razorpay_order_id, razorpay_payment_id, razorpay_signature },
+  });
+}
+
+export function getInvoiceUrl(orderId) {
+  return `${getBaseUrl()}/api/invoices/${encodeURIComponent(orderId)}`;
+}
+
+export async function downloadInvoice(orderId) {
+  if (isMockMode()) {
+    return mockDownloadInvoice(orderId, getApiIdentity());
+  }
+  return request(`/api/invoices/${encodeURIComponent(orderId)}`, {
+    method: "GET",
+    responseType: "blob",
+  });
+}
+
+// Admin endpoints
+export async function getAdminProducts() {
+  if (isMockMode()) {
+    return mockGetAdminProducts(getApiIdentity());
+  }
+  return request("/api/admin/products");
+}
+
+export async function createAdminProduct(payload) {
+  if (isMockMode()) {
+    return mockCreateAdminProduct(payload, getApiIdentity());
+  }
+  return request("/api/admin/products", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateAdminProduct(id, payload) {
+  if (isMockMode()) {
+    return mockUpdateAdminProduct(id, payload, getApiIdentity());
+  }
+  return request(`/api/admin/products/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function deleteAdminProduct(id) {
+  if (isMockMode()) {
+    return mockDeleteAdminProduct(id, getApiIdentity());
+  }
+  return request(`/api/admin/products/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function restockProduct({ productId, quantity }) {
+  if (isMockMode()) {
+    return mockRestockProduct({ productId, quantity }, getApiIdentity());
+  }
+  return request("/api/admin/restock", {
+    method: "POST",
+    body: { productId, quantity },
+  });
+}
+
+export async function getAdminAlerts() {
+  if (isMockMode()) {
+    return mockGetAdminAlerts(getApiIdentity());
+  }
+  return request("/api/admin/alerts");
+}
+
+export async function getAdminComplaints() {
+  if (isMockMode()) {
+    return mockGetAdminComplaints(getApiIdentity());
+  }
+  return request("/api/admin/complaints");
+}
+
+export async function replyToComplaint(id, { message }) {
+  if (isMockMode()) {
+    return mockReplyToComplaint(id, { message }, getApiIdentity());
+  }
+  return request(`/api/admin/complaints/${encodeURIComponent(id)}/reply`, {
+    method: "POST",
+    body: { message },
+  });
+}
+
+export async function getAdminReturns() {
+  if (isMockMode()) {
+    return mockGetAdminReturns(getApiIdentity());
+  }
+  return request("/api/admin/returns");
+}
+
+export async function getAdminApprovals() {
+  if (isMockMode()) {
+    return mockGetAdminApprovals(getApiIdentity());
+  }
+  return request("/api/admin/approvals");
+}
+
+export async function decideApproval(id, { decision, note = "" }) {
+  if (isMockMode()) {
+    return mockDecideApproval(id, { decision, note }, getApiIdentity());
+  }
+  return request(`/api/admin/approvals/${encodeURIComponent(id)}/decision`, {
+    method: "POST",
+    body: { decision, note },
+  });
+}
+
+export async function getAdminSummary(date = "") {
+  if (isMockMode()) {
+    return mockGetAdminSummary(date, getApiIdentity());
+  }
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  const qs = params.toString();
+  return request(`/api/admin/summary${qs ? `?${qs}` : ""}`);
+}
+
+export async function getAdminMetrics() {
+  if (isMockMode()) {
+    return mockGetAdminMetrics(getApiIdentity());
+  }
+  return request("/api/admin/metrics");
+}
+
+export async function getAdminAudit(limit = 50) {
+  if (isMockMode()) {
+    return mockGetAdminAudit(limit, getApiIdentity());
+  }
+  const params = new URLSearchParams();
+  if (limit) params.set("limit", String(limit));
+  const qs = params.toString();
+  return request(`/api/admin/audit${qs ? `?${qs}` : ""}`);
+}
+
+export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
+  if (isMockMode()) {
+    return mockSubscribeAdminEvents({ onEvent, onError, onOpen }, getApiIdentity());
+  }
+
+  const controller = new AbortController();
+  const url = `${getBaseUrl()}/api/admin/events/stream`;
+
+  (async () => {
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        headers: buildHeaders({ Accept: "text/event-stream" }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw await parseErrorResponse(response);
+      }
+
+      if (onOpen) onOpen();
+
+      if (!response.body) {
+        throw new ApiError("STREAM_UNAVAILABLE", "Response body stream is empty.", 500);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() || "";
+
+        for (const frame of frames) {
+          const dataLines = frame
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trim());
+
+          if (dataLines.length === 0) continue;
+          const payloadText = dataLines.join("\n");
+          try {
+            const parsed = JSON.parse(payloadText);
+            if (onEvent) onEvent(parsed);
+          } catch {
+            if (onEvent) onEvent({ raw: payloadText });
+          }
+        }
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+      if (onError) onError(normaliseThrownError(err));
+    }
+  })();
+
+  return () => {
+    controller.abort();
+  };
+}
+
+export { ApiError, toErrorInfo };

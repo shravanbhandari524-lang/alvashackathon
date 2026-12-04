@@ -1,0 +1,207 @@
+"use client";
+
+import { useRef, useState } from "react";
+import ErrorState from "@/components/ErrorState";
+import Composer from "@/components/chat/Composer";
+import MessageList from "@/components/chat/MessageList";
+import { downloadInvoice, isMockMode, sendChatMessage } from "@/lib/api";
+import { useRole } from "@/lib/role-context";
+
+const CUSTOMER_SUGGESTIONS = [
+  "2 bag Basmati rice bhej do",
+  "Tata Salt ka rate aur stock batao",
+  "Mera order ORD-1001 status aur invoice dikhao",
+  "Classmate notebook damaged hai, return karna hai",
+  "2 बोरी बासमती चावल और 5 टाटा नमक भेज दो",
+];
+
+const ADMIN_SUGGESTIONS = [
+  "Show today's summary and low stock alerts",
+  "Check pending owner approvals",
+];
+
+export default function ChatPage() {
+  const { role, currentUser } = useRole();
+  const nextIdRef = useRef(1);
+  const [sessionId, setSessionId] = useState(null);
+  const [input, setInput] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [lastFailedMessage, setLastFailedMessage] = useState("");
+  const mocksEnabled = isMockMode();
+
+  function allocateId(prefix) {
+    const id = nextIdRef.current;
+    nextIdRef.current += 1;
+    return `${prefix}-${id}`;
+  }
+
+  function formatNow() {
+    return new Date().toLocaleTimeString("en-IN", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  async function sendMessage(textToSend, { appendUserBubble = true } = {}) {
+    const trimmed = String(textToSend || "").trim();
+    if (!trimmed || loading) return;
+
+    if (appendUserBubble) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: allocateId("user"),
+          sender: "user",
+          text: trimmed,
+          at: formatNow(),
+        },
+      ]);
+      setInput("");
+    }
+
+    setLoading(true);
+    setError(null);
+    setLastFailedMessage("");
+
+    try {
+      const response = await sendChatMessage({ sessionId, message: trimmed });
+      setSessionId(response.sessionId);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: allocateId("bot"),
+          sender: "assistant",
+          text: response.reply,
+          steps: response.steps || [],
+          pendingApproval: response.pendingApproval || null,
+          paymentRequest: response.paymentRequest || null,
+          attachments: response.attachments || [],
+          at: formatNow(),
+        },
+      ]);
+    } catch (err) {
+      setError(err);
+      setLastFailedMessage(trimmed);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleRetry() {
+    if (!lastFailedMessage) return;
+    sendMessage(lastFailedMessage, { appendUserBubble: false });
+  }
+
+  async function handleDownloadAttachment(attachment) {
+    setError(null);
+    try {
+      const urlParts = String(attachment.url || "").split("/").filter(Boolean);
+      const orderId = urlParts[urlParts.length - 1];
+      const { blob, filename } = await downloadInvoice(orderId);
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      anchor.click();
+      URL.revokeObjectURL(objectUrl);
+    } catch (err) {
+      setError(err);
+    }
+  }
+
+  function handleNewChat() {
+    setSessionId(null);
+    setMessages([]);
+    setError(null);
+    setLastFailedMessage("");
+  }
+
+  const suggestions = role === "admin" ? ADMIN_SUGGESTIONS : CUSTOMER_SUGGESTIONS;
+
+  return (
+    <div className="flex min-h-[calc(100vh-5.5rem)] flex-col">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 pb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-container text-on-primary">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                className="h-5 w-5"
+              >
+                <path d="M2.879 7.121A3 3 0 0 0 7.5 6.66a2.997 2.997 0 0 0 2.5 1.34 2.997 2.997 0 0 0 2.5-1.34 3 3 0 1 0 4.622-3.539l-.836-.835A2 2 0 0 0 14.872 1.7H5.128a2 2 0 0 0-1.414.586l-.835.835a3 3 0 0 0 0 4Z" />
+                <path
+                  fillRule="evenodd"
+                  d="M3 10.221V16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.779a4.48 4.48 0 0 1-2-.221 4.48 4.48 0 0 1-2.5.75 4.48 4.48 0 0 1-2.5-.75 4.48 4.48 0 0 1-2.5.75A4.48 4.48 0 0 1 3 10.221Zm4.5 2.029a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2a.75.75 0 0 1 .75-.75Zm5 0a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2a.75.75 0 0 1 .75-.75Z"
+                  clipRule="evenodd"
+                />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-semibold text-on-surface">
+                Asha Traders — Operations Copilot
+              </h1>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
+                <span className="inline-block h-2 w-2 rounded-full bg-primary-container" />
+                <span>Online · {currentUser ? currentUser.name : role}</span>
+                {sessionId ? (
+                  <span className="font-mono text-[11px] text-on-surface-variant">
+                    · {sessionId}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {mocksEnabled ? (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => sendMessage("simulate error")}
+                className="rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1.5 text-xs font-medium text-error transition-colors hover:bg-error-container/60 disabled:opacity-50"
+              >
+                Simulate Error
+              </button>
+            ) : null}
+            {messages.length > 0 ? (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleNewChat}
+                className="rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low disabled:opacity-50"
+              >
+                New Chat
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <MessageList
+          messages={messages}
+          suggestions={suggestions}
+          loading={loading}
+          onSelectSuggestion={(text) => sendMessage(text)}
+          onDownloadAttachment={handleDownloadAttachment}
+        />
+
+        {error ? (
+          <ErrorState
+            error={error}
+            onRetry={lastFailedMessage ? handleRetry : null}
+          />
+        ) : null}
+      </div>
+
+      <Composer
+        value={input}
+        onChange={setInput}
+        onSend={() => sendMessage(input)}
+        disabled={loading}
+      />
+    </div>
+  );
+}

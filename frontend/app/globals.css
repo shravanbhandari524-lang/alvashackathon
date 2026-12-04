@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@theme {
+  /* Color tokens (from Stitch design system, reusable across orders & admin) */
+  --color-surface: #f8f9ff;
+  --color-surface-bright: #f8f9ff;
+  --color-surface-dim: #ccdbf3;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #eff4ff;
+  --color-surface-container: #e6eeff;
+  --color-surface-container-high: #dce9ff;
+  --color-surface-container-highest: #d5e3fc;
+  --color-surface-variant: #d5e3fc;
+
+  --color-on-surface: #0d1c2e;
+  --color-on-surface-variant: #3e4947;
+  --color-outline: #6e7977;
+  --color-outline-variant: #bdc9c6;
+
+  --color-primary: #005c55;
+  --color-primary-container: #0f766e;
+  --color-on-primary: #ffffff;
+  --color-on-primary-container: #a3faef;
+  --color-primary-fixed: #9cf2e8;
+  --color-primary-fixed-dim: #80d5cb;
+  --color-on-primary-fixed: #00201d;
+
+  --color-secondary: #466460;
+  --color-secondary-container: #c5e6e1;
+  --color-on-secondary: #ffffff;
+  --color-on-secondary-container: #4a6864;
+
+  --color-tertiary: #7f4025;
+  --color-tertiary-container: #9c573a;
+  --color-on-tertiary: #ffffff;
+  --color-on-tertiary-container: #ffe5db;
+
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error: #ffffff;
+  --color-on-error-container: #93000a;
+
+  /* Typography tokens */
+  --font-sans: var(--font-inter), var(--font-noto-sans), var(--font-devanagari), system-ui, -apple-system, sans-serif;
+  --font-body: var(--font-noto-sans), var(--font-devanagari), var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Spacing & layout tokens */
+  --spacing-gutter: 1rem;
+  --spacing-card: 1.25rem;
+  --spacing-section: 1.5rem;
+  --spacing-compact: 0.5rem;
+  --spacing-tight: 0.25rem;
+
+  /* Radius tokens */
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+  --radius-badge: 0.25rem;
+}
+
+@keyframes pulseDot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.typing-dot-1 {
+  animation: pulseDot 1.4s infinite ease-in-out 0s;
+}
+
+.typing-dot-2 {
+  animation: pulseDot 1.4s infinite ease-in-out 0.2s;
+}
+
+.typing-dot-3 {
+  animation: pulseDot 1.4s infinite ease-in-out 0.4s;
+}
+
+body {
+  background-color: var(--color-surface);
+  color: var(--color-on-surface);
+  font-family: var(--font-body);
+}

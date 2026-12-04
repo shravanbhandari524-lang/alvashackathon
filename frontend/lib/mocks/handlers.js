@@ -1,0 +1,655 @@
+import { ApiError } from "../errors.js";
+import {
+  INITIAL_MOCK_APPROVALS,
+  INITIAL_MOCK_AUDIT,
+  INITIAL_MOCK_COMPLAINTS,
+  INITIAL_MOCK_METRICS,
+  INITIAL_MOCK_ORDERS,
+  INITIAL_MOCK_PRODUCTS,
+  INITIAL_MOCK_RETURNS,
+} from "./data.js";
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function delay(ms = 200) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+const state = {
+  products: clone(INITIAL_MOCK_PRODUCTS),
+  orders: clone(INITIAL_MOCK_ORDERS),
+  complaints: clone(INITIAL_MOCK_COMPLAINTS),
+  returns: clone(INITIAL_MOCK_RETURNS),
+  approvals: clone(INITIAL_MOCK_APPROVALS),
+  metrics: clone(INITIAL_MOCK_METRICS),
+  audit: clone(INITIAL_MOCK_AUDIT),
+  forcedError: null,
+};
+
+export function setMockError(errorSpec) {
+  state.forcedError = errorSpec
+    ? new ApiError(
+        errorSpec.code || "MOCK_ERROR",
+        errorSpec.message || "Simulated API failure.",
+        errorSpec.status || 503
+      )
+    : null;
+}
+
+function maybeThrowForcedError() {
+  if (state.forcedError) {
+    const err = state.forcedError;
+    state.forcedError = null;
+    throw err;
+  }
+}
+
+function assertAdmin(identity) {
+  if (!identity || identity.role !== "admin") {
+    throw new ApiError("FORBIDDEN", "Admin role is required for this operation.", 403);
+  }
+}
+
+function recordMockAudit(identity, action, inputSummary, outputSummary, status = "success") {
+  const entry = {
+    id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+    timestamp: new Date().toISOString(),
+    actor: identity?.userId || "unknown",
+    role: identity?.role || "customer",
+    action,
+    inputSummary,
+    outputSummary,
+    status,
+  };
+  state.audit.unshift(entry);
+  return entry;
+}
+
+export async function mockSendChatMessage({ sessionId, message }, identity) {
+  await delay(240);
+  maybeThrowForcedError();
+
+  const text = String(message || "").trim();
+  if (!text) {
+    throw new ApiError("VALIDATION_ERROR", "Message cannot be empty.", 400);
+  }
+
+  if (text.toLowerCase().includes("simulate error") || text.toLowerCase() === "/error") {
+    throw new ApiError(
+      "MOCK_CHAT_ERROR",
+      "Simulated copilot timeout/error. Please retry or check service status.",
+      503
+    );
+  }
+
+  const now = new Date().toISOString();
+  const activeSession = sessionId || `sess-${identity.role}-${Date.now()}`;
+  const lower = text.toLowerCase();
+
+  if (identity.role === "admin") {
+    recordMockAudit(identity, "admin_chat", text.slice(0, 80), "Returned admin copilot response");
+    return {
+      sessionId: activeSession,
+      reply:
+        "Today's summary: 4 orders (INR 3,935 total), 2 pending payments, and 5 low-stock/out-of-stock SKUs (Camlin Marker: 8 left, Fevicol MR: 6 left, Toor Dal: 7 left, JK Copier A4: 0, Bru Coffee: 0). Pending owner approval APR-202 is ready for review.",
+      steps: [
+        {
+          type: "tool_call",
+          name: "get_daily_summary",
+          summary: "Fetched orders, revenue, and pending payments for today",
+          at: now,
+        },
+        {
+          type: "tool_call",
+          name: "get_low_stock_alerts",
+          summary: "Found 5 items at or below threshold",
+          at: now,
+        },
+      ],
+      pendingApproval: state.approvals.find((a) => a.status === "pending") || null,
+      paymentRequest: null,
+      attachments: [],
+    };
+  }
+
+  if (
+    lower.includes("return") ||
+    lower.includes("cancel") ||
+    lower.includes("damaged") ||
+    lower.includes("complaint") ||
+    lower.includes("kharab") ||
+    lower.includes("रिटर्न")
+  ) {
+    const approval = {
+      id: "APR-201",
+      kind: "return_request",
+      details: {
+        orderId: "ORD-1001",
+        item: "Classmate A4 Notebook 180p (Pack of 6)",
+        reason: text,
+        amount: 310,
+      },
+    };
+    recordMockAudit(identity, "customer_chat_return", text.slice(0, 80), "Escalated return to owner");
+    return {
+      sessionId: activeSession,
+      reply:
+        "I checked our return policy for damaged stationery items. Since the order is already delivered, I have logged your reason and escalated return request APR-201 (INR 310) for owner approval.",
+      steps: [
+        {
+          type: "rag_lookup",
+          name: "policy_hybrid_search",
+          summary: "Matched Returns & Damaged Goods Policy section 2.1",
+          at: now,
+        },
+        {
+          type: "action",
+          name: "escalate_return_approval",
+          summary: "Created approval APR-201 for owner review",
+          at: now,
+        },
+      ],
+      pendingApproval: approval,
+      paymentRequest: null,
+      attachments: [],
+    };
+  }
+
+  if (
+    lower.includes("status") ||
+    lower.includes("invoice") ||
+    lower.includes("bill") ||
+    lower.includes("बिल") ||
+    lower.includes("ord-1001")
+  ) {
+    const paidOrder =
+      state.orders.find((o) => o.userId === identity.userId && o.paymentStatus === "paid") ||
+      state.orders[0];
+
+    recordMockAudit(identity, "customer_chat_status", text.slice(0, 80), `Checked status & invoice for ${paidOrder.id}`);
+    return {
+      sessionId: activeSession,
+      reply: `Order ${paidOrder.id} is confirmed and payment is marked paid (INR ${paidOrder.totalAmount}). You can download your GST invoice below.`,
+      steps: [
+        {
+          type: "tool_call",
+          name: "get_order_status",
+          summary: `Fetched order ${paidOrder.id} scoped to ${identity.userId}`,
+          at: now,
+        },
+      ],
+      pendingApproval: null,
+      paymentRequest: null,
+      attachments: [
+        {
+          type: "invoice",
+          label: `Invoice_${paidOrder.id}.pdf`,
+          url: `/api/invoices/${paidOrder.id}`,
+        },
+      ],
+    };
+  }
+
+  if (
+    lower.includes("pay") ||
+    lower.includes("order") ||
+    lower.includes("rice") ||
+    lower.includes("confirm") ||
+    lower.includes("bhej") ||
+    lower.includes("चावल") ||
+    lower.includes("भेज")
+  ) {
+    const pendingOrder =
+      state.orders.find((o) => o.userId === identity.userId && o.paymentStatus === "pending") ||
+      state.orders.find((o) => o.userId === identity.userId) ||
+      state.orders[0];
+
+    recordMockAudit(identity, "customer_chat_order", text.slice(0, 80), `Prepared payment for ${pendingOrder.id}`);
+    const isHindiOrHinglish =
+      lower.includes("bhej") ||
+      lower.includes("aur") ||
+      lower.includes("चावल") ||
+      lower.includes("भेज");
+
+    return {
+      sessionId: activeSession,
+      reply: isHindiOrHinglish
+        ? `जी बिल्कुल! Order ${pendingOrder.id} ready hai — total INR ${pendingOrder.totalAmount} (locked rate). Payment complete karne ke liye neeche Pay now click karein.`
+        : `Order ${pendingOrder.id} is confirmed at locked prices totaling INR ${pendingOrder.totalAmount}. Complete payment below to generate your invoice.`,
+      steps: [
+        {
+          type: "tool_call",
+          name: "lookup_products_sql",
+          summary: "Verified live stock and locked unit prices in INR",
+          at: now,
+        },
+        {
+          type: "action",
+          name: "prepare_payment_request",
+          summary: `Prepared payment request for ${pendingOrder.id}`,
+          at: now,
+        },
+      ],
+      pendingApproval: null,
+      paymentRequest: {
+        orderId: pendingOrder.id,
+        amount: pendingOrder.totalAmount,
+        currency: "INR",
+      },
+      attachments: [],
+    };
+  }
+
+  if (
+    lower.includes("rate") ||
+    lower.includes("price") ||
+    lower.includes("stock") ||
+    lower.includes("salt") ||
+    lower.includes("pencil") ||
+    lower.includes("notebook") ||
+    lower.includes("नमक")
+  ) {
+    const salt = state.products.find((p) => p.id === "prod-007");
+    const pencil = state.products.find((p) => p.id === "prod-001");
+    recordMockAudit(identity, "customer_chat_catalog", text.slice(0, 80), "Checked SQL catalog prices & stock");
+    return {
+      sessionId: activeSession,
+      reply: `Live stock & wholesale rates: ${salt.name} is INR ${salt.unitPrice} (${salt.stock} in stock), and ${pencil.name} is INR ${pencil.unitPrice} (${pencil.stock} in stock). Batayein kitna quantity order karna hai?`,
+      steps: [
+        {
+          type: "tool_call",
+          name: "lookup_products_sql",
+          summary: "Queried live product prices and current stock from SQL",
+          at: now,
+        },
+      ],
+      pendingApproval: null,
+      paymentRequest: null,
+      attachments: [],
+    };
+  }
+
+  recordMockAudit(identity, "customer_chat", text.slice(0, 80), "Returned normal copilot reply");
+  return {
+    sessionId: activeSession,
+    reply:
+      "Namaste! Main Asha Traders Operations Copilot hoon. Aap items order kar sakte hain, rate/stock pooch sakte hain, order status check kar sakte hain, ya return/complaint log kar sakte hain.",
+    steps: [
+      {
+        type: "intake",
+        name: "classify_intent",
+        summary: "Identified general customer inquiry (English / Hinglish / हिंदी supported)",
+        at: now,
+      },
+    ],
+    pendingApproval: null,
+    paymentRequest: null,
+    attachments: [],
+  };
+}
+
+export async function mockGetProducts(query = "") {
+  await delay(160);
+  maybeThrowForcedError();
+
+  const q = String(query || "").trim().toLowerCase();
+  if (q === "error") {
+    throw new ApiError(
+      "MOCK_PRODUCT_ERROR",
+      "Simulated product catalog error. Please try again.",
+      503
+    );
+  }
+
+  return state.products
+    .filter((p) => !p.deleted)
+    .filter((p) => (!q ? true : p.name.toLowerCase().includes(q)))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      unitPrice: p.unitPrice,
+      stock: p.stock,
+      inStock: p.stock > 0,
+    }));
+}
+
+export async function mockGetOrders(identity) {
+  await delay(180);
+  maybeThrowForcedError();
+
+  if (identity.role === "admin") {
+    return clone(state.orders);
+  }
+  return clone(state.orders.filter((o) => o.userId === identity.userId));
+}
+
+export async function mockGetOrderById(id, identity) {
+  await delay(150);
+  maybeThrowForcedError();
+
+  const order = state.orders.find((o) => o.id === id);
+  if (!order || (identity.role !== "admin" && order.userId !== identity.userId)) {
+    throw new ApiError("ORDER_NOT_FOUND", `Order ${id} was not found.`, 404);
+  }
+  return clone(order);
+}
+
+export async function mockCreatePayment({ orderId }, identity) {
+  await delay(200);
+  maybeThrowForcedError();
+
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order || (identity.role !== "admin" && order.userId !== identity.userId)) {
+    throw new ApiError("ORDER_NOT_FOUND", `Order ${orderId} was not found.`, 404);
+  }
+
+  return {
+    razorpayOrderId: `rzp_order_mock_${order.id}`,
+    amount: order.totalAmount * 100,
+    currency: order.currency || "INR",
+    keyId: "rzp_test_mock_key_id",
+  };
+}
+
+export async function mockVerifyPayment(payload, identity) {
+  await delay(220);
+  maybeThrowForcedError();
+
+  const rawId = String(payload?.razorpay_order_id || "").replace("rzp_order_mock_", "");
+  const order =
+    state.orders.find((o) => o.id === rawId) ||
+    state.orders.find((o) => o.userId === identity.userId && o.paymentStatus === "pending");
+
+  if (!order) {
+    throw new ApiError("PAYMENT_VERIFY_FAILED", "Matching order not found for payment verification.", 404);
+  }
+
+  if (order.paymentStatus !== "paid") {
+    order.paymentStatus = "paid";
+    order.status = "confirmed";
+    order.invoiceUrl = `/api/invoices/${order.id}`;
+    recordMockAudit(
+      identity,
+      "verify_payment",
+      `order=${order.id}, payment=${payload?.razorpay_payment_id || "mock_pay"}`,
+      `Marked ${order.id} as paid`
+    );
+  }
+
+  return {
+    status: "paid",
+    orderId: order.id,
+    invoiceUrl: order.invoiceUrl,
+  };
+}
+
+export async function mockDownloadInvoice(orderId, identity) {
+  await delay(150);
+  maybeThrowForcedError();
+
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order || (identity.role !== "admin" && order.userId !== identity.userId)) {
+    throw new ApiError("INVOICE_NOT_FOUND", `Invoice for ${orderId} is unavailable.`, 404);
+  }
+
+  const lines = [
+    `Asha Traders - Tax Invoice (Mock)`,
+    `Order: ${order.id}`,
+    `Customer: ${order.customerName}`,
+    `Payment Status: ${order.paymentStatus}`,
+    `Total: INR ${order.totalAmount}`,
+  ].join("\n");
+
+  const blob = new Blob([lines], { type: "application/pdf" });
+  return {
+    blob,
+    filename: `invoice-${order.id}.pdf`,
+  };
+}
+
+export async function mockGetAdminProducts(identity) {
+  await delay(180);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+
+  return clone(state.products.filter((p) => !p.deleted));
+}
+
+export async function mockCreateAdminProduct(payload, identity) {
+  await delay(200);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+
+  if (!payload?.name) {
+    throw new ApiError("VALIDATION_ERROR", "Product name is required.", 400);
+  }
+
+  const created = {
+    id: `prod-${String(state.products.length + 1).padStart(3, "0")}`,
+    name: String(payload.name),
+    unit: String(payload.unit || "unit"),
+    unitPrice: Number(payload.unitPrice || 0),
+    stock: Number(payload.stock || 0),
+    inStock: Number(payload.stock || 0) > 0,
+    lowStockThreshold: Number(payload.lowStockThreshold || 10),
+    deleted: false,
+  };
+  state.products.unshift(created);
+  recordMockAudit(identity, "create_product", created.name, `Created ${created.id} at INR ${created.unitPrice}`);
+  return clone(created);
+}
+
+export async function mockUpdateAdminProduct(id, patch, identity) {
+  await delay(180);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+
+  const product = state.products.find((p) => p.id === id && !p.deleted);
+  if (!product) {
+    throw new ApiError("NOT_FOUND", `Product ${id} not found.`, 404);
+  }
+
+  if (patch.name !== undefined) product.name = String(patch.name);
+  if (patch.unitPrice !== undefined) product.unitPrice = Number(patch.unitPrice);
+  if (patch.stock !== undefined) {
+    product.stock = Number(patch.stock);
+    product.inStock = product.stock > 0;
+  }
+  recordMockAudit(identity, "update_product", id, `Updated ${product.name}`);
+  return clone(product);
+}
+
+export async function mockDeleteAdminProduct(id, identity) {
+  await delay(180);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+
+  const product = state.products.find((p) => p.id === id && !p.deleted);
+  if (!product) {
+    throw new ApiError("NOT_FOUND", `Product ${id} not found.`, 404);
+  }
+
+  product.deleted = true;
+  recordMockAudit(identity, "soft_delete_product", id, `Soft deleted ${product.name}`);
+  return { id: product.id, deleted: true };
+}
+
+export async function mockRestockProduct({ productId, quantity }, identity) {
+  await delay(180);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+
+  const qty = Number(quantity);
+  if (!productId || !Number.isFinite(qty) || qty <= 0) {
+    throw new ApiError("VALIDATION_ERROR", "Positive restock quantity is required.", 400);
+  }
+
+  const product = state.products.find((p) => p.id === productId && !p.deleted);
+  if (!product) {
+    throw new ApiError("NOT_FOUND", `Product ${productId} not found.`, 404);
+  }
+
+  product.stock += qty;
+  product.inStock = product.stock > 0;
+  recordMockAudit(identity, "restock_product", `${productId} +${qty}`, `New stock: ${product.stock}`);
+  return clone(product);
+}
+
+export async function mockGetAdminAlerts(identity) {
+  await delay(160);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+
+  return clone(
+    state.products
+      .filter((p) => !p.deleted && p.stock <= p.lowStockThreshold)
+      .map((p) => ({
+        productId: p.id,
+        name: p.name,
+        stock: p.stock,
+        threshold: p.lowStockThreshold,
+        severity: p.stock === 0 ? "out_of_stock" : "low_stock",
+      }))
+  );
+}
+
+export async function mockGetAdminComplaints(identity) {
+  await delay(160);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+  return clone(state.complaints);
+}
+
+export async function mockReplyToComplaint(id, { message }, identity) {
+  await delay(180);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+
+  if (!message || !String(message).trim()) {
+    throw new ApiError("VALIDATION_ERROR", "Reply message cannot be empty.", 400);
+  }
+
+  const complaint = state.complaints.find((c) => c.id === id);
+  if (!complaint) {
+    throw new ApiError("NOT_FOUND", `Complaint ${id} not found.`, 404);
+  }
+
+  complaint.replies.push({
+    message: String(message).trim(),
+    at: new Date().toISOString(),
+  });
+  complaint.status = "replied";
+  recordMockAudit(identity, "reply_complaint", id, "Owner replied to complaint");
+  return clone(complaint);
+}
+
+export async function mockGetAdminReturns(identity) {
+  await delay(160);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+  return clone(state.returns);
+}
+
+export async function mockGetAdminApprovals(identity) {
+  await delay(160);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+  return clone(state.approvals);
+}
+
+export async function mockDecideApproval(id, { decision, note }, identity) {
+  await delay(190);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+
+  if (decision !== "approve" && decision !== "reject") {
+    throw new ApiError("VALIDATION_ERROR", "Decision must be 'approve' or 'reject'.", 400);
+  }
+
+  const approval = state.approvals.find((a) => a.id === id);
+  if (!approval) {
+    throw new ApiError("NOT_FOUND", `Approval ${id} not found.`, 404);
+  }
+
+  approval.status = decision === "approve" ? "approved" : "rejected";
+  approval.note = note || "";
+  approval.decidedAt = new Date().toISOString();
+
+  if (approval.kind === "return_request" && approval.details?.returnId) {
+    const ret = state.returns.find((r) => r.id === approval.details.returnId);
+    if (ret) {
+      ret.status = approval.status;
+    }
+  }
+
+  recordMockAudit(identity, "approval_decision", `${id}: ${decision}`, `Status -> ${approval.status}`);
+  return clone(approval);
+}
+
+export async function mockGetAdminSummary(date = "", identity) {
+  await delay(170);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+
+  const lowStockCount = state.products.filter(
+    (p) => !p.deleted && p.stock <= p.lowStockThreshold
+  ).length;
+  const revenue = state.orders
+    .filter((o) => o.paymentStatus === "paid")
+    .reduce((sum, o) => sum + o.totalAmount, 0);
+
+  return {
+    date: date || new Date().toISOString().slice(0, 10),
+    orders: state.orders.length,
+    revenue,
+    currency: "INR",
+    complaints: state.complaints.filter((c) => c.status === "open").length,
+    returns: state.returns.filter((r) => r.status === "pending_owner_approval").length,
+    pendingPayments: state.orders.filter((o) => o.paymentStatus === "pending").length,
+    lowStock: lowStockCount,
+  };
+}
+
+export async function mockGetAdminMetrics(identity) {
+  await delay(150);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+  return clone(state.metrics);
+}
+
+export async function mockGetAdminAudit(limit = 50, identity) {
+  await delay(160);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+  return clone(state.audit.slice(0, Number(limit) || 50));
+}
+
+export function mockSubscribeAdminEvents({ onEvent, onError, onOpen }, identity) {
+  if (!identity || identity.role !== "admin") {
+    const err = new ApiError("FORBIDDEN", "Admin role is required for live audit stream.", 403);
+    if (onError) onError(err);
+    return () => {};
+  }
+
+  let closed = false;
+  if (onOpen) onOpen();
+
+  const timer = setInterval(() => {
+    if (closed) return;
+    const event = recordMockAudit(
+      identity,
+      "heartbeat_check",
+      "live_stream",
+      "Stock & payment queues nominal",
+      "success"
+    );
+    if (onEvent) onEvent(clone(event));
+  }, 6000);
+
+  return () => {
+    closed = true;
+    clearInterval(timer);
+  };
+}
