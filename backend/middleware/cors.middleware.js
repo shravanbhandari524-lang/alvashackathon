@@ -5,6 +5,7 @@ const DEFAULT_ORIGINS = new Set([
   "http://127.0.0.1:3000",
   "https://aquavern.com",
   "https://www.aquavern.com",
+  "https://backend.aquavern.com",
   "https://alvashackathon.onrender.com",
 ]);
 
