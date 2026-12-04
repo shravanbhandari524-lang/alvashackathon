@@ -1,13 +1,41 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { setApiIdentity } from "@/lib/api";
+import { isMockMode, setApiIdentity } from "@/lib/api";
 import { MOCK_USERS } from "@/lib/mocks/data";
 
 const RoleContext = createContext(null);
 
+const LIVE_USERS = [
+  {
+    id: "ef07e1bb-168b-4087-a30b-d95df621c62d",
+    name: "Asha Traders (Asha)",
+    role: "customer",
+  },
+  {
+    id: "43ed05df-6a6f-4186-800f-8412190bc6d9",
+    name: "Ravi Stores (Ravi)",
+    role: "customer",
+  },
+  {
+    id: "ef07e1bb-168b-4087-a30b-d95df621c62d",
+    name: "Asha (Asha Traders Owner)",
+    role: "admin",
+  },
+  {
+    id: "43ed05df-6a6f-4186-800f-8412190bc6d9",
+    name: "Ravi (Ravi Stores Owner)",
+    role: "admin",
+  },
+];
+
+function getAvailableUsers() {
+  return isMockMode() ? MOCK_USERS : LIVE_USERS;
+}
+
 function getDefaultUserForRole(role) {
-  return MOCK_USERS.find((u) => u.role === role) || MOCK_USERS[0];
+  const users = getAvailableUsers();
+  return users.find((u) => u.role === role) || users[0];
 }
 
 export function RoleProvider({ children }) {
@@ -32,8 +60,11 @@ export function RoleProvider({ children }) {
   }, []);
 
   const selectUser = useCallback((nextUserId) => {
-    const matched = MOCK_USERS.find((u) => u.id === nextUserId);
+    const users = getAvailableUsers();
     setIdentity((prev) => {
+      const matched =
+        users.find((u) => u.id === nextUserId && u.role === prev.role) ||
+        users.find((u) => u.id === nextUserId);
       const nextIdentity = matched
         ? { role: matched.role, userId: matched.id }
         : { role: prev.role, userId: nextUserId };
@@ -43,16 +74,19 @@ export function RoleProvider({ children }) {
   }, []);
 
   const value = useMemo(() => {
-    const usersForRole = MOCK_USERS.filter((u) => u.role === identity.role);
+    const users = getAvailableUsers();
+    const usersForRole = users.filter((u) => u.role === identity.role);
     const currentUser =
-      MOCK_USERS.find((u) => u.id === identity.userId) || usersForRole[0] || null;
+      users.find((u) => u.id === identity.userId && u.role === identity.role) ||
+      usersForRole[0] ||
+      null;
 
     return {
       role: identity.role,
       userId: identity.userId,
       currentUser,
       usersForRole,
-      allUsers: MOCK_USERS,
+      allUsers: users,
       switchRole,
       selectUser,
     };

@@ -10,19 +10,31 @@ import { useCheckout } from "@/lib/useCheckout";
 
 export default function OrdersPage() {
   const { role, userId, currentUser } = useRole();
+  const identityKey = `${role}:${userId}`;
   const [refreshTick, setRefreshTick] = useState(0);
   const [state, setState] = useState({
+    key: identityKey,
     loading: true,
     orders: [],
     error: null,
   });
-  const [invoiceError, setInvoiceError] = useState(null);
+  const [invoiceErrorState, setInvoiceErrorState] = useState({
+    key: identityKey,
+    error: null,
+  });
+
+  const isIdentityMatched = state.key === identityKey;
+  const viewLoading = !isIdentityMatched || state.loading;
+  const viewOrders = isIdentityMatched ? state.orders : [];
+  const viewError = isIdentityMatched ? state.error : null;
+  const invoiceError =
+    invoiceErrorState.key === identityKey ? invoiceErrorState.error : null;
 
   const reloadOrders = useCallback(() => {
-    setInvoiceError(null);
-    setState((prev) => ({ ...prev, loading: true, error: null }));
+    setInvoiceErrorState({ key: identityKey, error: null });
+    setState({ key: identityKey, loading: true, orders: [], error: null });
     setRefreshTick((n) => n + 1);
-  }, []);
+  }, [identityKey]);
 
   const {
     checkoutStatus,
@@ -48,6 +60,7 @@ export default function OrdersPage() {
       .then((data) => {
         if (!active) return;
         setState({
+          key: identityKey,
           loading: false,
           orders: Array.isArray(data) ? data : [],
           error: null,
@@ -56,6 +69,7 @@ export default function OrdersPage() {
       .catch((err) => {
         if (!active) return;
         setState({
+          key: identityKey,
           loading: false,
           orders: [],
           error: err,
@@ -65,9 +79,9 @@ export default function OrdersPage() {
     return () => {
       active = false;
     };
-  }, [refreshTick, role, userId]);
+  }, [refreshTick, identityKey]);
 
-  const bannerError = invoiceError || checkoutError;
+  const bannerError = invoiceError || (isIdentityMatched ? checkoutError : null);
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -93,7 +107,7 @@ export default function OrdersPage() {
         </button>
       </div>
 
-      {checkoutNotice && !bannerError ? (
+      {checkoutNotice && isIdentityMatched && !bannerError ? (
         <div
           role="status"
           className={`rounded-xl border border-outline-variant px-4 py-3 text-sm ${
@@ -110,24 +124,26 @@ export default function OrdersPage() {
         <ErrorState
           error={bannerError}
           onRetry={() => {
-            setInvoiceError(null);
+            setInvoiceErrorState({ key: identityKey, error: null });
             clearCheckoutState();
           }}
         />
       ) : null}
 
       <OrderList
-        orders={state.orders}
-        loading={state.loading}
-        error={state.error}
+        orders={viewOrders}
+        loading={viewLoading}
+        error={viewError}
         onRetry={reloadOrders}
         onPay={(orderId) => {
-          setInvoiceError(null);
+          setInvoiceErrorState({ key: identityKey, error: null });
           startCheckout(orderId);
         }}
         activeOrderId={activeOrderId}
         isProcessing={isProcessing}
-        onInvoiceError={(err) => setInvoiceError(err)}
+        onInvoiceError={(err) =>
+          setInvoiceErrorState({ key: identityKey, error: err })
+        }
       />
 
       <MockCheckoutDialog

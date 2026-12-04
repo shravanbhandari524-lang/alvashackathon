@@ -11,6 +11,7 @@ export default function ComplaintReplyForm({ complaintId, onSendReply }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (submitting) return;
     const trimmed = message.trim();
     if (!trimmed) {
       setValidationError("Please enter a reply message before sending.");

@@ -54,7 +54,7 @@ export default function DashboardPage() {
   }
 
   async function handleProductFormSubmit(values) {
-    if (!productModal) return;
+    if (!productModal || modalLoading) return;
     setModalError(null);
     setBannerError(null);
 

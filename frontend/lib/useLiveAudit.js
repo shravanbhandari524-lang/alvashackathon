@@ -29,15 +29,24 @@ function mergeDedupedEvents(incoming, existing, cap = MAX_AUDIT_EVENTS) {
 }
 
 export function useLiveAudit({ role, userId, limit = 50 }) {
-  const [events, setEvents] = useState([]);
-  const [loading, setLoading] = useState(role === "admin");
-  const [error, setError] = useState(null);
+  const identityKey = `${role}:${userId}`;
+  const [historyState, setHistoryState] = useState({
+    key: identityKey,
+    loading: role === "admin",
+    events: [],
+    error: null,
+  });
   const [streamError, setStreamError] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState(
     role === "admin" ? "connecting" : "offline"
   );
   const [isPollingFallback, setIsPollingFallback] = useState(false);
   const [reconnectTick, setReconnectTick] = useState(0);
+
+  const isIdentityMatched = historyState.key === identityKey;
+  const loading = role === "admin" ? !isIdentityMatched || historyState.loading : false;
+  const events = role === "admin" && isIdentityMatched ? historyState.events : [];
+  const error = role === "admin" && isIdentityMatched ? historyState.error : null;
 
   const retryCountRef = useRef(0);
   const reconnectTimerRef = useRef(null);
@@ -62,24 +71,41 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
   const fetchHistory = useCallback(async () => {
     const data = await getAdminAudit(limit);
     const list = Array.isArray(data) ? data : [];
-    setEvents((prev) => mergeDedupedEvents(list, prev));
+    setHistoryState((prev) => ({
+      key: identityKey,
+      loading: false,
+      events: mergeDedupedEvents(list, prev.key === identityKey ? prev.events : []),
+      error: null,
+    }));
     return list;
-  }, [limit]);
+  }, [identityKey, limit]);
 
   const reload = useCallback(async () => {
     if (role !== "admin") return;
-    setLoading(true);
-    setError(null);
+    setHistoryState((prev) => ({
+      key: identityKey,
+      loading: true,
+      events: prev.key === identityKey ? prev.events : [],
+      error: null,
+    }));
     try {
       const data = await getAdminAudit(limit);
       const list = Array.isArray(data) ? data : [];
-      setEvents(list.slice(0, MAX_AUDIT_EVENTS));
+      setHistoryState({
+        key: identityKey,
+        loading: false,
+        events: list.slice(0, MAX_AUDIT_EVENTS),
+        error: null,
+      });
     } catch (err) {
-      setError(err);
-    } finally {
-      setLoading(false);
+      setHistoryState({
+        key: identityKey,
+        loading: false,
+        events: [],
+        error: err,
+      });
     }
-  }, [limit, role]);
+  }, [identityKey, limit, role]);
 
   const reconnectStream = useCallback(() => {
     clearTimersAndStream();
@@ -103,14 +129,21 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
       .then((data) => {
         if (cancelled) return;
         const list = Array.isArray(data) ? data : [];
-        setEvents((prev) => mergeDedupedEvents(list, prev));
-        setLoading(false);
-        setError(null);
+        setHistoryState({
+          key: identityKey,
+          loading: false,
+          events: list.slice(0, MAX_AUDIT_EVENTS),
+          error: null,
+        });
       })
       .catch((err) => {
         if (cancelled) return;
-        setLoading(false);
-        setError(err);
+        setHistoryState({
+          key: identityKey,
+          loading: false,
+          events: [],
+          error: err,
+        });
       });
 
     function startPollingFallback() {
@@ -146,7 +179,15 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
         },
         onEvent: (event) => {
           if (cancelled || !event) return;
-          setEvents((prev) => mergeDedupedEvents([event], prev));
+          setHistoryState((prev) => ({
+            key: identityKey,
+            loading: false,
+            events: mergeDedupedEvents(
+              [event],
+              prev.key === identityKey ? prev.events : []
+            ),
+            error: prev.key === identityKey ? prev.error : null,
+          }));
         },
         onError: (err) => {
           if (cancelled) return;
@@ -177,7 +218,7 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
       cancelled = true;
       clearTimersAndStream();
     };
-  }, [clearTimersAndStream, fetchHistory, limit, reconnectTick, role, userId]);
+  }, [clearTimersAndStream, fetchHistory, identityKey, limit, reconnectTick, role, userId]);
 
   const effectiveStatus = role === "admin" ? connectionStatus : "offline";
 

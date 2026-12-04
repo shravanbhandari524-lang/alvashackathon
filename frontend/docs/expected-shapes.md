@@ -60,23 +60,26 @@ Returns an array of product objects:
 
 ### `GET /api/orders` (`getOrders`)
 
-Returns an array of order objects:
+Returns an array of order objects (adapted in `frontend/lib/api.js` via `normalizeOrder`):
 
 | Field | Type | Required | Money Unit / Notes |
 |---|---|---|---|
 | `id` | `string` | Required | Order identifier and link target `/orders/:id` |
-| `status` | `string` | Optional | Order lifecycle status badge |
+| `status` | `string` | Optional | Order lifecycle status badge (live legacy rows return `"recorded"`; `orders` table returns `"pending_payment" \| "confirmed" \| ...`) |
 | `paymentStatus` | `string` | Required | Checked as `=== "paid"` vs pending |
 | `currency` | `string` | Optional | Defaults to `"INR"` |
-| `totalAmount` | `number` | Required | **Unit: rupees** |
+| `subtotal` | `number` | Optional | **Unit: rupees** |
+| `gstAmount` | `number` | Optional | **Unit: rupees** |
+| `totalAmount` | `number` | Required | **Unit: rupees** (verified against live `/api/orders`) |
 | `createdAt` | `string` (ISO timestamp) | Optional | Formatted in `en-IN` |
 | `items` | `array` | Optional | Defaults to `[]` |
-| `items[].name` | `string` | Required (if item present) | Used in card item summary |
+| `items[].name` | `string` | Required (if item present) | UI reads `name`; live backend returns `productName` which `lib/api.js` maps to `name` |
+| `items[].productName` | `string` | Optional | Raw backend line-item field mapped to `name` by `lib/api.js` |
 | `items[].quantity` | `number` | Required (if item present) | Used in card item summary |
 
 ### `GET /api/orders/:id` (`getOrderById`)
 
-Returns a single order object:
+Returns a single order object (adapted in `frontend/lib/api.js` via `normalizeOrder`):
 
 | Field | Type | Required | Money Unit / Notes |
 |---|---|---|---|
@@ -84,25 +87,27 @@ Returns a single order object:
 | `customerName` | `string` | Optional | Displayed in order header |
 | `status` | `string` | Optional | Order status badge |
 | `paymentStatus` | `string` | Required | Checked as `=== "paid"` in `OrderDetail` and `useCheckout` polling fallback |
-| `invoiceUrl` | `string \| null` | Optional | Falls back to `/api/invoices/:id` |
+| `invoiceUrl` | `string \| null` | Optional | Not returned by live backend (`invoiceNumber` is returned instead); `lib/api.js` synthesizes `/api/invoices/:id` when `paymentStatus === "paid"` |
 | `currency` | `string` | Optional | Defaults to `"INR"` |
-| `totalAmount` | `number` | Required | **Unit: rupees** |
+| `subtotal` | `number` | Optional | **Unit: rupees** |
+| `gstAmount` | `number` | Optional | **Unit: rupees** |
+| `totalAmount` | `number` | Required | **Unit: rupees** (verified against live `/api/orders/:id`) |
 | `createdAt` | `string` (ISO timestamp) | Optional | Formatted in `en-IN` |
 | `items` | `array` | Optional | Defaults to `[]` |
 | `items[].productId` | `string` | Optional | React key fallback (`productId \|\| name`) |
-| `items[].name` | `string` | Required | Line item name |
+| `items[].name` | `string` | Required | UI reads `name`; mapped from `productName` in `lib/api.js` |
 | `items[].quantity` | `number` | Required | Quantity ordered |
 | `items[].unitPrice` | `number` | Required | **Unit: rupees** (locked unit price) |
 | `items[].lineTotal` | `number` | Required | **Unit: rupees** |
 
 ### `POST /api/payments/create` (`createPayment`)
 
-Returns a Razorpay checkout order payload:
+Returns a Razorpay checkout order payload (verified against live backend):
 
 | Field | Type | Required | Money Unit / Notes |
 |---|---|---|---|
 | `razorpayOrderId` | `string` | Required | Passed as `order_id` to Razorpay Checkout |
-| `amount` | `number \| string` | Required | **Unit: paise** (passed directly to Razorpay Checkout `amount` without recomputing; formatted as paise in `MockCheckoutDialog`) |
+| `amount` | `number \| string` | Required | **Unit: paise** (verified: `₹300` order returns `30000`; passed directly to Razorpay Checkout `amount` without recomputing) |
 | `currency` | `string` | Optional | Defaults to `"INR"` |
 | `keyId` | `string` | Required | Passed as `key` to Razorpay Checkout |
 
@@ -112,13 +117,13 @@ Returns a Razorpay checkout order payload:
 |---|---|---|---|
 | `status` | `string` | Required | Checked strictly as `=== "paid"` before showing paid state |
 | `orderId` | `string` | Required | Confirmed paid order ID |
-| `invoiceUrl` | `string \| null` | Optional | Falls back to `/api/invoices/:orderId` |
+| `invoiceUrl` | `string \| null` | Optional | Returned by backend as `/api/invoices/:orderId` |
 
 ### `GET /api/invoices/:orderId` (`downloadInvoice` / `downloadAndSaveInvoice`)
 
 - Response body: binary PDF (`Blob`).
-- Response header `content-disposition` (optional): parsed for `filename="..."`; falls back to `invoice-:orderId.pdf` / `download.pdf`.
-- HTTP `403` and `404` responses are mapped to friendly `FORBIDDEN` / `INVOICE_NOT_FOUND` messages.
+- Response header `content-disposition`: backend sends `attachment; filename="..."`, though CORS does not yet include `Access-Control-Expose-Headers: Content-Disposition`, so browser clients fall back to `invoice-:orderId.pdf`.
+- HTTP `403`, `404`, and `409` (`ORDER_NOT_PAID`) responses are mapped cleanly to `ErrorState` messages.
 
 ---
 

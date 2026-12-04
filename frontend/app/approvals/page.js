@@ -10,8 +10,10 @@ import { useRole } from "@/lib/role-context";
 
 export default function ApprovalsPage() {
   const { role, userId } = useRole();
+  const identityKey = `${role}:${userId}`;
   const [refreshTick, setRefreshTick] = useState(0);
   const [state, setState] = useState({
+    key: identityKey,
     loading: true,
     approvals: [],
     error: null,
@@ -21,6 +23,11 @@ export default function ApprovalsPage() {
   const [submitError, setSubmitError] = useState(null);
   const [bannerNotice, setBannerNotice] = useState("");
 
+  const isIdentityMatched = state.key === identityKey;
+  const viewLoading = !isIdentityMatched || state.loading;
+  const viewApprovals = isIdentityMatched ? state.approvals : [];
+  const viewError = isIdentityMatched ? state.error : null;
+
   useEffect(() => {
     if (role !== "admin") return undefined;
 
@@ -29,6 +36,7 @@ export default function ApprovalsPage() {
       .then((data) => {
         if (!active) return;
         setState({
+          key: identityKey,
           loading: false,
           approvals: Array.isArray(data) ? data : [],
           error: null,
@@ -37,6 +45,7 @@ export default function ApprovalsPage() {
       .catch((err) => {
         if (!active) return;
         setState({
+          key: identityKey,
           loading: false,
           approvals: [],
           error: err,
@@ -46,10 +55,10 @@ export default function ApprovalsPage() {
     return () => {
       active = false;
     };
-  }, [role, userId, refreshTick]);
+  }, [role, identityKey, refreshTick]);
 
   function reloadApprovals() {
-    setState((prev) => ({ ...prev, loading: true, error: null }));
+    setState({ key: identityKey, loading: true, approvals: [], error: null });
     setRefreshTick((n) => n + 1);
   }
 
@@ -90,7 +99,7 @@ export default function ApprovalsPage() {
     );
   }
 
-  const pendingCount = state.approvals.filter((a) => a.status === "pending").length;
+  const pendingCount = viewApprovals.filter((a) => a.status === "pending").length;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -132,14 +141,14 @@ export default function ApprovalsPage() {
         </div>
       ) : null}
 
-      {state.error ? (
-        <ErrorState error={state.error} onRetry={reloadApprovals} />
+      {viewError ? (
+        <ErrorState error={viewError} onRetry={reloadApprovals} />
       ) : null}
 
       <ApprovalsList
-        approvals={state.approvals}
-        loading={state.loading}
-        error={state.error}
+        approvals={viewApprovals}
+        loading={viewLoading}
+        error={viewError}
         onRetry={reloadApprovals}
         onApprove={(approval) => {
           setSubmitError(null);

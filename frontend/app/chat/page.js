@@ -28,10 +28,13 @@ const ADMIN_SUGGESTIONS = [
 ];
 
 export default function ChatPage() {
-  const { role, currentUser } = useRole();
+  const { role, userId, currentUser } = useRole();
+  const identityKey = `${role}:${userId}`;
+  const identityRef = useRef(identityKey);
+  identityRef.current = identityKey;
   const nextIdRef = useRef(1);
   const [chatState, setChatState] = useState({
-    activeRole: role,
+    activeIdentity: identityKey,
     sessionId: null,
     messages: [],
     error: null,
@@ -41,12 +44,12 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false);
   const mocksEnabled = isMockMode();
 
-  // Isolate customer and admin chat threads when role changes without setState-in-effect.
-  const isRoleMatched = chatState.activeRole === role;
-  const sessionId = isRoleMatched ? chatState.sessionId : null;
-  const messages = isRoleMatched ? chatState.messages : [];
-  const error = isRoleMatched ? chatState.error : null;
-  const lastFailedMessage = isRoleMatched ? chatState.lastFailedMessage : "";
+  // Isolate customer/admin/user chat threads when role or user changes.
+  const isIdentityMatched = chatState.activeIdentity === identityKey;
+  const sessionId = isIdentityMatched ? chatState.sessionId : null;
+  const messages = isIdentityMatched ? chatState.messages : [];
+  const error = isIdentityMatched ? chatState.error : null;
+  const lastFailedMessage = isIdentityMatched ? chatState.lastFailedMessage : "";
 
   function allocateId(prefix) {
     const id = nextIdRef.current;
@@ -65,12 +68,13 @@ export default function ChatPage() {
     const trimmed = String(textToSend || "").trim();
     if (!trimmed || loading) return;
 
-    const currentMessages = isRoleMatched ? chatState.messages : [];
-    const currentSessionId = isRoleMatched ? chatState.sessionId : null;
+    const requestIdentity = identityKey;
+    const currentMessages = isIdentityMatched ? chatState.messages : [];
+    const currentSessionId = isIdentityMatched ? chatState.sessionId : null;
 
     if (appendUserBubble) {
       setChatState({
-        activeRole: role,
+        activeIdentity: requestIdentity,
         sessionId: currentSessionId,
         messages: [
           ...currentMessages,
@@ -88,7 +92,7 @@ export default function ChatPage() {
     } else {
       setChatState((prev) => ({
         ...prev,
-        activeRole: role,
+        activeIdentity: requestIdentity,
         error: null,
         lastFailedMessage: "",
       }));
@@ -101,10 +105,12 @@ export default function ChatPage() {
         sessionId: currentSessionId,
         message: trimmed,
       });
+      if (identityRef.current !== requestIdentity) return;
       setChatState((prev) => {
-        const baseMessages = prev.activeRole === role ? prev.messages : [];
+        const baseMessages =
+          prev.activeIdentity === requestIdentity ? prev.messages : [];
         return {
-          activeRole: role,
+          activeIdentity: requestIdentity,
           sessionId: response.sessionId,
           messages: [
             ...baseMessages,
@@ -124,9 +130,10 @@ export default function ChatPage() {
         };
       });
     } catch (err) {
+      if (identityRef.current !== requestIdentity) return;
       setChatState((prev) => ({
         ...prev,
-        activeRole: role,
+        activeIdentity: requestIdentity,
         error: err,
         lastFailedMessage: trimmed,
       }));
@@ -141,13 +148,23 @@ export default function ChatPage() {
   }
 
   async function handleDownloadAttachment(attachment) {
-    setChatState((prev) => ({ ...prev, activeRole: role, error: null }));
+    const requestIdentity = identityKey;
+    setChatState((prev) => ({
+      ...prev,
+      activeIdentity: requestIdentity,
+      error: null,
+    }));
     try {
       const urlParts = String(attachment.url || "").split("/").filter(Boolean);
       const orderId = urlParts[urlParts.length - 1];
       await downloadAndSaveInvoice(orderId);
     } catch (err) {
-      setChatState((prev) => ({ ...prev, activeRole: role, error: err }));
+      if (identityRef.current !== requestIdentity) return;
+      setChatState((prev) => ({
+        ...prev,
+        activeIdentity: requestIdentity,
+        error: err,
+      }));
     }
   }
 
@@ -161,7 +178,7 @@ export default function ChatPage() {
 
   function handleNewChat() {
     setChatState({
-      activeRole: role,
+      activeIdentity: identityKey,
       sessionId: null,
       messages: [],
       error: null,
