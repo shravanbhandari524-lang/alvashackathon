@@ -1,9 +1,11 @@
-import dotenv from "dotenv";
+// db/db.js
+import "dotenv/config";
 import { createClient } from "@supabase/supabase-js";
-dotenv.config({ quiet: true });
+
 const supabase = createClient(
   process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  process.env.SUPABASE_SECRET_KEY,
+  { auth: { persistSession: false } },
 );
 
-module.exports = supabase;
+export default supabase;

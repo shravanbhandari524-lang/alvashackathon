@@ -2,7 +2,8 @@
   "type": "module",
   "scripts": {
     "dev": "nodemon index.js",
-    "hitApi": "node ./scripts/apiHit.js"
+    "apiHit": "node ./scripts/apiHit.js",
+    "seed": "node ./db/seed.js"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

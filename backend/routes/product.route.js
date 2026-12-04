@@ -5,9 +5,10 @@ import {
   update,
   delet,
 } from "../controllers/product.controller.js";
-const userRouter = express.Router();
-userRouter.get("/:id", getProduct);
-userRouter.post("/:id", create);
-userRouter.put("/:id", update);
-userRouter.delete("/:id", delet);
-export default userRouter;
+const productRouter = express.Router();
+productRouter.post("/", create);
+
+productRouter.get("/:id", getProduct);
+productRouter.put("/:id", update);
+productRouter.delete("/:id", delet);
+export default productRouter;

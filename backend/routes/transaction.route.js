@@ -5,9 +5,10 @@ import {
   update,
   delet,
 } from "../controllers/trans.controller.js";
-const userRouter = express.Router();
-userRouter.get("/:id", getTrans);
-userRouter.post("/:id", create);
-userRouter.put("/:id", update);
-userRouter.delete("/:id", delet);
-export default userRouter;
+const transRouter = express.Router();
+transRouter.post("/", create);
+
+transRouter.get("/:id", getTrans);
+transRouter.put("/:id", update);
+transRouter.delete("/:id", delet);
+export default transRouter;
