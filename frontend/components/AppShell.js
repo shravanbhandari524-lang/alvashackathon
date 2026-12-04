@@ -8,15 +8,12 @@ import NotificationBell from "@/components/NotificationBell";
 import { getApiBaseUrl, isMockMode } from "@/lib/api";
 import { useAuth } from "@/lib/role-context";
 
-const PUBLIC_ROUTES = new Set(["/login", "/signup", "/auth/callback"]);
-const ADMIN_ROUTES = ["/dashboard", "/approvals", "/audit"];
+const PUBLIC_ROUTES = new Set(["/", "/login", "/signup", "/auth/callback"]);
+const ADMIN_ROUTES = ["/dashboard", "/corbel-demo", "/approvals", "/audit"];
 
 const NAV_BY_ROLE = {
   customer: [
     { href: "/chat", label: "Copilot Chat" },
-    { href: "/", label: "Catalog & Order" },
-    { href: "/orders", label: "Orders" },
-    { href: "/support", label: "Complaints & Returns" },
   ],
   admin: [
     { href: "/dashboard", label: "Dashboard" },
@@ -66,9 +63,12 @@ function AppShellInner({ children }) {
   const mocksEnabled = isMockMode();
   const baseUrl = getApiBaseUrl();
 
-  const isCorbelDemo =
-    pathname === "/corbel-demo" || pathname.startsWith("/corbel-demo/");
-  const isPublic = PUBLIC_ROUTES.has(pathname) || isCorbelDemo;
+  const isDashboardShell =
+    pathname === "/dashboard" ||
+    pathname.startsWith("/dashboard/") ||
+    pathname === "/corbel-demo" ||
+    pathname.startsWith("/corbel-demo/");
+  const isPublic = PUBLIC_ROUTES.has(pathname);
   const requiresAdmin = isAdminRoute(pathname);
   const navItems = NAV_BY_ROLE[role] || NAV_BY_ROLE.customer;
 
@@ -83,8 +83,12 @@ function AppShellInner({ children }) {
   useEffect(() => {
     if (status === "unauthenticated" && !isPublic) {
       router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      return;
     }
-  }, [status, isPublic, pathname, router]);
+    if (status === "authenticated" && requiresAdmin && role !== "admin") {
+      router.replace("/chat");
+    }
+  }, [status, isPublic, requiresAdmin, role, pathname, router]);
 
   async function handleSignOut() {
     await signOut();
@@ -140,7 +144,7 @@ function AppShellInner({ children }) {
     }
   }
 
-  if (isCorbelDemo) {
+  if (isDashboardShell && status === "authenticated" && role === "admin") {
     return <>{children}</>;
   }
 
@@ -166,7 +170,7 @@ function AppShellInner({ children }) {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
           <div className="flex items-center gap-6">
             <Link
-              href={status === "authenticated" ? (role === "admin" ? "/dashboard" : "/") : "/login"}
+              href={status === "authenticated" ? (role === "admin" ? "/dashboard" : "/chat") : "/"}
               className="text-base font-semibold text-slate-900"
             >
               Vendora Assistant · Asha Traders

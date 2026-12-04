@@ -1044,9 +1044,22 @@ function sumOrderUnits(order) {
   return Number(order.qty ?? 0);
 }
 
+function clampNum(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function computePerfScore({ paidCount, orderCount, revDelta, returnRate }) {
+  if (!orderCount || orderCount <= 0) return null;
+  const paidRate = clampNum(paidCount / orderCount, 0, 1);
+  const paidScore = paidRate * 40;
+  const momentumScore = revDelta === null ? 15 : clampNum(15 + revDelta * 30, 0, 30);
+  const retPenalty = returnRate === null ? 0 : clampNum(returnRate, 0, 1);
+  const qualityScore = (1 - retPenalty) * 30;
+  return Math.round(clampNum(paidScore + momentumScore + qualityScore, 0, 100));
+}
+
 /**
  * Pure aggregation computing real INR metrics & historical comparisons from DB rows.
- * Never fabricates Sales Performance score or MoM/YoY deltas when prior history is missing.
  */
 export function computeDashboardAnalytics({
   orders = [],
@@ -1060,6 +1073,8 @@ export function computeDashboardAnalytics({
   const prevYear = curYear - 1;
   const prevMonthYear = curMonth === 0 ? prevYear : curYear;
   const prevMonth = curMonth === 0 ? 11 : curMonth - 1;
+  const prev2MonthYear = prevMonth === 0 ? prevMonthYear - 1 : prevMonthYear;
+  const prev2Month = prevMonth === 0 ? 11 : prevMonth - 1;
 
   const monthlyRevenue = Array(12).fill(0);
   const prevYearMonthlyRevenue = Array(12).fill(0);
@@ -1072,6 +1087,9 @@ export function computeDashboardAnalytics({
   let prevMonthUnits = 0;
   let curMonthOrderCount = 0;
   let prevMonthOrderCount = 0;
+  let curMonthPaidCount = 0;
+  let prevMonthPaidCount = 0;
+  let prev2Rev = 0;
 
   for (const row of orders) {
     const ym = getIstYearMonth(row.created_at);
@@ -1106,6 +1124,9 @@ export function computeDashboardAnalytics({
       } else if (ym.year === prevYear) {
         prevYearMonthlyRevenue[ym.monthIdx] += amount;
       }
+      if (ym.year === prev2MonthYear && ym.monthIdx === prev2Month) {
+        prev2Rev += amount;
+      }
     }
 
     if (!isCancelledOrExpired && payStatus !== "refunded") {
@@ -1119,8 +1140,10 @@ export function computeDashboardAnalytics({
     if (!isCancelledOrExpired) {
       if (ym.year === curYear && ym.monthIdx === curMonth) {
         curMonthOrderCount += 1;
+        if (isPaid) curMonthPaidCount += 1;
       } else if (ym.year === prevMonthYear && ym.monthIdx === prevMonth) {
         prevMonthOrderCount += 1;
+        if (isPaid) prevMonthPaidCount += 1;
       }
     }
   }
@@ -1170,6 +1193,23 @@ export function computeDashboardAnalytics({
       ? Number((curReturnRate - prevReturnRate).toFixed(4))
       : null;
 
+  const curRevDelta = pctDeltaOrNull(curRev, prevRev);
+  const prevRevDelta = pctDeltaOrNull(prevRev, prev2Rev);
+  const curPerfScore = computePerfScore({
+    paidCount: curMonthPaidCount,
+    orderCount: curMonthOrderCount,
+    revDelta: curRevDelta,
+    returnRate: curReturnRate,
+  });
+  const prevPerfScore = computePerfScore({
+    paidCount: prevMonthPaidCount,
+    orderCount: prevMonthOrderCount,
+    revDelta: prevRevDelta,
+    returnRate: prevReturnRate,
+  });
+  const perfDelta =
+    curPerfScore !== null && prevPerfScore !== null ? curPerfScore - prevPerfScore : null;
+
   return {
     currency: "INR",
     scope: userId ? "customer" : "admin",
@@ -1185,7 +1225,7 @@ export function computeDashboardAnalytics({
     },
     revenue: {
       value: curRev,
-      delta: pctDeltaOrNull(curRev, prevRev),
+      delta: curRevDelta,
       previous: prevRev,
       sparkPoints: Array.from({ length: 8 }, (_, i) => {
         const idx = curMonth - 7 + i;
@@ -1205,9 +1245,12 @@ export function computeDashboardAnalytics({
       ordersCount: curMonthOrderCount,
     },
     salesPerformance: {
-      score: null,
-      delta: null,
-      note: null,
+      score: curPerfScore,
+      delta: perfDelta,
+      note:
+        curPerfScore !== null
+          ? "Weighted from paid rate (40%), MoM revenue momentum (30%), and low return rate (30%)."
+          : "Waiting for order activity this month.",
     },
     chart: {
       year: curYear,

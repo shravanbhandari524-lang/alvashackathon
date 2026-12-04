@@ -1,51 +1,26 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import Loading from "@/components/Loading";
+import { useAuth } from "@/lib/role-context";
 
-const CorbelDashboard = dynamic(
-  () => import("@/components/ui/corbel-sales-dashboard"),
-  { ssr: false }
-);
+export default function CorbelDemoRedirectPage() {
+  const router = useRouter();
+  const { status, role } = useAuth();
 
-const settings = {
-  storeName: "Corbel Supply Co.",
-  ownerName: "Mara Reyes",
-  palette: "mono",
-};
-
-/** Opens light (Corbel's default look), then follows the page's `dark` class only when it changes. */
-function usePageDark() {
-  const [dark, setDark] = useState(false);
   useEffect(() => {
-    const html = document.documentElement;
-    let last = html.classList.contains("dark");
-    const mo = new MutationObserver(() => {
-      const now = html.classList.contains("dark");
-      if (now !== last) {
-        last = now;
-        setDark(now);
-      }
-    });
-    mo.observe(html, { attributes: true, attributeFilter: ["class"] });
-    return () => mo.disconnect();
-  }, []);
-  return dark;
-}
+    if (status === "loading") return;
+    if (status !== "authenticated") {
+      router.replace("/login?next=/dashboard");
+      return;
+    }
+    router.replace(role === "admin" ? "/dashboard" : "/chat");
+  }, [status, role, router]);
 
-const PALETTES = ["mono", "pastel", "ocean", "sage"];
-
-export default function CorbelDemoPage() {
-  const dark = usePageDark();
-  const palette = PALETTES.find((p) => p === settings.palette) ?? "mono";
   return (
-    <div className="min-h-screen w-full" suppressHydrationWarning>
-      <CorbelDashboard
-        storeName={settings.storeName}
-        ownerName={settings.ownerName}
-        palette={palette}
-        theme={dark ? "dark" : "light"}
-      />
+    <div className="py-12">
+      <Loading label="Redirecting to workspace..." />
     </div>
   );
 }

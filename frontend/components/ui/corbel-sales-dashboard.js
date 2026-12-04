@@ -53,6 +53,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { BorderBeam } from "@/components/ui/border-beam";
 import MarkdownContent from "@/components/chat/MarkdownContent";
 import { useAuth } from "@/lib/role-context";
@@ -879,7 +880,7 @@ function Gauge({ score, scoreD }) {
     setLit((p) => (p === n ? p : n));
   });
   return (
-    <div className="relative mx-auto my-auto w-full max-w-[380px] px-2 @[700px]:max-w-[360px] @[1100px]:max-w-[520px] @[1100px]:px-3">
+    <div className="relative mx-auto my-auto w-full max-w-[260px] px-2 @[700px]:max-w-[270px] @[1100px]:max-w-[330px] @[1100px]:px-3">
       <svg viewBox="4 8 232 130" className="block h-auto w-full overflow-visible" role="img" aria-label={hasScore ? `Sales score ${target} of 100` : "Sales performance score unavailable"}>
         <defs>
           <linearGradient id={`${id}g`} x1="0" x2="1" y1="0" y2="0">
@@ -902,16 +903,19 @@ function Gauge({ score, scoreD }) {
         <p className="flex items-center gap-1.5">
           {hasScore ? (
             <>
-              <motion.b className="text-[36px] font-semibold leading-none tracking-[-0.035em] @[1100px]:text-[42px]">{txt}</motion.b>
+              <motion.b className="text-[32px] font-semibold leading-none tracking-[-0.035em] @[1100px]:text-[36px]">{txt}</motion.b>
               {scoreD !== null && scoreD !== undefined && (
-                <span className={`cb-delta ${scoreD < 0 ? "is-down" : ""}`}><ArrowUp size={12} strokeWidth={2.4} aria-hidden="true" />{scoreD >= 0 ? "+" : "−"}{Math.abs(scoreD)}</span>
+                <span className={`cb-delta ${scoreD < 0 ? "is-down" : ""}`}>
+                  <ArrowUp size={12} strokeWidth={2.4} aria-hidden="true" />
+                  {scoreD >= 0 ? "+" : "−"}{Math.abs(scoreD)}
+                </span>
               )}
             </>
           ) : (
-            <b className="text-[36px] font-semibold leading-none tracking-[-0.035em] @[1100px]:text-[42px]">N/A</b>
+            <b className="text-[32px] font-semibold leading-none tracking-[-0.035em] @[1100px]:text-[36px]">N/A</b>
           )}
         </p>
-        <small className="cb-faint text-xs">{hasScore ? "of 100 points" : "Formula not defined"}</small>
+        <small className="cb-faint text-xs">{hasScore ? "of 100 points" : "No order activity"}</small>
       </div>
     </div>
   );
@@ -1156,12 +1160,18 @@ function DashboardView({ storeName, accounts, activeAccount, onAccountChange, an
 
             {isAdminView && (
               <Land i={1} className="cb-ocean col-span-12 flex flex-col p-6 max-sm:p-4 @[700px]:grid @[700px]:grid-cols-2 @[700px]:items-center @[700px]:gap-x-6 @[1100px]:col-span-4 @[1100px]:flex @[1100px]:h-full" label="Sales performance">
-                <header className="mb-3 flex min-h-8 items-center @[700px]:col-span-2"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Sales performance <InfoDot text="Score is shown as N/A until a scoring formula is defined." /></h2></header>
+                <header className="mb-3 flex min-h-8 items-center @[700px]:col-span-2"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Sales performance <InfoDot text="Composite score: 40% paid order rate, 30% MoM revenue trend, 30% low return rate." /></h2></header>
                 <Gauge score={analytics.salesPerformance.score} scoreD={analytics.salesPerformance.delta} />
                 <div className="flex flex-col @[1100px]:contents">
                   <div className="mt-4 grid gap-1" aria-live="polite">
-                    <h3 className="text-sm font-semibold">Score: N/A</h3>
-                    <p className="cb-muted text-[12.5px]">Waiting for scoring formula definition — only verified database metrics are shown.</p>
+                    <h3 className="text-sm font-semibold">
+                      {analytics.salesPerformance.score !== null && analytics.salesPerformance.score !== undefined
+                        ? `Score: ${analytics.salesPerformance.score}/100`
+                        : "Score: N/A"}
+                    </h3>
+                    <p className="cb-muted text-[12.5px]">
+                      {analytics.salesPerformance.note || "Based on current month orders, payment completion, and return quality."}
+                    </p>
                   </div>
                 </div>
               </Land>
@@ -2880,9 +2890,16 @@ export default function CorbelDashboard({
   theme: themeProp = "light",
   className = "",
 }) {
+  const router = useRouter();
   const { status: authStatus, user, role, signInWithEmail, signOut } = useAuth();
   const isAdmin = role === "admin";
   const reduce = useReducedMotion();
+
+  useEffect(() => {
+    if (authStatus === "authenticated" && user && !isAdmin) {
+      router.replace("/chat");
+    }
+  }, [authStatus, user, isAdmin, router]);
   const rootRef = useRef(null);
   const mainRef = useRef(null);
   const [theme, setTheme] = useState(themeProp);
@@ -3225,6 +3242,16 @@ export default function CorbelDashboard({
         <style>{STYLE}</style>
         <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true"><i /><i /><i /></div>
         <AuthGateCard signInWithEmail={signInWithEmail} />
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div ref={rootRef} data-theme={theme} data-palette={palette} className={`cb relative isolate min-h-screen w-full ${className}`}>
+        <style>{STYLE}</style>
+        <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true"><i /><i /><i /></div>
+        <div className="grid min-h-screen place-items-center p-4"><LoadingPane label="Redirecting to Copilot Chat..." /></div>
       </div>
     );
   }

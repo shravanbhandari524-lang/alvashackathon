@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vesper.ai — Operational AI Infrastructure</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cg transform='rotate(-30 12 12)'%3E%3Ccircle cx='7.3' cy='3.2' r='1.45'/%3E%3Crect x='5.5' y='4.7' width='3.6' height='14.6' rx='1.8'/%3E%3Crect x='14.9' y='4.7' width='3.6' height='14.6' rx='1.8'/%3E%3Ccircle cx='16.7' cy='20.8' r='1.45'/%3E%3C/g%3E%3C/svg%3E">
+  <style>
+    html, body { background: #000000 !important; color: #ffffff; }
+
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url("/landing/inter.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Instrument Serif";
+      font-style: italic;
+      font-weight: 400;
+      font-display: swap;
+      src: url("/landing/instrument-serif-italic.woff2") format("woff2");
+    }
+
+    :root {
+      --bg: #000000;
+      --text: #ffffff;
+      --muted: #9a9a9a;
+      --stat: #d8d8d8;
+      --border: rgba(255, 255, 255, 0.16);
+      --border-soft: rgba(255, 255, 255, 0.12);
+
+      --logo: 15.5px;
+      --logo-mark: 22px;
+      --btn: 13.5px;
+      --btn-h: 40px;
+      --btn-pad-x: 16px;
+      --hero-btn-h: 42px;
+      --hero-btn-pad-x: 18px;
+      --h1: 48px;
+      --lede: 15.5px;
+      --badge: 12.5px;
+      --badge-pad: 9px 15px;
+      --badge-mb: 22px;
+      --lede-mt: 18px;
+      --actions-mt: 26px;
+      --actions-gap: 10px;
+      --stat-size: 13.5px;
+      --stat-icon: 20px;
+      --header-y: 22px;
+      --header-x: 40px;
+      --stats-x: 72px;
+      --stats-y: 36px;
+      --hero-gap: 85px;
+      --copy-max: 860px;
+      --lede-max: 470px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    html, body {
+      background: #000000;
+      background: var(--bg, #000000);
+      color: #ffffff;
+      color: var(--text, #ffffff);
+    }
+
+    body {
+      font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+    }
+
+    .hero-photo {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+      background: #000000;
+    }
+
+    .hero-photo video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      display: block;
+      opacity: 1;
+    }
+
+    .grain {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      pointer-events: none;
+      opacity: 0.03;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+    }
+
+    .page {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+
+    /* Header */
+    .header {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      padding: var(--header-y) var(--header-x) 10px;
+      z-index: 50;
+      position: relative;
+    }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      justify-self: start;
+      font-size: var(--logo);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+    }
+
+    .logo-mark {
+      width: var(--logo-mark);
+      height: var(--logo-mark);
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .logo-suffix {
+      font-weight: 400;
+    }
+
+    .header-cta {
+      justify-self: end;
+    }
+
+    /* Buttons */
+    .btn {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: var(--btn-h);
+      padding: 0 var(--btn-pad-x);
+      border-radius: 6px;
+      font-size: var(--btn);
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease, color 0.35s ease, filter 0.35s ease;
+    }
+
+    .btn::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(115deg, transparent 20%, rgba(255, 255, 255, 0.45) 48%, transparent 76%);
+      transform: translateX(-130%);
+      transition: transform 0.65s ease;
+    }
+
+    .btn:hover::after {
+      transform: translateX(130%);
+    }
+
+    .btn-solid {
+      background: linear-gradient(180deg, #ffffff 0%, #e7e7e7 48%, #cfcfcf 100%);
+      color: #111111;
+      border: 1px solid #ffffff;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+
+    .btn-solid:hover {
+      background: linear-gradient(180deg, #ffffff 0%, #f3f6ff 42%, #d5def2 100%);
+      border-color: #f2f6ff;
+      box-shadow: inset 0 1px 0 #ffffff, 0 0 22px rgba(186, 208, 255, 0.35), 0 8px 18px rgba(255, 255, 255, 0.12);
+    }
+
+    .btn-ghost {
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.45) 50%, rgba(160, 175, 200, 0.08));
+      color: #ffffff;
+      border: 1px solid rgba(198, 198, 198, 0.45);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .btn-ghost:hover {
+      background: linear-gradient(135deg, rgba(210, 225, 255, 0.18), rgba(0, 0, 0, 0.35) 48%, rgba(180, 195, 220, 0.16));
+      border-color: rgba(220, 230, 255, 0.75);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 20px rgba(170, 200, 255, 0.22);
+    }
+
+    .hero-actions .btn {
+      height: var(--hero-btn-h);
+      padding: 0 var(--hero-btn-pad-x);
+    }
+
+    .hero-actions .btn-solid:hover {
+      box-shadow: inset 0 1px 0 #ffffff, 0 0 26px rgba(186, 208, 255, 0.4), 0 8px 18px rgba(255, 255, 255, 0.14);
+    }
+
+    .hero-actions .btn-ghost {
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.5) 46%, rgba(150, 170, 200, 0.1));
+      border: 1px solid rgba(198, 198, 198, 0.55);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    .hero-actions .btn-ghost:hover {
+      border-color: rgba(220, 230, 255, 0.8);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 24px rgba(170, 200, 255, 0.28);
+    }
+
+    /* Hero */
+    .hero {
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 8px 24px var(--hero-gap);
+      min-height: 0;
+    }
+
+    .hero-copy {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      max-width: var(--copy-max);
+      width: 100%;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: var(--badge-mb);
+      padding: var(--badge-pad);
+      border: 0;
+      border-radius: 5px;
+      background: linear-gradient(90deg, #7d7d7d 0%, #2a2a2a 52%, #0a0a0a 100%);
+      color: #f2f2f2;
+      font-size: var(--badge);
+      font-weight: 400;
+      letter-spacing: -0.01em;
+    }
+
+    .badge-star {
+      display: block;
+      flex-shrink: 0;
+      filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.45));
+      animation: in-star 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+    }
+
+    .hero h1 {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: var(--h1);
+      font-weight: 500;
+      letter-spacing: -0.045em;
+      line-height: 1.12;
+      color: #ffffff;
+    }
+
+    .headline-line {
+      display: block;
+      overflow: hidden;
+      padding: 0.06em 0.15em 0.14em;
+    }
+
+    .headline-line > span {
+      display: block;
+    }
+
+    .hero h1 em {
+      font-family: "Instrument Serif", "Times New Roman", Times, serif;
+      font-style: italic;
+      font-weight: 400;
+      font-size: 1.08em;
+      letter-spacing: -0.03em;
+      color: #9a9a9a;
+      animation: in-em 1.2s cubic-bezier(0.16, 1, 0.3, 1) 0.72s both;
+    }
+
+    .lede {
+      max-width: var(--lede-max);
+      margin-top: var(--lede-mt);
+      color: #9a9a9a;
+      font-size: var(--lede);
+      font-weight: 400;
+      line-height: 1.55;
+      letter-spacing: -0.015em;
+    }
+
+    .lede.appear--soft {
+      animation-duration: 1.25s;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--actions-gap);
+      margin-top: var(--actions-mt);
+    }
+
+    /* Stats footer */
+    .stats {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      padding: 0 var(--stats-x) var(--stats-y);
+      padding-bottom: max(var(--stats-y), env(safe-area-inset-bottom));
+      color: #d8d8d8;
+    }
+
+    .stat {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      font-size: var(--stat-size);
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+    }
+
+    .stat-icon {
+      width: var(--stat-icon);
+      height: var(--stat-icon);
+      color: #e8e8e8;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    /* Entrance motion */
+    .appear {
+      opacity: 1;
+      animation-duration: 1.05s;
+      animation-fill-mode: both;
+      animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+      animation-delay: var(--d, 0.08s);
+    }
+
+    .appear--scale { animation-name: in-scale; }
+    .appear--soft  { animation-name: in-soft; }
+    .appear--mask  { animation-name: in-mask; }
+    .appear--pop   { animation-name: in-pop; }
+    .appear--btn   { animation-name: in-btn; }
+    .appear--side  { animation-name: in-side; }
+    .appear--stat  { animation-name: in-stat; }
+
+    .appear.is-in,
+    .hero-photo.is-in {
+      animation: none;
+      opacity: 1;
+      transform: none;
+      clip-path: none;
+      filter: none;
+    }
+
+    @keyframes in-scale {
+      0% { opacity: 0; transform: scale(0.84); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes in-soft {
+      0% { opacity: 0; transform: translateY(14px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes in-mask {
+      0% { opacity: 0; transform: translateY(40%); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes in-pop {
+      0% { opacity: 0; transform: scale(0.9); }
+      70% { opacity: 1; transform: scale(1.03); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes in-btn {
+      0% { opacity: 0; transform: translateY(18px) scale(0.94); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes in-side {
+      0% { opacity: 0; transform: translateX(22px); }
+      100% { opacity: 1; transform: translateX(0); }
+    }
+
+    @keyframes in-stat {
+      0% { opacity: 0; transform: translateY(20px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes in-star {
+      0% { opacity: 0; transform: scale(0.2) rotate(-50deg); }
+      65% { opacity: 1; transform: scale(1.2) rotate(8deg); }
+      100% { opacity: 1; transform: scale(1) rotate(0deg); }
+    }
+
+    @keyframes in-em {
+      0% { opacity: 0.35; filter: blur(4px); }
+      100% { opacity: 1; filter: blur(0); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+        animation: none !important;
+      }
+      .appear,
+      .hero-photo,
+      .hero h1 em,
+      .badge-star {
+        opacity: 1 !important;
+        transform: none !important;
+        clip-path: none !important;
+        filter: none !important;
+      }
+    }
+
+    /* Responsive breakpoints */
+    @media (min-width: 1280px) and (max-width: 1599px) {
+      :root {
+        --h1: 54px;
+        --lede: 16px;
+        --header-x: 48px;
+        --stats-x: 80px;
+        --copy-max: 900px;
+      }
+    }
+
+    @media (min-width: 1600px) {
+      :root {
+        --logo: 17px;
+        --logo-mark: 24px;
+        --btn: 15px;
+        --btn-h: 44px;
+        --hero-btn-h: 48px;
+        --h1: 64px;
+        --lede: 18px;
+        --badge: 13.5px;
+        --badge-mb: 26px;
+        --lede-mt: 22px;
+        --actions-mt: 30px;
+        --actions-gap: 12px;
+        --stat-size: 15px;
+        --stat-icon: 22px;
+        --header-y: 28px;
+        --header-x: 64px;
+        --stats-x: 96px;
+        --stats-y: 44px;
+        --copy-max: 980px;
+        --lede-max: 540px;
+      }
+    }
+
+    @media (min-width: 1920px) {
+      :root {
+        --logo: 18px;
+        --logo-mark: 26px;
+        --btn: 16px;
+        --btn-h: 48px;
+        --btn-pad-x: 22px;
+        --hero-btn-h: 52px;
+        --hero-btn-pad-x: 22px;
+        --h1: 76px;
+        --lede: 20px;
+        --badge: 14.5px;
+        --badge-pad: 10px 15px;
+        --stat-size: 16px;
+        --header-y: 32px;
+        --header-x: 80px;
+        --stats-x: 120px;
+        --stats-y: 52px;
+        --copy-max: 1120px;
+        --lede-max: 620px;
+      }
+    }
+
+    @media (min-width: 2560px) {
+      :root {
+        --h1: 88px;
+        --lede: 22px;
+        --header-x: 120px;
+        --stats-x: 160px;
+        --copy-max: 1280px;
+        --lede-max: 680px;
+      }
+    }
+
+    @media (min-width: 901px) and (max-width: 1279px) {
+      :root {
+        --logo: 15px;
+        --btn: 13px;
+        --btn-h: 38px;
+        --hero-btn-h: 40px;
+        --h1: 42px;
+        --lede: 15px;
+        --badge: 12px;
+        --badge-mb: 16px;
+        --lede-mt: 14px;
+        --actions-mt: 20px;
+        --stat-size: 12.5px;
+        --header-y: 16px;
+        --header-x: 28px;
+        --stats-x: 36px;
+        --stats-y: 28px;
+        --hero-gap: 64px;
+        --copy-max: 760px;
+        --lede-max: 440px;
+      }
+    }
+
+    @media (min-width: 901px) and (max-height: 850px) {
+      :root {
+        --header-y: 14px;
+        --stats-y: 24px;
+        --hero-gap: 48px;
+        --h1: 40px;
+        --badge-mb: 12px;
+        --lede-mt: 12px;
+        --actions-mt: 16px;
+      }
+    }
+
+    @media (min-width: 901px) and (max-height: 720px) {
+      :root {
+        --h1: 34px;
+        --lede: 14px;
+        --hero-gap: 32px;
+        --stats-y: 18px;
+        --btn-h: 34px;
+        --hero-btn-h: 36px;
+        --badge-mb: 8px;
+      }
+    }
+
+    @media (min-width: 901px) {
+      html, body {
+        height: 100%;
+        overflow: hidden;
+      }
+      .page {
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+      }
+    }
+
+    @media (max-width: 900px) {
+      :root {
+        --logo: 16px;
+        --btn: 15px;
+        --btn-h: 46px;
+        --hero-btn-h: 48px;
+        --h1: 36px;
+        --lede: 16.5px;
+        --badge: 13.5px;
+        --stat-size: 15px;
+        --header-y: 16px;
+        --header-x: 18px;
+        --stats-x: 20px;
+        --stats-y: 28px;
+        --hero-gap: 36px;
+        --copy-max: 100%;
+        --lede-max: 100%;
+      }
+
+      html, body {
+        height: auto;
+        overflow-y: auto;
+      }
+
+      .header {
+        grid-template-columns: 1fr auto;
+        gap: 8px;
+        padding: max(var(--header-y), env(safe-area-inset-top)) max(var(--header-x), env(safe-area-inset-right)) 10px max(var(--header-x), env(safe-area-inset-left));
+      }
+
+      .hero {
+        padding: 20px 20px 64px;
+        align-items: flex-end;
+      }
+
+      .stats {
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+      }
+
+      .stat {
+        white-space: normal;
+        text-align: center;
+      }
+    }
+
+    @media (max-width: 560px) {
+      :root {
+        --h1: 34px;
+        --lede: 16px;
+        --header-x: 16px;
+      }
+
+      .hero-actions {
+        flex-direction: column;
+        width: 100%;
+      }
+
+      .hero-actions .btn {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body style="background:#000;color:#fff">
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="hero-photo" aria-hidden="true">
+    <video
+      src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260818_072341_50851634-bbc3-4c33-9acc-7647d4db44aa.mp4"
+      autoplay
+      muted
+      loop
+      playsinline
+      preload="auto"
+    ></video>
+  </div>
+
+  <div class="page">
+    <header class="header">
+      <a class="logo appear appear--scale" style="--d: 0.08s" href="#top" aria-label="Vesper.ai">
+        <svg class="logo-mark" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <g transform="rotate(-30 12 12)">
+            <circle cx="7.3" cy="3.2" r="1.45"/>
+            <rect x="5.5" y="4.7" width="3.6" height="14.6" rx="1.8"/>
+            <rect x="14.9" y="4.7" width="3.6" height="14.6" rx="1.8"/>
+            <circle cx="16.7" cy="20.8" r="1.45"/>
+          </g>
+        </svg>
+        <span>Vesper<span class="logo-suffix">.ai</span></span>
+      </a>
+
+      <a class="btn btn-solid header-cta appear appear--scale" style="--d: 0.34s" href="/chat">Start for Free</a>
+    </header>
+
+    <main class="hero" id="top">
+      <div class="hero-copy">
+        <div class="badge appear appear--pop" style="--d: 0.22s">
+          <svg class="badge-star" width="18" height="20" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
+            <path d="M12 2.6C12.55 2.6 12.88 3.15 13.08 4.7c.62 4.7 1.52 5.6 6.22 6.22 1.55.2 2.1.53 2.1 1.08s-.55.88-2.1 1.08c-4.7.62-5.6 1.52-6.22 6.22-.2 1.55-.53 2.1-1.08 2.1s-.88-.55-1.08-2.1c-.62-4.7-1.52-5.6-6.22-6.22C3.15 12.88 2.6 12.55 2.6 12s.55-.88 2.1-1.08c4.7-.62 5.6-1.52 6.22-6.22C11.12 3.15 11.45 2.6 12 2.6Z"/>
+          </svg>
+          <span>Operations Copilot for Small Businesses</span>
+        </div>
+
+        <h1>
+          <span class="headline-line"><span class="appear appear--mask" style="--d: 0.42s">From message to invoice,</span></span>
+          <span class="headline-line"><span class="appear appear--mask" style="--d: 0.62s">run by <em>AI you control.</em></span></span>
+        </h1>
+
+        <p class="lede appear appear--soft" style="--d: 0.82s">
+          Customers order and pay by chat. Owners approve what matters, with every action logged.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn btn-solid appear appear--btn" style="--d: 0.96s" href="/chat">Start for Free</a>
+          <a class="btn btn-ghost appear appear--side" style="--d: 1.10s" href="/dashboard">See it in action</a>
+        </div>
+      </div>
+    </main>
+
+    <footer class="stats">
+      <div class="stat appear appear--stat" style="--d: 1.28s">
+        <svg class="stat-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2.4" y="2.4" width="19.2" height="19.2" rx="6.2" fill="#ffffff"/>
+          <path d="M12 7.1v7.4M8.15 12.35L12 16.2l3.85-3.85" fill="none" stroke="#111111" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>92% reduction in manual operations</span>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      const appears = document.querySelectorAll('.appear');
+      const heroPhoto = document.querySelector('.hero-photo');
+
+      appears.forEach((el) => {
+        el.addEventListener('animationend', () => {
+          el.classList.add('is-in');
+        }, { once: true });
+      });
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const hasAnimations = Array.from(appears).some((el) =>
+            el.getAnimations().some((anim) => anim.playState === 'running' || anim.playState === 'finished')
+          );
+          if (!hasAnimations) {
+            appears.forEach((el) => el.classList.add('is-in'));
+            if (heroPhoto) heroPhoto.classList.add('is-in');
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

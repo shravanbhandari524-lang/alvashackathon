@@ -357,7 +357,10 @@ test("computeDashboardAnalytics computes real MoM, YoY, active sales, units, and
   assert.equal(res.unitsSold.value, 10); // 8 + 2
   assert.equal(res.returnRate.value, 0.5); // 1 return / 2 non-cancelled Dec orders
   assert.equal(res.returnRate.delta, 0.5); // 0.5 - 0.0 (Nov had 0 returns / 2 orders = 0)
-  assert.equal(res.salesPerformance.score, null);
+  // Dec score: paidRate 1/2=0.5->20, revDelta +0.2->21, retRate 0.5->15 => 56
+  assert.equal(res.salesPerformance.score, 56);
+  // Nov score: paidRate 2/2=1->40, prev2Rev=0->delta=null->15, retRate 0->30 => 85; delta=56-85=-29
+  assert.equal(res.salesPerformance.delta, -29);
 });
 
 test("V1 analytics: date range, single-day from===to, refund reduces netRevenue, and zero-sale returnRate is 0", () => {
