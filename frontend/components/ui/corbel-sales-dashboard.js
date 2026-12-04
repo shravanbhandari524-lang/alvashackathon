@@ -749,10 +749,10 @@ function useSize() {
 /* =========================================================================
    Dashboard
    ========================================================================= */
-function KpiTile({ i, tone, label, tip, value, format, delta, points, more, onMore, children }) {
+function KpiTile({ i, tone, label, tip, value, format, delta, points, more, onMore, className = "", children }) {
   return (
     <motion.article
-      className={`cb-tile cb-${tone} grid min-w-0 gap-4 px-5 pb-5 pt-[22px] max-sm:gap-3 max-sm:px-3.5 max-sm:py-4`}
+      className={`cb-tile cb-${tone} grid min-w-0 gap-4 px-5 pb-5 pt-[22px] max-sm:gap-3 max-sm:px-3.5 max-sm:py-4 ${className}`}
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.27 + i * 0.08 }}
@@ -878,8 +878,8 @@ function Gauge({ score, scoreD }) {
     setLit((p) => (p === n ? p : n));
   });
   return (
-    <div className="relative mx-auto mt-0.5 w-full max-w-[290px] @[1100px]:my-auto @[1100px]:max-w-[340px]">
-      <svg viewBox="0 0 240 136" className="block h-auto w-full overflow-visible" role="img" aria-label={`Sales score ${score} of 100`}>
+    <div className="relative mx-auto my-auto w-full max-w-[380px] px-2 @[700px]:max-w-[360px] @[1100px]:max-w-[520px] @[1100px]:px-3">
+      <svg viewBox="4 8 232 130" className="block h-auto w-full overflow-visible" role="img" aria-label={`Sales score ${score} of 100`}>
         <defs>
           <linearGradient id={`${id}g`} x1="0" x2="1" y1="0" y2="0">
             <stop offset="0" style={{ stopColor: "var(--cb-c2)" }} />
@@ -897,9 +897,9 @@ function Gauge({ score, scoreD }) {
         <motion.circle r={10} cx={kx} cy={ky} fill="var(--cb-surface)" stroke="var(--cb-primary)" strokeWidth={3} />
         <motion.circle r={4} cx={kx} cy={ky} fill="var(--cb-primary)" />
       </svg>
-      <div className="absolute inset-x-0 bottom-0 grid justify-items-center gap-0.5">
+      <div className="absolute inset-x-0 bottom-1 grid justify-items-center gap-0.5">
         <p className="flex items-center gap-1.5">
-          <motion.b className="text-[34px] font-semibold leading-none tracking-[-0.035em]">{txt}</motion.b>
+          <motion.b className="text-[36px] font-semibold leading-none tracking-[-0.035em] @[1100px]:text-[42px]">{txt}</motion.b>
           <span className={`cb-delta ${scoreD < 0 ? "is-down" : ""}`}><ArrowUp size={12} strokeWidth={2.4} aria-hidden="true" />{scoreD >= 0 ? "+" : "−"}{Math.abs(scoreD)}</span>
         </p>
         <small className="cb-faint text-xs">of 100 points</small>
@@ -1073,15 +1073,23 @@ function RevenueChart({ accountId }) {
 function DashboardView({ storeName, accountId, onAccountChange, onGo, toast }) {
   const [exported, setExported] = useState(false);
   const acc = accountOf(accountId);
+  const isAdmin = acc.id === "admin";
   const k = acc.kpi;
   const r = revenue(acc.id, "cur");
   const rev = (r[MONTH] ?? 0) * 1000, prevRev = (r[MONTH - 1] ?? 1) * 1000;
   const last3 = [r[MONTH - 2] ?? 0, r[MONTH - 1] ?? 0, r[MONTH] ?? 0];
   const doExport = () => {
     const label = acc.id;
+    const summaryRows = [
+      ...(isAdmin ? [["Active sales", k.active]] : []),
+      ["Revenue", rev],
+      ["Units sold", k.units],
+      ["Return rate", pct(k.ret, 1)],
+      ...(isAdmin ? [["Sales score", k.score]] : []),
+    ];
     const rows = [
       [acc.storeName || storeName, `Dashboard export (${acc.label})`], [],
-      ["Key figure", "Value"], ["Active sales", k.active], ["Revenue", rev], ["Units sold", k.units], ["Return rate", pct(k.ret, 1)], ["Sales score", k.score], [],
+      ["Key figure", "Value"], ...summaryRows, [],
       ["Month", `Revenue ${YEAR} (USD)`], ...MONTHS.map((m, i) => [m + (i > MONTH ? " (forecast)" : ""), Math.round((r[i] ?? 0) * 1000)]),
     ];
     const csv = rows.map((row) => row.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c))).join(",")).join("\n");
@@ -1114,35 +1122,39 @@ function DashboardView({ storeName, accountId, onAccountChange, onGo, toast }) {
 
       <div className="@container lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" role="region" aria-label={acc.label}>
         <div className="grid grid-cols-12 gap-4 max-sm:gap-3 @[1100px]:min-h-0 @[1100px]:flex-1 @[1100px]:grid-rows-[auto_minmax(280px,1fr)]">
-          <section aria-label="Key figures" className="col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 @[760px]:grid-cols-4">
-            <KpiTile i={0} tone="sky" label="Active sales" tip="Value of orders placed but not yet delivered." value={k.active} format={money} delta={k.activeD} more="See orders" onMore={() => onGo("orders")}>
-              <MiniBars values={last3} delay={0.45} />
-            </KpiTile>
-            <KpiTile i={1} tone="mint" label="Revenue" tip="Revenue this month for the active account." value={rev} format={money} delta={(rev - prevRev) / prevRev} more="See orders" onMore={() => onGo("orders")}>
+          <section aria-label="Key figures" className={`col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 ${isAdmin ? "@[760px]:grid-cols-4" : "@[760px]:grid-cols-3"}`}>
+            {isAdmin && (
+              <KpiTile i={0} tone="sky" label="Active sales" tip="Value of orders placed but not yet delivered." value={k.active} format={money} delta={k.activeD} more="See orders" onMore={() => onGo("orders")}>
+                <MiniBars values={last3} delay={0.45} />
+              </KpiTile>
+            )}
+            <KpiTile i={isAdmin ? 1 : 0} tone="mint" label="Revenue" tip="Revenue this month for the active account." value={rev} format={money} delta={(rev - prevRev) / prevRev} more="See orders" onMore={() => onGo("orders")}>
               <Spark accountId={acc.id} delay={0.45} />
             </KpiTile>
-            <KpiTile i={2} tone="lemon" label="Units sold" tip="Items sold this month against the monthly target." value={k.units} format={num} delta={k.unitsD} more="See orders" onMore={() => onGo("orders")}>
+            <KpiTile i={isAdmin ? 2 : 1} tone="lemon" label="Units sold" tip="Items sold this month against the monthly target." value={k.units} format={num} delta={k.unitsD} more="See orders" onMore={() => onGo("orders")}>
               <MiniRing share={Math.min(1, k.units / acc.unitTarget)} delay={0.45} />
             </KpiTile>
-            <KpiTile i={3} tone="coral" label="Return rate" tip="Share of delivered orders returned or refunded this month." value={k.ret} format={(n) => pct(n, 1)} delta={k.retD} points more="See returns" onMore={() => onGo("returns")}>
+            <KpiTile i={isAdmin ? 3 : 2} tone="coral" label="Return rate" tip="Share of delivered orders returned or refunded this month." value={k.ret} format={(n) => pct(n, 1)} delta={k.retD} points more="See returns" onMore={() => onGo("returns")} className={!isAdmin ? "col-span-2 @[760px]:col-span-1" : ""}>
               <Equaliser values={acc.eq} delay={0.45} />
             </KpiTile>
           </section>
 
-          <Land i={1} className="cb-ocean col-span-12 flex flex-col p-5 max-sm:p-4 @[700px]:grid @[700px]:grid-cols-2 @[700px]:items-center @[700px]:gap-x-6 @[1100px]:col-span-4 @[1100px]:flex @[1100px]:h-full" label="Sales performance">
-            <header className="mb-3.5 flex min-h-8 items-center @[700px]:col-span-2"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Sales performance <InfoDot text="A score out of 100 from revenue, orders and return rate against plan." /></h2></header>
-            <Gauge score={k.score} scoreD={k.scoreD} />
-            <div className="flex flex-col @[1100px]:contents">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div key={`${acc.id}-${k.note[0]}`} className="mt-4 grid gap-1" aria-live="polite" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6, transition: { duration: 0.2 } }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}>
-                  <h3 className="text-sm font-semibold">{k.note[0]}</h3>
-                  <p className="cb-muted text-[12.5px]">{k.note[1]}</p>
-                </motion.div>
-              </AnimatePresence>
-            </div>
-          </Land>
+          {isAdmin && (
+            <Land i={1} className="cb-ocean col-span-12 flex flex-col p-6 max-sm:p-4 @[700px]:grid @[700px]:grid-cols-2 @[700px]:items-center @[700px]:gap-x-6 @[1100px]:col-span-4 @[1100px]:flex @[1100px]:h-full" label="Sales performance">
+              <header className="mb-3 flex min-h-8 items-center @[700px]:col-span-2"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Sales performance <InfoDot text="A score out of 100 from revenue, orders and return rate against plan." /></h2></header>
+              <Gauge score={k.score} scoreD={k.scoreD} />
+              <div className="flex flex-col @[1100px]:contents">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div key={`${acc.id}-${k.note[0]}`} className="mt-4 grid gap-1" aria-live="polite" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6, transition: { duration: 0.2 } }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}>
+                    <h3 className="text-sm font-semibold">{k.note[0]}</h3>
+                    <p className="cb-muted text-[12.5px]">{k.note[1]}</p>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </Land>
+          )}
 
-          <Land i={2} className="cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-8 @[1100px]:flex @[1100px]:h-full @[1100px]:min-h-0 @[1100px]:flex-col" label="Revenue">
+          <Land i={isAdmin ? 2 : 1} className={`cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:flex @[1100px]:h-full @[1100px]:min-h-0 @[1100px]:flex-col ${isAdmin ? "@[1100px]:col-span-8" : "@[1100px]:col-span-12"}`} label="Revenue">
             <RevenueChart accountId={acc.id} />
           </Land>
         </div>
@@ -2079,6 +2091,7 @@ const CHAT_PROMPTS = [
 
 function copilotReply(prompt, account, displayStore, orders) {
   const q = prompt.toLowerCase();
+  const isAdmin = account.id === "admin";
   const rev = (account.rev.cur[MONTH] ?? 0) * 1000;
   const openN = orders.filter(isOpen).length;
   const outStock = PRODUCT_ROWS.filter((p) => p.stock === 0).map((p) => p.name);
@@ -2087,7 +2100,7 @@ function copilotReply(prompt, account, displayStore, orders) {
   const openComplaints = COMPLAINTS_LIST.filter((c) => c.status !== "resolved").length;
 
   if (q.includes("order") || q.includes("deliver") || q.includes("pending")) {
-    return `${displayStore} currently has ${openN} open orders across pending, paid, and packed stages. Active sales total ${money(account.kpi.active)} (${pct(account.kpi.activeD, 1)} vs last month). Open the Orders tab to advance fulfilment stages.`;
+    return `${displayStore} currently has ${openN} open orders across pending, paid, and packed stages.${isAdmin ? ` Active sales total ${money(account.kpi.active)} (${pct(account.kpi.activeD, 1)} vs last month).` : ""} Open the Orders tab to advance fulfilment stages.`;
   }
   if (q.includes("stock") || q.includes("product") || q.includes("inventory")) {
     return `Inventory check for ${displayStore}: ${outStock.length} item out of stock (${outStock.join(", ") || "none"}) and ${lowStock.length} low-stock items (${lowStock.join(", ") || "none"}). Total units sold this month: ${num(account.kpi.units)}.`;
@@ -2095,7 +2108,9 @@ function copilotReply(prompt, account, displayStore, orders) {
   if (q.includes("return") || q.includes("complaint") || q.includes("refund")) {
     return `${displayStore}'s return rate is ${pct(account.kpi.ret, 1)} (${openReturns} active returns and ${openComplaints} open complaints in queue). Check the Returns and Complaints tabs to review or approve requests.`;
   }
-  return `${displayStore} (${account.label}) snapshot for October ${YEAR}: Revenue is ${money(rev)}, Active sales ${money(account.kpi.active)}, Units sold ${num(account.kpi.units)}, Return rate ${pct(account.kpi.ret, 1)}, and Sales score ${account.kpi.score}/100 (${account.kpi.note[0]}).`;
+  return isAdmin
+    ? `${displayStore} (${account.label}) snapshot for October ${YEAR}: Revenue is ${money(rev)}, Active sales ${money(account.kpi.active)}, Units sold ${num(account.kpi.units)}, Return rate ${pct(account.kpi.ret, 1)}, and Sales score ${account.kpi.score}/100 (${account.kpi.note[0]}).`
+    : `${displayStore} (${account.label}) snapshot for October ${YEAR}: Revenue is ${money(rev)}, Units sold ${num(account.kpi.units)}, and Return rate ${pct(account.kpi.ret, 1)}.`;
 }
 
 function ChatView({ account, storeName, ownerName, orders, onGo }) {
