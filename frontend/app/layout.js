@@ -35,9 +35,10 @@ export default function RootLayout({ children }) {
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${inter.variable} ${notoSans.variable} ${notoSansDevanagari.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="min-h-screen antialiased">
+      <body suppressHydrationWarning className="min-h-screen antialiased">
         <RoleProvider>
           <AppShell>{children}</AppShell>
         </RoleProvider>

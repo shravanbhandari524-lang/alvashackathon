@@ -78,9 +78,29 @@ async function parseErrorResponse(response) {
     const contentType = response.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
       body = await response.json();
+    } else if (contentType.includes("text/html")) {
+      body = {
+        code: `HTTP_${response.status}`,
+        message: !getBaseUrl()
+          ? "Backend URL is not configured. Set NEXT_PUBLIC_API_BASE_URL in frontend/.env.local or enable NEXT_PUBLIC_USE_MOCKS=true."
+          : `Backend returned an HTML ${response.status} page instead of JSON. Check NEXT_PUBLIC_API_BASE_URL.`,
+      };
     } else {
-      const text = await response.text();
-      body = text ? { message: text } : null;
+      const text = (await response.text()).trim();
+      const looksLikeHtml =
+        text.startsWith("<!DOCTYPE") ||
+        text.startsWith("<!doctype") ||
+        text.startsWith("<html");
+      body = looksLikeHtml
+        ? {
+            code: `HTTP_${response.status}`,
+            message: !getBaseUrl()
+              ? "Backend URL is not configured. Set NEXT_PUBLIC_API_BASE_URL in frontend/.env.local or enable NEXT_PUBLIC_USE_MOCKS=true."
+              : `Backend returned an HTML ${response.status} page instead of JSON.`,
+          }
+        : text
+        ? { message: text.slice(0, 240) }
+        : null;
     }
   } catch {
     body = null;
@@ -158,7 +178,16 @@ async function request(path, options = {}) {
     identityOverride = null,
   } = options;
 
-  const url = `${getBaseUrl()}${path}`;
+  const baseUrl = getBaseUrl();
+  if (!baseUrl) {
+    throw new ApiError(
+      "BACKEND_NOT_CONFIGURED",
+      "NEXT_PUBLIC_API_BASE_URL is not configured. Set it in frontend/.env.local or set NEXT_PUBLIC_USE_MOCKS=true.",
+      0
+    );
+  }
+
+  const url = `${baseUrl}${path}`;
   let attempt = 0;
 
   while (true) {
@@ -450,8 +479,22 @@ export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
     return mockSubscribeAdminEvents({ onEvent, onError, onOpen }, getApiIdentity());
   }
 
+  const baseUrl = getBaseUrl();
+  if (!baseUrl) {
+    if (onError) {
+      onError(
+        new ApiError(
+          "BACKEND_NOT_CONFIGURED",
+          "NEXT_PUBLIC_API_BASE_URL is not configured. Set it in frontend/.env.local or set NEXT_PUBLIC_USE_MOCKS=true.",
+          0
+        )
+      );
+    }
+    return () => {};
+  }
+
   const controller = new AbortController();
-  const url = `${getBaseUrl()}/api/admin/events/stream`;
+  const url = `${baseUrl}/api/admin/events/stream`;
 
   (async () => {
     try {
