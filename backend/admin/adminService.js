@@ -369,10 +369,12 @@ export async function getLowStockAlerts({ actor = "admin" } = {}) {
 
       alerts.push({
         id: p.id,
+        productId: p.id,
         name: p.name,
         unit: p.unit ?? null,
         stock,
         threshold,
+        severity: stock <= 0 ? "out_of_stock" : "low_stock",
         firstAlertedAt,
         isNew,
       });
@@ -405,12 +407,64 @@ export async function getLowStockAlerts({ actor = "admin" } = {}) {
   return alerts;
 }
 
+function mapApprovalRow(row) {
+  return {
+    ...row,
+    requestedBy: row.requested_by ?? "customer",
+    createdAt: row.created_at,
+    note: row.decision_note || "",
+  };
+}
+
+function mapComplaintRow(row, userMap = new Map()) {
+  const replies = row.admin_reply
+    ? [{ message: row.admin_reply, at: row.replied_at || row.created_at }]
+    : [];
+  return {
+    ...row,
+    orderId: row.order_id,
+    customerName: userMap.get(row.user_id) || "Customer",
+    createdAt: row.created_at,
+    item: row.item_name,
+    replies,
+  };
+}
+
+function mapReturnRow(row) {
+  return {
+    ...row,
+    orderId: row.order_id,
+    item: row.item_name || "Order cancellation",
+    quantity: 1,
+    policyOutcome: row.policy_citation || null,
+    refundAmount: null,
+    createdAt: row.created_at,
+  };
+}
+
 export async function listApprovals({ status } = {}) {
-  return listRows("approvals", { eq: status ? { status } : {}, limit: 100 });
+  const rows = await listRows("approvals", { eq: status ? { status } : {}, limit: 100 });
+  return rows.map(mapApprovalRow);
 }
 
 export async function listComplaints({ status } = {}) {
-  return listRows("complaints", { eq: status ? { status } : {}, limit: 100 });
+  const rows = await listRows("complaints", { eq: status ? { status } : {}, limit: 100 });
+  const userIds = [...new Set(rows.map((r) => r.user_id).filter(Boolean))];
+  const userMap = new Map();
+  if (userIds.length > 0) {
+    const { data: users } = await runExternal(
+      () =>
+        supabase
+          .from("users")
+          .select("id, owner_name, business_name")
+          .in("id", userIds),
+      { label: "supabase:complaint_users" },
+    );
+    for (const u of users || []) {
+      userMap.set(u.id, u.business_name || u.owner_name || "Customer");
+    }
+  }
+  return rows.map((r) => mapComplaintRow(r, userMap));
 }
 
 export async function replyComplaint({ complaintId, message, actor = "admin" }) {
@@ -434,11 +488,12 @@ export async function replyComplaint({ complaintId, message, actor = "admin" }) 
     status: "ok",
   });
 
-  return updated;
+  return mapComplaintRow(updated);
 }
 
 export async function listReturns({ status } = {}) {
-  return listRows("returns", { eq: status ? { status } : {}, limit: 100 });
+  const rows = await listRows("returns", { eq: status ? { status } : {}, limit: 100 });
+  return rows.map(mapReturnRow);
 }
 
 export async function decideApproval({
@@ -494,7 +549,7 @@ export async function decideApproval({
     status: "ok",
   });
 
-  return updated;
+  return mapApprovalRow(updated);
 }
 
 export async function getDailySummary({ date } = {}) {
@@ -545,15 +600,15 @@ export async function getDailySummary({ date } = {}) {
   const dayComplaints = complaints.filter((c) => inDay(c.created_at));
   const dayReturns = returnsList.filter((r) => inDay(r.created_at));
 
-  const lowStockItems = (productsRes.data || [])
+  const allLowStock = (productsRes.data || [])
     .filter((p) => {
       const stock = Number(p.current_stock ?? 0);
       const threshold = Number(p.low_stock_threshold ?? 10);
       return stock <= threshold;
     })
-    .slice(0, 25)
     .map((p) => ({
       id: p.id,
+      productId: p.id,
       name: p.name,
       stock: Number(p.current_stock ?? 0),
       threshold: Number(p.low_stock_threshold ?? 10),
@@ -561,14 +616,20 @@ export async function getDailySummary({ date } = {}) {
 
   return {
     date: istDate,
+    orders: orders.length,
     ordersCount: orders.length,
     paidOrdersCount: paidOrders.length,
+    pendingPayments: pendingPayments.length,
     pendingPaymentsCount: pendingPayments.length,
     revenue,
+    currency: "INR",
+    complaints: dayComplaints.length,
     complaintsCount: dayComplaints.length,
+    returns: dayReturns.length,
     returnsCount: dayReturns.length,
     pendingApprovalsCount: approvals.length,
-    lowStockCount: lowStockItems.length,
-    lowStockItems,
+    lowStock: allLowStock.length,
+    lowStockCount: allLowStock.length,
+    lowStockItems: allLowStock.slice(0, 25),
   };
 }

@@ -7,7 +7,7 @@ const MARGIN_MIN = 0.15; // top must beat #2 by this much, else ambiguous
 const AMBIGUOUS_MIN = 0.35; // below this it's no_match
 const FUZZY_MIN = 0.3; // ignore anything weaker than this
 const PAGE = 1000;
-const CACHE_MS = 60_000;
+const CACHE_MS = 10 * 60_000;
 
 const norm = (s) =>
   String(s ?? "")

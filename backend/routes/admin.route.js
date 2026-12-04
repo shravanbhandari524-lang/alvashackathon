@@ -238,7 +238,7 @@ adminRouter.get("/events/stream", (req, res) => {
     Connection: "keep-alive",
   });
 
-  res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, at: new Date().toISOString() })}\n\n`);
+  res.write(`: connected ${new Date().toISOString()}\n\n`);
 
   const unsubscribe = subscribeAuditEvents((entry) => {
     if (!res.writableEnded) {

@@ -48,6 +48,16 @@ export function subscribeAuditEvents(listener) {
   return () => auditEmitter.off("event", listener);
 }
 
+function toSummaryString(val) {
+  if (val === null || val === undefined) return "";
+  if (typeof val === "string") return val;
+  try {
+    return JSON.stringify(val);
+  } catch {
+    return String(val);
+  }
+}
+
 /**
  * Write an audit event to local JSONL log + live SSE subscribers, and
  * best-effort to Supabase audit_events when the table exists.
@@ -62,6 +72,7 @@ export async function logEvent({
   status = "ok",
   durationMs = null,
 }) {
+  const safeInput = redactSecrets(input);
   const safeOutput = redactSecrets(output);
   const entry = {
     timestamp: new Date().toISOString(),
@@ -69,8 +80,10 @@ export async function logEvent({
     role: String(role || "system"),
     action: String(action || "unknown"),
     source: String(source || "backend"),
-    input_summary: redactSecrets(input),
+    input_summary: safeInput,
     output_summary: safeOutput,
+    inputSummary: toSummaryString(safeInput),
+    outputSummary: toSummaryString(safeOutput),
     status: String(status || "ok"),
     ...(Number.isFinite(durationMs) ? { duration_ms: Math.round(durationMs) } : {}),
   };
@@ -148,6 +161,8 @@ export async function listAuditEvents(limit = 50) {
           source: r.source,
           input_summary: r.input_summary,
           output_summary: r.output_summary,
+          inputSummary: toSummaryString(r.input_summary),
+          outputSummary: toSummaryString(r.output_summary),
           status: r.status,
           duration_ms:
             typeof r.output_summary?.duration_ms === "number"
@@ -174,7 +189,14 @@ export async function listAuditEvents(limit = 50) {
     return lines
       .slice(-safeLimit)
       .reverse()
-      .map((line) => JSON.parse(line));
+      .map((line) => {
+        const item = JSON.parse(line);
+        return {
+          ...item,
+          inputSummary: item.inputSummary ?? toSummaryString(item.input_summary),
+          outputSummary: item.outputSummary ?? toSummaryString(item.output_summary),
+        };
+      });
   } catch {
     return [];
   }
@@ -211,12 +233,23 @@ export async function computeAuditMetrics() {
   const estimatedTimeSavedSeconds = Number(
     Math.max(0, (manualBaselineSeconds - avgAgentSeconds) * tasksHandled).toFixed(2),
   );
+  const timeSavedPercent =
+    manualBaselineSeconds > 0 && tasksHandled > 0
+      ? Number(
+          Math.max(
+            0,
+            ((manualBaselineSeconds - avgAgentSeconds) / manualBaselineSeconds) * 100,
+          ).toFixed(1),
+        )
+      : 0;
 
   return {
     tasksHandled,
     measuredTimingsCount: durationsMs.length,
     averageAgentSeconds: avgAgentSeconds,
+    averageAgentTimeSeconds: avgAgentSeconds,
     manualBaselineSeconds,
     estimatedTimeSavedSeconds,
+    timeSavedPercent,
   };
 }

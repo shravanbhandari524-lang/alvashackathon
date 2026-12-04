@@ -32,6 +32,7 @@ export function corsMiddleware(req, res, next) {
     "Access-Control-Allow-Headers",
     "Content-Type, Authorization, x-role, x-user-id",
   );
+  res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
 
   if (req.method === "OPTIONS") {
     return res.status(204).end();
