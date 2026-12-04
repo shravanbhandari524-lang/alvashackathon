@@ -28,7 +28,6 @@ import {
   ArrowUp,
   AtSign,
   Bell,
-  Bot,
   Check,
   ChevronDown,
   Clock,
@@ -48,7 +47,6 @@ import {
   Search,
   Settings,
   ShoppingCart,
-  Sparkles,
   Store,
   Sun,
   Trash2,
@@ -2414,8 +2412,6 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [chatErr, setChatErr] = useState(null);
-  const [showPrompts, setShowPrompts] = useState(true);
-  const [mode, setMode] = useState("Auto");
   const [isScrolledUp, setIsScrolledUp] = useState(false);
 
   const scrollRef = useRef(null);
@@ -2651,21 +2647,19 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
         </div>
 
         <div className="border-t border-[var(--cb-line)] bg-[var(--cb-surface-2)] p-3.5 max-sm:p-3">
-          {showPrompts && (
-            <div className="cb-noscroll mb-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {CHAT_PROMPTS.map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  disabled={sending}
-                  onClick={() => sendMessage(chip)}
-                  className="cb-btn cb-btn-sm !h-7 flex-none whitespace-nowrap !px-2.5 text-xs disabled:opacity-50"
-                >
-                  {chip}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="cb-noscroll mb-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {CHAT_PROMPTS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                disabled={sending}
+                onClick={() => sendMessage(chip)}
+                className="cb-btn cb-btn-sm !h-7 flex-none whitespace-nowrap !px-2.5 text-xs disabled:opacity-50"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
 
           <BorderBeam
             size="md"
@@ -2715,34 +2709,12 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
                   className="cb-scroll min-h-[44px] max-h-[136px] w-full resize-none bg-transparent px-1 py-0.5 text-[13.5px] leading-[1.45] text-[var(--cb-text)] outline-none placeholder:text-[var(--cb-faint)] disabled:opacity-60"
                 />
 
-                <div className="flex items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowPrompts((s) => !s)}
-                    className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--cb-well)] px-2.5 text-xs font-semibold text-[var(--cb-muted)] shadow-[inset_0_0_0_1px_var(--cb-line)] transition-colors hover:text-[var(--cb-text)]"
-                    aria-expanded={showPrompts}
-                  >
-                    <Bot size={13} aria-hidden="true" />
-                    <span>{isAdmin ? "Agent" : "Assistant"}</span>
-                    <ChevronDown size={13} aria-hidden="true" className={`transition-transform duration-200 ${showPrompts ? "rotate-180" : ""}`} />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setMode((m) => (m === "Auto" ? "SQL + Policy" : "Auto"))}
-                    className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--cb-well)] px-2.5 text-xs font-semibold text-[var(--cb-muted)] shadow-[inset_0_0_0_1px_var(--cb-line)] transition-colors hover:text-[var(--cb-text)]"
-                    title="Agent tool routing mode"
-                  >
-                    <Sparkles size={12} aria-hidden="true" />
-                    <span>{mode}</span>
-                    <ChevronDown size={13} aria-hidden="true" />
-                  </button>
-
+                <div className="flex items-center justify-end pt-0.5">
                   <button
                     type="submit"
                     disabled={sending || !draft.trim()}
                     aria-label={sending ? "Sending message" : "Send message"}
-                    className="ml-auto grid h-8 w-8 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-[var(--cb-on-pill)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
+                    className="grid h-8 w-8 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-[var(--cb-on-pill)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
                   >
                     <ArrowUp size={15} aria-hidden="true" className={sending ? "animate-pulse" : ""} />
                   </button>
