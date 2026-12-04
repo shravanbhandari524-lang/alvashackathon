@@ -6,12 +6,20 @@
     "apiHit": "node ./scripts/apiHit.js",
     "seed": "node ./db/seed.js",
     "seedAliase": "node ./db/seedAliase.js",
+    "seedPrices": "node ./db/seedPrices.js",
     "test:b2": "node ./scripts/testB2.js",
     "rag:ingest": "node ./rag/ingest.js",
     "test:b3": "node ./scripts/testB3.js",
-    "test:b4": "node ./scripts/testB4.js"
+    "test:b4": "node ./scripts/testB4.js",
+    "test:b5": "node ./scripts/testB5.js",
+    "e2e": "node ./scripts/e2e-demo.js"
   },
   "dependencies": {
+    "@langchain/cohere": "^1.1.1",
+    "@langchain/core": "^1.5.2",
+    "@langchain/google-genai": "^2.3.8",
+    "@langchain/langgraph": "^1.7.7",
+    "@langchain/openai": "^1.8.6",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "dotenv": "^18.0.10",

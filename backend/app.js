@@ -7,6 +7,8 @@ import contractProductsRouter from "./routes/contractProducts.route.js";
 import ordersRouter from "./routes/orders.route.js";
 import paymentsRouter from "./routes/payments.route.js";
 import invoicesRouter from "./routes/invoices.route.js";
+import chatRouter from "./routes/chat.route.js";
+import adminRouter from "./routes/admin.route.js";
 import userRouter from "./routes/user.route.js";
 import productRouter from "./routes/product.route.js";
 import transRouter from "./routes/transaction.route.js";
@@ -30,6 +32,8 @@ app.use("/api/products", contractProductsRouter);
 app.use("/api/orders", ordersRouter);
 app.use("/api/payments", paymentsRouter);
 app.use("/api/invoices", invoicesRouter);
+app.use("/api/chat", chatRouter);
+app.use("/api/admin", adminRouter);
 
 // Existing CRUD & alias routes
 app.use("/api/user", userRouter);
