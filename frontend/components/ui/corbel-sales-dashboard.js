@@ -24,10 +24,10 @@ import {
   useTransform,
 } from "motion/react";
 import {
-  ArrowRight,
   ArrowUp,
   Bell,
   Check,
+  ChevronDown,
   Clock,
   Download,
   Globe,
@@ -83,46 +83,107 @@ function relTime(min) {
 }
 /* the dashboard is pinned to one day, so every figure and date agrees */
 
-/* ── the numbers behind the dashboard ───────────────────────────────────── */
-const SCOPES = [
-  { id: "all", label: "Overview" },
-  { id: "online", label: "Online" },
-  { id: "store", label: "In store" },
-];
+/* ── accounts & numbers behind the dashboard ────────────────────────────── */
 const YEAR = 2026;
 const MONTH = 9;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const REV = {
-  online: {
-    cur: [11.2, 13.4, 16.8, 14.1, 18.9, 25.4, 21.7, 19.6, 23.8, 26.1, 27.5, 31.2],
-    prev: [8.4, 9.9, 12.1, 11.6, 14.2, 18.8, 16.4, 15.1, 17.9, 18.6, 21.3, 26.8],
+const ACCOUNTS = [
+  {
+    id: "admin",
+    label: "Admin",
+    badge: "Owner",
+    storeName: null,
+    subtitle: "Online and two shops",
+    ownerName: null,
+    rev: {
+      cur: [18.8, 21.5, 26.2, 24.0, 29.1, 38.5, 34.3, 31.4, 36.7, 39.5, 42.3, 49.8],
+      prev: [15.3, 17.1, 20.9, 19.7, 23.8, 30.2, 27.3, 25.4, 29.1, 30.5, 34.9, 44.2],
+    },
+    aov: 71,
+    unitTarget: 5000,
+    eq: [0.42, 0.55, 0.5, 0.68, 0.61, 0.74, 0.58, 0.82, 0.7, 0.9],
+    kpi: {
+      active: 48320, activeD: 0.142,
+      units: 3842, unitsD: 0.064,
+      ret: 0.024, retD: -0.004,
+      score: 86, scoreD: 3,
+      note: ["Ahead of plan", "Both channels beat last month. Online did most of the lifting."],
+    },
   },
-  store: {
-    cur: [7.6, 8.1, 9.4, 9.9, 10.2, 13.1, 12.6, 11.8, 12.9, 13.4, 14.8, 18.6],
-    prev: [6.9, 7.2, 8.8, 8.1, 9.6, 11.4, 10.9, 10.3, 11.2, 11.9, 13.6, 17.4],
+  {
+    id: "asha",
+    label: "Asha Traders",
+    badge: "Wholesale",
+    storeName: "Asha Traders",
+    subtitle: "Stationery & Kirana Wholesale",
+    ownerName: "Asha Devi",
+    rev: {
+      cur: [22.4, 24.1, 27.8, 26.5, 31.2, 35.6, 33.8, 37.2, 41.0, 44.6, 47.5, 52.0],
+      prev: [18.0, 19.4, 22.1, 21.8, 25.6, 29.0, 28.1, 30.4, 33.9, 36.2, 39.8, 44.5],
+    },
+    aov: 94,
+    unitTarget: 6000,
+    eq: [0.32, 0.44, 0.39, 0.52, 0.48, 0.6, 0.45, 0.66, 0.54, 0.72],
+    kpi: {
+      active: 54180, activeD: 0.168,
+      units: 4610, unitsD: 0.092,
+      ret: 0.018, retD: -0.006,
+      score: 91, scoreD: 5,
+      note: ["Strong wholesale demand", "Bulk stationery reorders and festival packs lifted monthly volume."],
+    },
   },
-};
-function revenue(scope, year) {
-  if (scope !== "all") return REV[scope][year].slice();
-  return REV.online[year].map((v, i) => +(v + (REV.store[year][i] ?? 0)).toFixed(1));
-}
-function axisMax(s) {
-  const top = Math.max(...revenue(s, "cur"), ...revenue(s, "prev")) * 1.04;
+  {
+    id: "meena",
+    label: "Meena Kirana Store",
+    badge: "Retail",
+    storeName: "Meena Kirana Store",
+    subtitle: "Neighborhood Grocery & Staples",
+    ownerName: "Meena Verma",
+    rev: {
+      cur: [9.4, 10.2, 11.8, 11.2, 13.5, 15.1, 14.4, 15.9, 17.2, 18.4, 19.6, 22.1],
+      prev: [8.1, 8.7, 9.9, 9.6, 11.4, 12.8, 12.1, 13.2, 14.5, 15.3, 16.8, 19.2],
+    },
+    aov: 38,
+    unitTarget: 2500,
+    eq: [0.48, 0.62, 0.54, 0.7, 0.64, 0.76, 0.6, 0.84, 0.72, 0.88],
+    kpi: {
+      active: 19640, activeD: 0.084,
+      units: 1940, unitsD: 0.048,
+      ret: 0.014, retD: -0.002,
+      score: 82, scoreD: 2,
+      note: ["Steady daily footfall", "Repeat household baskets and low return rates kept margins healthy."],
+    },
+  },
+  {
+    id: "kiran",
+    label: "Kiran Stationery Mart",
+    badge: "B2B & Retail",
+    storeName: "Kiran Stationery Mart",
+    subtitle: "Office, School & Paper Supplies",
+    ownerName: "Kiran Patel",
+    rev: {
+      cur: [14.2, 15.8, 19.4, 17.9, 21.3, 28.4, 24.6, 22.1, 25.8, 27.9, 30.4, 34.8],
+      prev: [12.8, 14.0, 16.9, 16.2, 18.8, 24.1, 21.5, 19.8, 22.4, 24.6, 27.0, 31.1],
+    },
+    aov: 62,
+    unitTarget: 3500,
+    eq: [0.52, 0.66, 0.58, 0.74, 0.68, 0.82, 0.7, 0.88, 0.78, 0.92],
+    kpi: {
+      active: 29450, activeD: 0.114,
+      units: 2785, unitsD: 0.056,
+      ret: 0.032, retD: 0.004,
+      score: 77, scoreD: -1,
+      note: ["School & office restocks on track", "Higher return rate from damaged paper packs; courier review queued."],
+    },
+  },
+];
+const accountOf = (id) => ACCOUNTS.find((a) => a.id === id) ?? ACCOUNTS[0];
+const revenue = (accountId, year) => accountOf(accountId).rev[year].slice();
+function axisMax(accountId) {
+  const top = Math.max(...revenue(accountId, "cur"), ...revenue(accountId, "prev")) * 1.04;
   const step = [5, 10, 15, 20, 25, 30].find((st) => st * 4 >= top) ?? 30;
   return step * 4;
 }
-const AOV = { all: 71, online: 64, store: 86 };
-const KPI = {
-  all: { active: 48320, activeD: 0.142, units: 3842, unitsD: 0.064, conv: 0.048, convD: -0.002, score: 86, scoreD: 3, note: ["Ahead of plan", "Both channels beat last month. Online did most of the lifting."] },
-  online: { active: 31140, activeD: 0.186, units: 2316, unitsD: 0.098, conv: 0.039, convD: -0.004, score: 91, scoreD: 6, note: ["Online is carrying the quarter", "Mobile checkout is converting better since the new payment page."] },
-  store: { active: 17180, activeD: 0.071, units: 1526, unitsD: 0.022, conv: 0.074, convD: 0.008, score: 74, scoreD: -2, note: ["Shops slightly behind plan", "Weekday footfall dipped at Harbor. Weekends are still strong."] },
-};
-const UNIT_TARGET = { all: 5000, online: 3000, store: 2000 };
-const EQ = {
-  all: [0.42, 0.55, 0.5, 0.68, 0.61, 0.74, 0.58, 0.82, 0.7, 0.9],
-  online: [0.35, 0.48, 0.44, 0.6, 0.56, 0.66, 0.5, 0.7, 0.62, 0.78],
-  store: [0.6, 0.72, 0.66, 0.8, 0.7, 0.88, 0.76, 0.9, 0.84, 1],
-};
 const fillY = (v, max) => (1 - Math.min(1, v / max)) * 100;
 
 /* ── orders ─────────────────────────────────────────────────────────────── */
@@ -476,6 +537,78 @@ function Segmented({ items, value, onChange, label, small = false, tabs = false,
   );
 }
 
+/** Accessible pill account selector matching the segmented/floating surfaces. */
+function AccountDropdown({ accounts, value, onChange, adminStoreName }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  const current = accounts.find((a) => a.id === value) ?? accounts[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
+    const onDown = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown); };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className="relative inline-block max-sm:w-full">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Business account"
+        onClick={() => setOpen((o) => !o)}
+        className="cb-btn !h-[38px] gap-2.5 bg-[var(--cb-glass-3)] px-3.5 text-[12.5px] shadow-[0_2px_8px_rgba(20,40,56,.08),inset_0_0_0_1px_var(--cb-line-2)] hover:bg-[var(--cb-float)] max-sm:w-full max-sm:justify-between [.cb[data-theme=dark]_&]:bg-white/15 [.cb[data-theme=dark]_&]:hover:bg-white/20"
+      >
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <span className="truncate font-semibold">{current.label}</span>
+          <span className="cb-well cb-faint rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none">{current.badge}</span>
+        </span>
+        <ChevronDown size={15} className={`cb-muted flex-none transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            role="listbox"
+            aria-label="Available accounts"
+            className="cb-float absolute left-0 top-[calc(100%+8px)] z-30 m-0 min-w-[264px] list-none rounded-[18px] p-1.5 max-sm:w-full"
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.14 } }}
+            transition={{ duration: 0.25, ease: BACK }}
+          >
+            {accounts.map((acc) => {
+              const on = acc.id === current.id;
+              const sub = acc.storeName ? acc.subtitle : `${adminStoreName} · ${acc.subtitle}`;
+              return (
+                <li key={acc.id} role="option" aria-selected={on}>
+                  <button
+                    type="button"
+                    onClick={() => { onChange(acc.id); setOpen(false); }}
+                    className={`flex w-full items-center justify-between gap-3 rounded-[12px] px-3 py-2 text-left transition-colors ${on ? "bg-[var(--cb-well)]" : "hover:bg-[var(--cb-surface-2)]"}`}
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 text-[13px] font-semibold">
+                        <span className="truncate">{acc.label}</span>
+                        <span className="cb-well cb-faint rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none">{acc.badge}</span>
+                      </span>
+                      <span className="cb-faint block truncate text-[11.5px]">{sub}</span>
+                    </span>
+                    {on && <Check size={15} className="flex-none text-[var(--cb-primary-ink)]" aria-hidden="true" />}
+                  </button>
+                </li>
+              );
+            })}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 /** Tabs with a pill whose two edges travel on their own: it stretches toward
     the new tab, never scales, and the label turns light exactly at its edge. */
 function PillTabs({ items, value, onSelect, label, variant }) {
@@ -661,16 +794,16 @@ function MiniBars({ values, delay }) {
   );
 }
 
-function Spark({ scope, delay }) {
+function Spark({ accountId, delay }) {
   const id = useId().replace(/:/g, "");
-  const r = revenue(scope, "cur");
+  const r = revenue(accountId, "cur");
   const pts = Array.from({ length: 8 }, (_, i) => r[(MONTH - 7 + i + 12) % 12] ?? 0);
   const lo = Math.min(...pts) * 0.9, hi = Math.max(...pts);
   const xy = pts.map((v, i) => [4 + i * (76 / 7), 34 - ((v - lo) / (hi - lo)) * 28]);
   const line = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
   const end = xy[xy.length - 1] ?? [80, 20];
   return (
-    <svg viewBox="0 0 84 40" className="h-10 w-[84px] overflow-visible" key={scope}>
+    <svg viewBox="0 0 84 40" className="h-10 w-[84px] overflow-visible" key={accountId}>
       <defs>
         <linearGradient id={`${id}g`} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" style={{ stopColor: "var(--cb-c1)", stopOpacity: 0.28 }} />
@@ -775,7 +908,7 @@ function Gauge({ score, scoreD }) {
   );
 }
 
-function RevenueChart({ scope }) {
+function RevenueChart({ accountId }) {
   const [pinned, setPinned] = useState(MONTH);
   const [shown, setShown] = useState(MONTH);
   const [capKey, setCapKey] = useState(0);
@@ -785,9 +918,10 @@ function RevenueChart({ scope }) {
   const btns = useRef([]);
   const reduce = useReducedMotion();
   useEffect(() => { const t = window.setTimeout(() => setEntered(true), reduce ? 0 : 1500); return () => window.clearTimeout(t); }, [reduce]);
-  const cur = revenue(scope, "cur"), prev = revenue(scope, "prev");
+  const cur = revenue(accountId, "cur"), prev = revenue(accountId, "prev");
   const data = cur;
-  const max = axisMax(scope);
+  const max = axisMax(accountId);
+  const aov = accountOf(accountId).aov;
   const isFc = (i) => i > MONTH;
   const done = data.filter((_, i) => !isFc(i));
   const avg = done.reduce((a, b) => a + b, 0) / done.length;
@@ -920,7 +1054,7 @@ function RevenueChart({ scope }) {
                 </p>
                 <dl className="m-0 grid gap-1">
                   <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Revenue</dt><dd className="m-0 font-semibold"><Count value={v * 1000} format={money} duration={0.6} /></dd></div>
-                  <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Orders</dt><dd className="m-0 font-semibold"><Count value={(v * 1000) / AOV[scope]} format={num} duration={0.6} /></dd></div>
+                  <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Orders</dt><dd className="m-0 font-semibold"><Count value={(v * 1000) / aov} format={num} duration={0.6} /></dd></div>
                   <div className="flex justify-between gap-[18px]">
                     <dt className="opacity-70">vs last year</dt>
                     <dd className={`m-0 font-semibold ${yoy === null ? "" : yoy >= 0 ? "is-up" : "is-down"}`}>{yoy === null ? "—" : `${yoy >= 0 ? "+" : "−"}${Math.abs(yoy * 100).toFixed(1)}%`}</dd>
@@ -936,18 +1070,18 @@ function RevenueChart({ scope }) {
   );
 }
 
-function DashboardView({ storeName, onGo, toast }) {
-  const [scope, setScope] = useState("all");
+function DashboardView({ storeName, accountId, onAccountChange, onGo, toast }) {
   const [exported, setExported] = useState(false);
-  const k = KPI[scope];
-  const r = revenue(scope, "cur");
+  const acc = accountOf(accountId);
+  const k = acc.kpi;
+  const r = revenue(acc.id, "cur");
   const rev = (r[MONTH] ?? 0) * 1000, prevRev = (r[MONTH - 1] ?? 1) * 1000;
   const last3 = [r[MONTH - 2] ?? 0, r[MONTH - 1] ?? 0, r[MONTH] ?? 0];
   const doExport = () => {
-    const label = { all: "overview", online: "online", store: "in-store" }[scope];
+    const label = acc.id;
     const rows = [
-      [storeName, `Dashboard export (${label})`], [],
-      ["Key figure", "Value"], ["Active sales", k.active], ["Revenue", rev], ["Units sold", k.units], ["Conversion rate", pct(k.conv, 1)], ["Sales score", k.score], [],
+      [acc.storeName || storeName, `Dashboard export (${acc.label})`], [],
+      ["Key figure", "Value"], ["Active sales", k.active], ["Revenue", rev], ["Units sold", k.units], ["Return rate", pct(k.ret, 1)], ["Sales score", k.score], [],
       ["Month", `Revenue ${YEAR} (USD)`], ...MONTHS.map((m, i) => [m + (i > MONTH ? " (forecast)" : ""), Math.round((r[i] ?? 0) * 1000)]),
     ];
     const csv = rows.map((row) => row.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c))).join(",")).join("\n");
@@ -964,8 +1098,8 @@ function DashboardView({ storeName, onGo, toast }) {
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       <motion.div className="flex flex-wrap items-center justify-between gap-2.5" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.15 }}>
-        <div className="max-sm:flex-1 max-sm:[&>div]:w-full">
-          <Segmented tabs label="Sales channel" items={SCOPES} value={scope} onChange={setScope} />
+        <div className="max-sm:flex-1">
+          <AccountDropdown accounts={ACCOUNTS} value={acc.id} onChange={onAccountChange} adminStoreName={storeName} />
         </div>
         <p className="cb-faint flex items-center gap-1.5 text-[12.5px] max-md:hidden"><Clock size={15} aria-hidden="true" />October {YEAR}, month to date</p>
         <div className="flex gap-2 max-sm:w-full">
@@ -978,41 +1112,38 @@ function DashboardView({ storeName, onGo, toast }) {
         </div>
       </motion.div>
 
-      <div className="@container lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" role="tabpanel" aria-label={SCOPES.find((s) => s.id === scope)?.label}>
+      <div className="@container lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" role="region" aria-label={acc.label}>
         <div className="grid grid-cols-12 gap-4 max-sm:gap-3 @[1100px]:min-h-0 @[1100px]:flex-1 @[1100px]:grid-rows-[auto_minmax(280px,1fr)]">
           <section aria-label="Key figures" className="col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 @[760px]:grid-cols-4">
             <KpiTile i={0} tone="sky" label="Active sales" tip="Value of orders placed but not yet delivered." value={k.active} format={money} delta={k.activeD} more="See orders" onMore={() => onGo("orders")}>
               <MiniBars values={last3} delay={0.45} />
             </KpiTile>
-            <KpiTile i={1} tone="mint" label="Revenue" tip="Revenue this month across the channels shown." value={rev} format={money} delta={(rev - prevRev) / prevRev} more="See orders" onMore={() => onGo("orders")}>
-              <Spark scope={scope} delay={0.45} />
+            <KpiTile i={1} tone="mint" label="Revenue" tip="Revenue this month for the active account." value={rev} format={money} delta={(rev - prevRev) / prevRev} more="See orders" onMore={() => onGo("orders")}>
+              <Spark accountId={acc.id} delay={0.45} />
             </KpiTile>
-            <KpiTile i={2} tone="lemon" label="Units sold" tip="Items sold this month against the monthly target." value={k.units} format={num} delta={k.unitsD} more="See products" onMore={() => onGo("products")}>
-              <MiniRing share={Math.min(1, k.units / UNIT_TARGET[scope])} delay={0.45} />
+            <KpiTile i={2} tone="lemon" label="Units sold" tip="Items sold this month against the monthly target." value={k.units} format={num} delta={k.unitsD} more="See orders" onMore={() => onGo("orders")}>
+              <MiniRing share={Math.min(1, k.units / acc.unitTarget)} delay={0.45} />
             </KpiTile>
-            <KpiTile i={3} tone="coral" label="Conversion rate" tip="Share of visits that end in an order." value={k.conv} format={(n) => pct(n, 1)} delta={k.convD} points more="See orders" onMore={() => onGo("orders")}>
-              <Equaliser values={EQ[scope]} delay={0.45} />
+            <KpiTile i={3} tone="coral" label="Return rate" tip="Share of delivered orders returned or refunded this month." value={k.ret} format={(n) => pct(n, 1)} delta={k.retD} points more="See returns" onMore={() => onGo("returns")}>
+              <Equaliser values={acc.eq} delay={0.45} />
             </KpiTile>
           </section>
 
           <Land i={1} className="cb-ocean col-span-12 flex flex-col p-5 max-sm:p-4 @[700px]:grid @[700px]:grid-cols-2 @[700px]:items-center @[700px]:gap-x-6 @[1100px]:col-span-4 @[1100px]:flex @[1100px]:h-full" label="Sales performance">
-            <header className="mb-3.5 flex min-h-8 items-center @[700px]:col-span-2"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Sales performance <InfoDot text="A score out of 100 from revenue, orders and conversion against plan." /></h2></header>
+            <header className="mb-3.5 flex min-h-8 items-center @[700px]:col-span-2"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Sales performance <InfoDot text="A score out of 100 from revenue, orders and return rate against plan." /></h2></header>
             <Gauge score={k.score} scoreD={k.scoreD} />
             <div className="flex flex-col @[1100px]:contents">
               <AnimatePresence mode="wait" initial={false}>
-                <motion.div key={k.note[0]} className="mt-4 grid gap-1" aria-live="polite" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6, transition: { duration: 0.2 } }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}>
+                <motion.div key={`${acc.id}-${k.note[0]}`} className="mt-4 grid gap-1" aria-live="polite" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6, transition: { duration: 0.2 } }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}>
                   <h3 className="text-sm font-semibold">{k.note[0]}</h3>
                   <p className="cb-muted text-[12.5px]">{k.note[1]}</p>
                 </motion.div>
               </AnimatePresence>
-              <button type="button" onClick={() => onGo("orders")} className="mt-auto inline-flex items-center gap-1.5 self-start pt-3.5 text-[12.5px] font-semibold underline decoration-[var(--cb-line-2)] underline-offset-[3px] hover:decoration-current @[1100px]:mt-0">
-                Improve your score <ArrowRight size={14} aria-hidden="true" />
-              </button>
             </div>
           </Land>
 
           <Land i={2} className="cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-8 @[1100px]:flex @[1100px]:h-full @[1100px]:min-h-0 @[1100px]:flex-col" label="Revenue">
-            <RevenueChart scope={scope} />
+            <RevenueChart accountId={acc.id} />
           </Land>
         </div>
       </div>
@@ -1702,6 +1833,7 @@ const PAGES = {
   products: { id: "products", label: "Products", icon: Package },
   complaints: { id: "complaints", label: "Complaints", icon: MessageSquareWarning },
   returns: { id: "returns", label: "Returns", icon: RotateCcw },
+  chat: { id: "chat", label: "Chat", icon: MessageSquare },
   settings: { id: "settings", label: "Settings", icon: Settings },
 };
 const TITLES = Object.fromEntries(Object.values(PAGES).map((p) => [p.id, p.label]));
@@ -1935,6 +2067,144 @@ function ReturnsView() {
   );
 }
 
+/* =========================================================================
+   Chat (AI Operations Copilot — mock mode)
+   ========================================================================= */
+const CHAT_PROMPTS = [
+  "Summarize monthly performance",
+  "Check open orders",
+  "Any low-stock alerts?",
+  "Review return rate & returns",
+];
+
+function copilotReply(prompt, account, displayStore, orders) {
+  const q = prompt.toLowerCase();
+  const rev = (account.rev.cur[MONTH] ?? 0) * 1000;
+  const openN = orders.filter(isOpen).length;
+  const outStock = PRODUCT_ROWS.filter((p) => p.stock === 0).map((p) => p.name);
+  const lowStock = PRODUCT_ROWS.filter((p) => p.stock > 0 && p.stock <= 10).map((p) => `${p.name} (${p.stock})`);
+  const openReturns = RETURNS_LIST.filter((r) => r.status !== "refunded").length;
+  const openComplaints = COMPLAINTS_LIST.filter((c) => c.status !== "resolved").length;
+
+  if (q.includes("order") || q.includes("deliver") || q.includes("pending")) {
+    return `${displayStore} currently has ${openN} open orders across pending, paid, and packed stages. Active sales total ${money(account.kpi.active)} (${pct(account.kpi.activeD, 1)} vs last month). Open the Orders tab to advance fulfilment stages.`;
+  }
+  if (q.includes("stock") || q.includes("product") || q.includes("inventory")) {
+    return `Inventory check for ${displayStore}: ${outStock.length} item out of stock (${outStock.join(", ") || "none"}) and ${lowStock.length} low-stock items (${lowStock.join(", ") || "none"}). Total units sold this month: ${num(account.kpi.units)}.`;
+  }
+  if (q.includes("return") || q.includes("complaint") || q.includes("refund")) {
+    return `${displayStore}'s return rate is ${pct(account.kpi.ret, 1)} (${openReturns} active returns and ${openComplaints} open complaints in queue). Check the Returns and Complaints tabs to review or approve requests.`;
+  }
+  return `${displayStore} (${account.label}) snapshot for October ${YEAR}: Revenue is ${money(rev)}, Active sales ${money(account.kpi.active)}, Units sold ${num(account.kpi.units)}, Return rate ${pct(account.kpi.ret, 1)}, and Sales score ${account.kpi.score}/100 (${account.kpi.note[0]}).`;
+}
+
+function ChatView({ account, storeName, ownerName, orders, onGo }) {
+  const displayStore = account.storeName ?? storeName;
+  const msgSeq = useRef(10);
+  const [threads, setThreads] = useState({});
+  const [draft, setDraft] = useState("");
+  const scrollRef = useRef(null);
+
+  const history = threads[account.id] ?? [
+    {
+      id: `init-${account.id}`,
+      role: "assistant",
+      text: `Operations Copilot ready for ${displayStore} (${account.label}). Ask about monthly revenue, open orders, low stock, complaints, or return rate—all using current mock workspace data.`,
+    },
+  ];
+
+  const sendMessage = (raw) => {
+    const text = raw.trim();
+    if (!text) return;
+    msgSeq.current += 1;
+    const uid = `u-${msgSeq.current}`;
+    msgSeq.current += 1;
+    const aid = `a-${msgSeq.current}`;
+    const reply = copilotReply(text, account, displayStore, orders);
+    setThreads((prev) => {
+      const base = prev[account.id] ?? history;
+      return { ...prev, [account.id]: [...base, { id: uid, role: "user", text }, { id: aid, role: "assistant", text: reply }] };
+    });
+    setDraft("");
+    window.setTimeout(() => {
+      if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }, 20);
+  };
+
+  const onSubmit = (e) => {
+    e.preventDefault();
+    sendMessage(draft);
+  };
+
+  return (
+    <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="cb-btn !h-8 cursor-default bg-[var(--cb-glass-3)] px-3 text-xs font-semibold shadow-[inset_0_0_0_1px_var(--cb-line-2)] [.cb[data-theme=dark]_&]:bg-white/15">
+            {account.label} · {displayStore}
+          </span>
+          <span className="cb-faint text-xs">Mock copilot · signed in as {ownerName}</span>
+        </div>
+        <button type="button" onClick={() => onGo("dashboard")} className="cb-btn cb-btn-sm">
+          Back to Dashboard
+        </button>
+      </div>
+
+      <Land i={0} className="cb-pane flex min-h-[420px] flex-1 flex-col overflow-hidden lg:min-h-0" label="Operations Copilot chat">
+        <div ref={scrollRef} className="cb-scroll flex-1 space-y-3 overflow-y-auto p-5 max-sm:p-4">
+          {history.map((m) => {
+            const isUser = m.role === "user";
+            return (
+              <div key={m.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[min(640px,88%)] px-4 py-3 text-[13.5px] leading-relaxed ${
+                    isUser
+                      ? "rounded-[18px] rounded-br-[6px] bg-[var(--cb-pill)] text-[var(--cb-on-pill)]"
+                      : "rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] text-[var(--cb-text)] shadow-[inset_0_0_0_1px_var(--cb-line)]"
+                  }`}
+                >
+                  {!isUser && <p className="cb-faint mb-1 text-[11px] font-semibold uppercase tracking-[0.05em]">Operations Copilot</p>}
+                  <p>{m.text}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="border-t border-[var(--cb-line)] bg-[var(--cb-surface-2)] p-4 max-sm:p-3">
+          <div className="mb-2.5 flex flex-wrap gap-1.5">
+            {CHAT_PROMPTS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => sendMessage(chip)}
+                className="cb-btn cb-btn-sm !h-7 !px-2.5 text-xs"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={onSubmit} className="flex items-center gap-2">
+            <label htmlFor="cb-chat-input" className="sr-only">Message operations copilot</label>
+            <input
+              id="cb-chat-input"
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={`Ask about ${displayStore} orders, inventory, returns, or revenue...`}
+              className="cb-input flex-1"
+            />
+            <button type="submit" className="cb-btn cb-btn-ink flex-none" aria-label="Send message">
+              <ArrowUp size={16} aria-hidden="true" />
+              Send
+            </button>
+          </form>
+        </div>
+      </Land>
+    </div>
+  );
+}
+
 /* ── The phone's More sheet ────────────────────────────────────────────── */
 function MoreSheet({ view, onGo, onClose }) {
   const ref = useRef(null);
@@ -2050,6 +2320,7 @@ export default function CorbelDashboard({
     if (prevProps.storeProp !== storeProp) setStoreName(storeProp);
   }
   const [view, setView] = useState("dashboard");
+  const [accountId, setAccountId] = useState("admin");
   const [orders, setOrders] = useState(SEED_ORDERS);
   const [openOrder, setOpenOrder] = useState(null);
   const [bell, setBell] = useState(false);
@@ -2121,8 +2392,14 @@ export default function CorbelDashboard({
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown); };
   }, [bell]);
 
+  const activeAccount = accountOf(accountId);
+  const displayStoreName = activeAccount.storeName ?? storeName;
+  const displaySubtitle = activeAccount.subtitle;
+  const displayOwnerName = activeAccount.ownerName ?? ownerName;
   const openOrders = orders.filter(isOpen).length;
-  const me = team[0];
+  const me = activeAccount.id === "admin"
+    ? team[0]
+    : { initials: initialsOf(displayOwnerName) || "SB", name: displayOwnerName, hue: 162 };
   const unreadN = unread.size;
 
   /* the top tabs: all five primary pages */
@@ -2132,18 +2409,21 @@ export default function CorbelDashboard({
     label: PAGES[id].label,
     count: id === "orders" ? openOrders : undefined,
   }));
-  const fillView = view === "dashboard";
+  const fillView = view === "dashboard" || view === "chat";
 
-  /* phones: the pages that are not on the dock live behind More */
+  /* sidebar order: Dashboard, Chat, Settings | Notifications, Theme */
   const inSheet = view === "products" || view === "complaints" || view === "returns" || view === "settings";
   const dockBtns = [
+    { id: "dashboard", label: "Dashboard", icon: LayoutGrid, current: view === "dashboard" || view === "products" || view === "complaints" || view === "returns" },
+    { id: "chat", label: "Chat", icon: MessageSquare, current: view === "chat" },
+    { id: "orders", label: "Orders", icon: ShoppingCart, count: openOrders, current: view === "orders", className: "lg:hidden" },
     { id: "settings", label: "Settings", icon: Settings, current: view === "settings", className: "max-lg:hidden" },
     { id: "more", label: "More pages", icon: MoreHorizontal, expanded: moreSheet, className: "lg:hidden" },
     { id: "bell", label: "Notifications", icon: Bell, expanded: bell, bell: true },
     { id: "theme", label: theme === "dark" ? "Switch to light theme" : "Switch to dark theme", icon: theme === "dark" ? Sun : Moon },
   ];
   const handleDockClick = (id, el) => {
-    if (id === "settings") go(id);
+    if (id === "dashboard" || id === "chat" || id === "orders" || id === "settings") go(id);
     else if (id === "more") { setBell(false); setMoreSheet((o) => !o); }
     else if (id === "bell") setBell((b) => !b);
     else if (id === "theme") toggleTheme(el);
@@ -2171,12 +2451,6 @@ export default function CorbelDashboard({
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.7, ease: EXPO, delay: 0.1 }}
             >
-              <button type="button" onClick={() => go("dashboard")} aria-current={view === "dashboard" ? "page" : undefined} aria-label="Dashboard" className="cb-dock-btn lg:hidden"><Logo className="h-[18px] w-[18px]" /></button>
-              <button type="button" onClick={() => go("orders")} aria-current={view === "orders" ? "page" : undefined} aria-label={`Orders, ${openOrders} open`} className="cb-dock-btn lg:hidden">
-                <ShoppingCart size={18} aria-hidden="true" />
-                <span className="absolute right-px top-0.5 h-[18px] min-w-[18px] rounded-full bg-[var(--cb-coral)] px-[5px] text-center text-[11px] font-bold leading-[18px] text-[#14202a]">{openOrders}</span>
-              </button>
-              <span className="mx-1 my-2.5 w-px bg-white/15 lg:hidden" aria-hidden="true" />
               {dockBtns.map((b) => (
                 <div key={b.id} className="contents">
                   {b.id === "bell" && <span className="mx-1 my-2.5 w-px bg-white/15 lg:mx-2.5 lg:my-1 lg:h-px lg:w-auto" aria-hidden="true" />}
@@ -2184,7 +2458,7 @@ export default function CorbelDashboard({
                     type="button"
                     id={b.id === "more" ? "cb-more-btn" : undefined}
                     onClick={(e) => handleDockClick(b.id, e.currentTarget)}
-                    aria-label={b.count ? `${b.label}, ${b.count} open cards` : b.id === "more" && inSheet ? `${b.label}, showing ${PAGES[view].label}` : b.label}
+                    aria-label={b.count ? `${b.label}, ${b.count} open` : b.id === "more" && inSheet ? `${b.label}, showing ${PAGES[view].label}` : b.label}
                     aria-current={b.current ? "page" : undefined}
                     aria-expanded={b.bell || b.id === "more" ? b.expanded : undefined}
                     aria-haspopup={b.bell || b.id === "more" ? "dialog" : undefined}
@@ -2244,11 +2518,11 @@ export default function CorbelDashboard({
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, ease: EXPO }}
           >
-            <button type="button" onClick={() => go("dashboard")} className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left" aria-label={`${storeName}: dashboard`}>
+            <button type="button" onClick={() => go("dashboard")} className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left" aria-label={`${displayStoreName}: dashboard`}>
               <Logo className="h-6 w-6 flex-none" />
               <span className="grid min-w-0 leading-[1.2]">
-                <b className="truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">{storeName}</b>
-                <small className="cb-muted whitespace-nowrap text-xs max-xl:hidden">Online and two shops</small>
+                <b className="truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">{displayStoreName}</b>
+                <small className="cb-muted whitespace-nowrap text-xs max-xl:hidden">{displaySubtitle}</small>
               </span>
             </button>
             <div className="relative hidden min-w-0 justify-self-center lg:block">
@@ -2277,7 +2551,27 @@ export default function CorbelDashboard({
 
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={view} className={fillView ? "flex flex-col lg:min-h-0 lg:flex-1" : undefined} exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}>
-                {view === "dashboard" && <DashboardView storeName={storeName} onGo={go} toast={toast} />}
+                {view === "dashboard" && (
+                  <DashboardView
+                    storeName={storeName}
+                    accountId={accountId}
+                    onAccountChange={(nextId) => {
+                      setAccountId(nextId);
+                      toast(`Switched to ${accountOf(nextId).label}`);
+                    }}
+                    onGo={go}
+                    toast={toast}
+                  />
+                )}
+                {view === "chat" && (
+                  <ChatView
+                    account={activeAccount}
+                    storeName={storeName}
+                    ownerName={displayOwnerName}
+                    orders={orders}
+                    onGo={go}
+                  />
+                )}
                 {view === "orders" && <OrdersView orders={orders} onOpen={setOpenOrder} />}
                 {view === "products" && <ProductsView />}
                 {view === "complaints" && <ComplaintsView />}
