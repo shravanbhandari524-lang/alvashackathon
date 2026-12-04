@@ -64,7 +64,9 @@ function AppShellInner({ children }) {
   const mocksEnabled = isMockMode();
   const baseUrl = getApiBaseUrl();
 
-  const isPublic = PUBLIC_ROUTES.has(pathname);
+  const isCorbelDemo =
+    pathname === "/corbel-demo" || pathname.startsWith("/corbel-demo/");
+  const isPublic = PUBLIC_ROUTES.has(pathname) || isCorbelDemo;
   const requiresAdmin = isAdminRoute(pathname);
   const navItems = NAV_BY_ROLE[role] || NAV_BY_ROLE.customer;
 
@@ -134,6 +136,10 @@ function AppShellInner({ children }) {
         </div>
       );
     }
+  }
+
+  if (isCorbelDemo) {
+    return <>{children}</>;
   }
 
   return (
