@@ -119,31 +119,6 @@ function axisMax(s) {
   return step * 4;
 }
 const AOV = { all: 71, online: 64, store: 86 };
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const DAYPARTS = ["12 AM – 8 AM", "8 AM – 12 PM", "12 PM – 4 PM", "4 PM – 12 AM"];
-const DAYPART_SHORT = ["12–8a", "8a–12p", "12–4p", "4p–12a"];
-const HEAT = {
-  online: [
-    [1800, 1650, 1720, 1900, 2100, 2600, 2400],
-    [5200, 4800, 5600, 5100, 4700, 6900, 7400],
-    [6100, 5900, 6400, 7200, 6600, 8800, 9100],
-    [8900, 8200, 9600, 9100, 7700, 6400, 8300],
-  ],
-  store: [
-    [0, 0, 0, 0, 0, 0, 0],
-    [620, 540, 600, 680, 820, 1900, 1500],
-    [980, 910, 1040, 1150, 1380, 2600, 2200],
-    [740, 690, 810, 880, 1240, 1500, 900],
-  ],
-};
-const heat = (s) => (s !== "all" ? HEAT[s] : HEAT.online.map((r, i) => r.map((v, j) => v + (HEAT.store[i]?.[j] ?? 0))));
-function visitSplit(s) {
-  if (s === "store")
-    return { total: 52460, delta: 0.031, label: "Store footfall", parts: [{ label: "Walk-in", value: 37250 }, { label: "Click & collect", value: 11020 }, { label: "Appointments", value: 4190 }] };
-  if (s === "online")
-    return { total: 162400, delta: 0.112, label: "Website visits", parts: [{ label: "Mobile", value: 103940 }, { label: "Desktop", value: 47100 }, { label: "Tablet", value: 11360 }] };
-  return { total: 214860, delta: 0.085, label: "Total visits", parts: [{ label: "Website", value: 162400 }, { label: "In store", value: 41440 }, { label: "Click & collect", value: 11020 }] };
-}
 const KPI = {
   all: { active: 48320, activeD: 0.142, units: 3842, unitsD: 0.064, conv: 0.048, convD: -0.002, score: 86, scoreD: 3, note: ["Ahead of plan", "Both channels beat last month. Online did most of the lifting."] },
   online: { active: 31140, activeD: 0.186, units: 2316, unitsD: 0.098, conv: 0.039, convD: -0.004, score: 91, scoreD: 6, note: ["Online is carrying the quarter", "Mobile checkout is converting better since the new payment page."] },
@@ -619,26 +594,6 @@ function RiseTitle({ text }) {
   );
 }
 
-/** Shoppers right now: an odometer, each digit a rolling strip. */
-function Odometer({ value }) {
-  const s = num(value);
-  return (
-    <span className="inline-flex h-[1.3em] overflow-hidden leading-[1.3]" aria-hidden="true">
-      {[...s].map((ch, i) =>
-        /\d/.test(ch) ? (
-          <span key={s.length - i} className="inline-block h-[1.3em] w-[.6em] overflow-hidden text-center">
-            <motion.span className="flex flex-col" initial={false} animate={{ y: `${-Number(ch) * 1.3}em` }} transition={{ duration: 0.9, ease: EXPO }}>
-              {"0123456789".split("").map((d) => <span key={d} className="h-[1.3em]">{d}</span>)}
-            </motion.span>
-          </span>
-        ) : (
-          <span key={`s${s.length - i}`}>{ch}</span>
-        ),
-      )}
-    </span>
-  );
-}
-
 /** A card landing in reading order: up, a touch of scale, settle. */
 function Land({ i = 0, className = "", children, as = "section", label }) {
   const Comp = as === "section" ? motion.section : motion.div;
@@ -831,7 +786,6 @@ function Gauge({ score, scoreD }) {
 }
 
 function RevenueChart({ scope }) {
-  const [year, setYear] = useState("cur");
   const [pinned, setPinned] = useState(MONTH);
   const [shown, setShown] = useState(MONTH);
   const [capKey, setCapKey] = useState(0);
@@ -841,15 +795,16 @@ function RevenueChart({ scope }) {
   const btns = useRef([]);
   const reduce = useReducedMotion();
   useEffect(() => { const t = window.setTimeout(() => setEntered(true), reduce ? 0 : 1500); return () => window.clearTimeout(t); }, [reduce]);
-  const data = revenue(scope, year), prev = revenue(scope, "prev"), cur = revenue(scope, "cur");
+  const cur = revenue(scope, "cur"), prev = revenue(scope, "prev");
+  const data = cur;
   const max = axisMax(scope);
-  const isFc = (i) => year === "cur" && i > MONTH;
+  const isFc = (i) => i > MONTH;
   const done = data.filter((_, i) => !isFc(i));
   const avg = done.reduce((a, b) => a + b, 0) / done.length;
   const total = done.reduce((a, b) => a + b, 0) * 1000;
-  const yr = year === "cur" ? YEAR : YEAR - 1;
+  const yr = YEAR;
   const v = data[shown] ?? 0;
-  const yoy = year === "cur" ? ((cur[shown] ?? 0) - (prev[shown] ?? 1)) / (prev[shown] ?? 1) : null;
+  const yoy = ((cur[shown] ?? 0) - (prev[shown] ?? 1)) / (prev[shown] ?? 1);
   const H = plot.h || 238;
   const barTop = (H * fillY(v, max)) / 100;
   const tipY = Math.max(-10, barTop - 96 - 14);
@@ -870,10 +825,7 @@ function RevenueChart({ scope }) {
     <>
       <header className="mb-3.5 flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1">
         <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Revenue <InfoDot text={`Monthly revenue. November and December ${YEAR} are the forecast.`} /></h2>
-        <span className="cb-faint text-[12.5px] max-sm:order-3 max-sm:w-full">{money(total)} {year === "cur" ? "so far this year" : `in ${YEAR - 1}`}</span>
-        <div className="ml-auto">
-          <Segmented small label="Year" items={[{ id: "prev", label: String(YEAR - 1) }, { id: "cur", label: String(YEAR) }]} value={year} onChange={(y) => setYear(y)} />
-        </div>
+        <span className="cb-faint text-[12.5px] max-sm:order-3 max-sm:w-full">{money(total)} so far this year</span>
       </header>
       <div className="relative pb-7">
         <div ref={plotRef} className="relative h-[238px] max-sm:h-[210px]">
@@ -994,153 +946,6 @@ function RevenueChart({ scope }) {
   );
 }
 
-function Heatmap({ scope }) {
-  const h = heat(scope);
-  const max = Math.max(...h.flat());
-  const level = (v) => (v <= 0 ? 0 : Math.max(1, Math.ceil((v / max) * 4)));
-  const [hot, setHot] = useState(null);
-  const cardRef = useRef(null);
-  const [firstLoad, setFirstLoad] = useState(true);
-  useEffect(() => {
-    const t = window.setTimeout(() => setFirstLoad(false), 0);
-    return () => window.clearTimeout(t);
-  }, []);
-  const busiest = h.flatMap((row, r) => row.map((v, c) => ({ v, r, c }))).sort((a, b) => b.v - a.v)[0];
-  const show = (r, c, el) => {
-    const card = cardRef.current?.getBoundingClientRect();
-    const rc = el.getBoundingClientRect();
-    if (!card) return;
-    setHot({ r, c, x: rc.left - card.left + rc.width / 2, y: rc.top - card.top });
-  };
-  return (
-    <div ref={cardRef} className="relative">
-      <header className="mb-3.5 flex min-h-8 items-center gap-2.5">
-        <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Visits by time <InfoDot text="When people visit the website and walk into the shops, last 4 weeks." /></h2>
-        <div className="cb-faint ml-auto flex items-center gap-1 text-[11px]" aria-hidden="true">
-          <span className="mx-[3px]">0</span>
-          {[0, 1, 2, 3, 4].map((l) => <i key={l} className={`h-3.5 w-3.5 rounded ${l >= 3 ? "max-sm:hidden" : ""}`} style={{ background: `var(--cb-heat-${l})` }} />)}
-          <span className="mx-[3px]">{max >= 1000 ? `${Math.round(max / 1000)}k+` : max}</span>
-        </div>
-      </header>
-      <div className="grid grid-cols-[98px_repeat(7,minmax(0,1fr))] items-center gap-[7px] max-md:grid-cols-[50px_repeat(7,minmax(0,1fr))] max-md:gap-[5px]" role="img" aria-label={busiest ? `Busiest: ${DAYS[busiest.c]} ${DAYPARTS[busiest.r]} with ${num(busiest.v)} visits.` : "Visits by time"} onPointerLeave={() => setHot(null)}>
-        <span />
-        {DAYS.map((d) => <span key={d} className="cb-faint text-center text-[11px]">{d}</span>)}
-        {h.map((row, r) => (
-          <div key={r} className="contents">
-            <span className="cb-faint whitespace-nowrap text-[11px]"><span className="max-md:hidden">{DAYPARTS[r]}</span><span className="md:hidden">{DAYPART_SHORT[r]}</span></span>
-            {row.map((v, c) => {
-              const dist = Math.hypot(r - 1.5, c - 3);
-              return (
-                <span key={c} className="h-8 max-md:h-[26px]" onPointerEnter={(e) => show(r, c, e.currentTarget)}>
-                  <motion.i
-                    key={`${scope}`}
-                    className="block h-full rounded-[10px] max-md:rounded-[7px]"
-                    style={{ background: `var(--cb-heat-${level(v)})`, boxShadow: hot && hot.r === r && hot.c === c ? "0 0 0 2px var(--cb-surface), 0 0 0 3.5px var(--cb-primary)" : undefined, transition: "background-color .35s, box-shadow .2s" }}
-                    initial={firstLoad ? { scale: 0.3, opacity: 0 } : { scale: 0.55, opacity: 0.4 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={firstLoad ? { duration: 0.7, ease: BACK, delay: 0.6 + (r * 7 + c) * 0.027 } : { duration: 0.6, ease: BACK, delay: 0.1 + dist * 0.06 }}
-                  />
-                </span>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-      <AnimatePresence>
-        {hot && (
-          <motion.div
-            className="cb-tip pointer-events-none absolute left-0 top-0 z-[3] grid gap-px whitespace-nowrap rounded-[10px] px-[11px] py-[7px] text-xs"
-            initial={{ opacity: 0, scale: 0.94, x: hot.x, y: hot.y - 52 }}
-            animate={{ opacity: 1, scale: 1, x: hot.x, y: hot.y - 52 }}
-            exit={{ opacity: 0, scale: 0.94 }}
-            transition={{ x: { duration: 0.35, ease: [0.22, 1, 0.36, 1] }, y: { duration: 0.35, ease: [0.22, 1, 0.36, 1] }, default: { duration: 0.25, ease: BACK } }}
-            style={{ translateX: "-50%" }}
-            aria-hidden="true"
-          >
-            <b className="font-semibold">{num(h[hot.r]?.[hot.c] ?? 0)} visits</b>
-            <span className="opacity-70">{DAYS[hot.c]}, {DAYPARTS[hot.r]}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-const GAP = 1.4;
-function Donut({ scope }) {
-  const v = visitSplit(scope);
-  const [focus, setFocus] = useState(-1);
-  const [firstLoad, setFirstLoad] = useState(true);
-  useEffect(() => {
-    const t = window.setTimeout(() => setFirstLoad(false), 0);
-    return () => window.clearTimeout(t);
-  }, []);
-  const segs = v.parts.reduce((list, part) => {
-    const start = list.length ? list[list.length - 1].end : 0;
-    const len = (part.value / v.total) * 100;
-    list.push({ start, len, end: start + len });
-    return list;
-  }, []);
-  const big = v.parts.reduce((b, p, j) => (p.value > (v.parts[b]?.value ?? 0) ? j : b), 0);
-  const k = focus < 0 ? big : focus;
-  const p = v.parts[k];
-  return (
-    <>
-      <header className="mb-3.5 flex min-h-8 items-center"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">{v.label} <InfoDot text="Visits this month and where they came from." /></h2></header>
-      <div className="grid grid-cols-[minmax(0,1fr)_168px] items-center gap-[18px] max-sm:grid-cols-1">
-        <div className="min-w-0">
-          <p className="text-[26px] font-semibold leading-[1.1] tracking-[-0.025em]"><Count value={v.total} format={num} duration={1.3} delay={firstLoad ? 0.8 : 0.1} /></p>
-          <p className="cb-faint mt-1.5 flex items-center gap-1.5 text-[12.5px]">vs last month <Delta v={v.delta} /></p>
-          <ul className="m-0 mt-3.5 grid list-none gap-0.5 p-0">
-            {v.parts.map((part, i) => (
-              <li key={i}>
-                <button
-                  type="button"
-                  aria-pressed={focus === i}
-                  aria-label={`${part.label}: ${num(part.value)} (${Math.round((part.value / v.total) * 100)}%)`}
-                  onPointerEnter={() => setFocus(i)}
-                  onPointerLeave={() => setFocus(-1)}
-                  onFocus={() => setFocus(i)}
-                  onBlur={() => setFocus(-1)}
-                  onClick={() => setFocus((f) => (f === i ? -1 : i))}
-                  className={`-ml-2 flex w-full items-center gap-[9px] rounded-[9px] px-2 py-1.5 transition-[background-color,opacity] duration-200 hover:bg-[var(--cb-well)] ${focus >= 0 && focus !== i ? "opacity-40" : ""}`}
-                >
-                  <i className="h-2.5 w-2.5 flex-none rounded-[3px]" style={{ background: `var(--cb-c${i + 1})` }} />
-                  <motion.span key={`${scope}-${part.label}`} className="cb-muted flex-1 text-left text-[12.5px]" initial={firstLoad ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.1 + i * 0.05 }}>{part.label}</motion.span>
-                  <b className="text-[12.5px] font-semibold"><Count value={part.value} format={num} duration={1.1} delay={firstLoad ? 0.8 : 0.1} /></b>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="relative aspect-square w-[168px] max-sm:row-start-1 max-sm:w-40 max-sm:justify-self-center">
-          <svg viewBox="0 0 160 160" className="block h-full w-full overflow-visible" role="img" aria-label={`${v.label} by source`}>
-            <circle cx="80" cy="80" r="62" fill="none" stroke="var(--cb-well)" strokeWidth={20} />
-            {segs.map((s, i) => (
-              <motion.circle
-                key={i}
-                cx="80" cy="80" r="62" fill="none" strokeWidth={20}
-                stroke={`var(--cb-c${i + 1})`}
-                className="cursor-pointer"
-                onPointerEnter={() => setFocus(i)}
-                onPointerLeave={() => setFocus(-1)}
-                initial={{ pathLength: 0, rotate: -90 }}
-                animate={{ pathLength: Math.max(0, s.len - GAP) / 100, rotate: -90 + (s.start + GAP / 2) * 3.6, opacity: focus < 0 || focus === i ? 1 : 0.32, scale: focus === i ? 1.06 : 1 }}
-                transition={{ pathLength: { duration: firstLoad ? 1.1 : 0.9, ease: IN_OUT, delay: firstLoad ? 0.7 + i * 0.18 : 0.1 }, rotate: { duration: firstLoad ? 1.1 : 0.9, ease: IN_OUT, delay: firstLoad ? 0.7 + i * 0.18 : 0.1 }, default: { duration: 0.45, ease: [0.22, 1, 0.36, 1] } }}
-                style={{ originX: "50%", originY: "50%" }}
-              />
-            ))}
-          </svg>
-          <div className="pointer-events-none absolute inset-0 grid place-content-center text-center">
-            <b className="text-[26px] font-semibold leading-[1.1] tracking-[-0.03em]"><Count value={p ? (p.value / v.total) * 100 : 0} format={(n) => `${Math.round(n)}%`} duration={0.6} /></b>
-            <small className="cb-faint text-xs">{p?.label}</small>
-          </div>
-        </div>
-      </div>
-    </>
-  );
-}
-
 function DashboardView({ storeName, onGo, toast }) {
   const [scope, setScope] = useState("all");
   const [exported, setExported] = useState(false);
@@ -1174,7 +979,6 @@ function DashboardView({ storeName, onGo, toast }) {
         </div>
         <p className="cb-faint flex items-center gap-1.5 text-[12.5px] max-md:hidden"><Clock size={15} aria-hidden="true" />October {YEAR}, month to date</p>
         <div className="flex gap-2 max-sm:w-full">
-          <button type="button" className="cb-btn max-sm:flex-1" onClick={() => onGo("orders")}><ShoppingCart size={16} aria-hidden="true" />Open orders</button>
           <button type="button" className="cb-btn cb-btn-ink max-sm:flex-1" onClick={doExport}>
             <motion.span key={String(exported)} initial={{ scale: 0.72 }} animate={{ scale: 1 }} transition={{ duration: 0.55, ease: BACK }} className="inline-flex">
               {exported ? <Check size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
@@ -1219,14 +1023,6 @@ function DashboardView({ storeName, onGo, toast }) {
 
           <Land i={2} className="cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-8" label="Revenue">
             <RevenueChart scope={scope} />
-          </Land>
-
-          <Land i={3} className="cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-7" label="Visits by time">
-            <Heatmap scope={scope} />
-          </Land>
-
-          <Land i={4} className="cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-5" label="Visits">
-            <Donut scope={scope} />
           </Land>
         </div>
       </div>
@@ -2763,7 +2559,6 @@ export default function CorbelDashboard({
   const [bell, setBell] = useState(false);
   const [unread, setUnread] = useState(() => new Set(["n1", "n2", "n3"]));
   const [toasts, setToasts] = useState([]);
-  const [live, setLive] = useState(1284);
   const [moreMenu, setMoreMenu] = useState(false);
   const [moreSheet, setMoreSheet] = useState(false);
   const tabsWrap = useRef(null);
@@ -2784,14 +2579,6 @@ export default function CorbelDashboard({
     { initials: "LT", name: "Leo Tanaka", hue: 181 },
     { initials: "PS", name: "Priya Shah", hue: 330 },
   ], [ownerName]);
-
-  /* live shoppers drift a little every few seconds */
-  useEffect(() => {
-    let seed = 172;
-    const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    const t = window.setInterval(() => setLive((n) => Math.max(1110, Math.min(1490, n + Math.round((rand() - 0.46) * 42)))), 2600);
-    return () => window.clearInterval(t);
-  }, []);
 
   const toast = useCallback((text) => {
     const id = Date.now() + Math.random();
@@ -2903,7 +2690,7 @@ export default function CorbelDashboard({
         <style>{STYLE}</style>
         <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden lg:absolute" aria-hidden="true"><i /><i /><i /></div>
 
-        <div className="relative mx-auto flex w-full max-w-[100rem] flex-col lg:h-full">
+        <div className="relative flex w-full flex-col lg:h-full">
           {/* the dock: a dark pill at the left edge (lg+), a bar at the bottom below */}
           <div className="fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 flex justify-center lg:absolute lg:inset-x-auto lg:bottom-0 lg:left-5 lg:top-0 lg:items-center">
             <motion.nav
@@ -3021,7 +2808,7 @@ export default function CorbelDashboard({
           </motion.header>
 
           <main ref={mainRef} className={`cb-scroll min-w-0 flex-1 px-4 pb-[120px] sm:px-6 lg:overflow-y-auto lg:pb-10 lg:pl-[104px] lg:pr-7 ${locked ? "lg:flex lg:flex-col" : ""}`}>
-            {/* page head: the title, the glass row of sub-pages, live shoppers */}
+            {/* page head: the title and the glass row of sub-pages */}
             <div className="mb-5 flex min-h-12 flex-wrap items-center gap-x-[clamp(20px,2.4vw,36px)] gap-y-3 max-md:mb-4">
               <RiseTitle key={view} text={TITLES[view]} />
               {subs && (
@@ -3035,12 +2822,6 @@ export default function CorbelDashboard({
                   />
                 </motion.div>
               )}
-              <div className="ml-auto inline-flex h-[34px] items-center gap-[7px] rounded-full bg-[var(--cb-mint)] pl-3 pr-[13px] text-[13.5px] font-semibold text-[#14202a] [.cb[data-palette=mono][data-theme=dark]_&]:bg-[var(--cb-glass-2)] [.cb[data-palette=mono][data-theme=dark]_&]:text-[var(--cb-text)] [.cb[data-palette=mono]:not([data-theme=dark])_&]:shadow-[inset_0_0_0_1px_var(--cb-line)]" title="Shoppers on the website and in the two stores right now">
-                <span className="cb-ping relative h-[7px] w-[7px] rounded-full bg-current" aria-hidden="true" />
-                <Odometer value={live} />
-                <span className="sr-only">{num(live)} shoppers live now</span>
-                <span className="font-medium max-md:hidden">live now</span>
-              </div>
             </div>
 
             <AnimatePresence mode="wait" initial={false}>
