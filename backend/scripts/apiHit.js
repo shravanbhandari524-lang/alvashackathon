@@ -45,7 +45,7 @@ async function main() {
     process.exit(1);
   }
 
-  let userId, productId, transId;
+  let userId, productId, transId, aliasId, aliasId2;
 
   console.log("\n=== USER ===");
   let r = await call("POST", "/user", { owner_name: "No Business" });
@@ -138,6 +138,110 @@ async function main() {
   r = await call("GET", `/product/${RANDOM_UUID}`);
   check("GET unknown uuid -> 404", r.status === 404, r);
 
+  console.log("\n=== ALIAS ===");
+  r = await call("POST", "/alias", { product_id: productId, alias: "akki" });
+  check("POST without business_id -> 400", r.status === 400, r);
+
+  r = await call("POST", "/alias", { business_id: userId, alias: "akki" });
+  check("POST without product_id -> 400", r.status === 400, r);
+
+  r = await call("POST", "/alias", {
+    business_id: userId,
+    product_id: productId,
+  });
+  check("POST without alias -> 400", r.status === 400, r);
+
+  r = await call("POST", "/alias", {
+    business_id: userId,
+    product_id: productId,
+    alias: "   ",
+  });
+  check("POST with blank alias -> 400", r.status === 400, r);
+
+  r = await call("POST", "/alias", {
+    business_id: userId,
+    product_id: RANDOM_UUID,
+    alias: "ghost",
+  });
+  check("POST with nonexistent product_id -> 400 (FK)", r.status === 400, r);
+
+  r = await call("POST", "/alias", {
+    business_id: userId,
+    product_id: productId,
+    alias: "  Akki   Rice ",
+    lang: "kn-latn",
+  });
+  check("POST valid -> 201", r.status === 201, r);
+  aliasId = r.data?.id;
+  check(
+    "alias_norm is lowercased, trimmed, single-spaced",
+    r.data?.alias_norm === "akki rice",
+    r.data,
+  );
+  check("source defaults to 'seed'", r.data?.source === "seed", r.data);
+
+  r = await call("POST", "/alias", {
+    business_id: userId,
+    product_id: productId,
+    alias: "ಅಕ್ಕಿ",
+    lang: "kn",
+    source: "manual",
+  });
+  check(
+    "POST Kannada script alias -> 201",
+    r.status === 201 && r.data.alias === "ಅಕ್ಕಿ",
+    r,
+  );
+  aliasId2 = r.data?.id;
+
+  r = await call("POST", "/alias", {
+    business_id: userId,
+    product_id: productId,
+    alias: "AKKI RICE",
+  });
+  check("POST duplicate alias (different case) -> 409", r.status === 409, r);
+
+  r = await call("GET", `/alias/${aliasId}`);
+  check(
+    "GET -> 200 with correct data",
+    r.status === 200 && r.data.alias_norm === "akki rice",
+    r,
+  );
+
+  r = await call("PUT", `/alias/${aliasId}`, {
+    lang: "kn-latn-v2",
+    business_id: RANDOM_UUID,
+  });
+  check(
+    "PUT -> 200 and lang changed",
+    r.status === 200 && r.data.lang === "kn-latn-v2",
+    r,
+  );
+  check(
+    "PUT cannot change business_id",
+    r.data?.business_id === userId,
+    r.data,
+  );
+
+  r = await call("PUT", `/alias/${aliasId}`, { alias: "Chawal" });
+  check(
+    "PUT alias -> alias_norm re-normalised",
+    r.status === 200 && r.data.alias_norm === "chawal",
+    r,
+  );
+
+  r = await call("PUT", `/alias/${aliasId}`, { alias: "ಅಕ್ಕಿ" });
+  check("PUT alias to an existing one -> 409", r.status === 409, r);
+
+  r = await call("PUT", `/alias/${aliasId}`, { business_id: RANDOM_UUID });
+  check("PUT with only protected fields -> 400", r.status === 400, r);
+
+  r = await call("GET", `/alias/${RANDOM_UUID}`);
+  check("GET unknown uuid -> 404", r.status === 404, r);
+
+  r = await call("GET", "/alias/not-a-uuid");
+  check("GET invalid uuid -> 400", r.status === 400, r);
+
   console.log("\n=== TRANSACTION ===");
   r = await call("POST", "/trans", { user_id: userId, product_id: productId });
   check("POST without qty/rate -> 400", r.status === 400, r);
@@ -182,10 +286,21 @@ async function main() {
   check("DELETE user that has products -> 400 (FK)", r.status === 400, r);
 
   console.log("\n=== DELETE / CLEANUP ===");
+  r = await call("DELETE", `/alias/${aliasId}`);
+  check("DELETE alias -> 200", r.status === 200, r);
+  r = await call("GET", `/alias/${aliasId}`);
+  check("GET deleted alias -> 404", r.status === 404, r);
+  r = await call("DELETE", `/alias/${aliasId}`);
+  check("DELETE already-deleted alias -> 404", r.status === 404, r);
+
   r = await call("DELETE", `/trans/${transId}`);
   check("DELETE transaction -> 200", r.status === 200, r);
   r = await call("DELETE", `/product/${productId}`);
   check("DELETE product -> 200", r.status === 200, r);
+
+  r = await call("GET", `/alias/${aliasId2}`);
+  check("Deleting product cascades to its aliases -> 404", r.status === 404, r);
+
   r = await call("DELETE", `/user/${userId}`);
   check("DELETE user -> 200", r.status === 200, r);
 

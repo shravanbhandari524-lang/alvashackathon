@@ -4,7 +4,12 @@ import { useRef, useState } from "react";
 import ErrorState from "@/components/ErrorState";
 import Composer from "@/components/chat/Composer";
 import MessageList from "@/components/chat/MessageList";
-import { downloadInvoice, isMockMode, sendChatMessage } from "@/lib/api";
+import {
+  downloadAndSaveInvoice,
+  getOrders,
+  isMockMode,
+  sendChatMessage,
+} from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 
 const CUSTOMER_SUGGESTIONS = [
@@ -16,20 +21,35 @@ const CUSTOMER_SUGGESTIONS = [
 ];
 
 const ADMIN_SUGGESTIONS = [
-  "Show today's summary and low stock alerts",
-  "Check pending owner approvals",
+  "What happened today?",
+  "Which items are low on stock?",
+  "Restock Basmati rice by 50",
+  "Show open complaints",
 ];
 
 export default function ChatPage() {
-  const { role, currentUser } = useRole();
+  const { role, userId, currentUser } = useRole();
+  const identityKey = `${role}:${userId}`;
+  const identityRef = useRef(identityKey);
+  identityRef.current = identityKey;
   const nextIdRef = useRef(1);
-  const [sessionId, setSessionId] = useState(null);
+  const [chatState, setChatState] = useState({
+    activeIdentity: identityKey,
+    sessionId: null,
+    messages: [],
+    error: null,
+    lastFailedMessage: "",
+  });
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [lastFailedMessage, setLastFailedMessage] = useState("");
   const mocksEnabled = isMockMode();
+
+  // Isolate customer/admin/user chat threads when role or user changes.
+  const isIdentityMatched = chatState.activeIdentity === identityKey;
+  const sessionId = isIdentityMatched ? chatState.sessionId : null;
+  const messages = isIdentityMatched ? chatState.messages : [];
+  const error = isIdentityMatched ? chatState.error : null;
+  const lastFailedMessage = isIdentityMatched ? chatState.lastFailedMessage : "";
 
   function allocateId(prefix) {
     const id = nextIdRef.current;
@@ -48,42 +68,75 @@ export default function ChatPage() {
     const trimmed = String(textToSend || "").trim();
     if (!trimmed || loading) return;
 
+    const requestIdentity = identityKey;
+    const currentMessages = isIdentityMatched ? chatState.messages : [];
+    const currentSessionId = isIdentityMatched ? chatState.sessionId : null;
+
     if (appendUserBubble) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: allocateId("user"),
-          sender: "user",
-          text: trimmed,
-          at: formatNow(),
-        },
-      ]);
+      setChatState({
+        activeIdentity: requestIdentity,
+        sessionId: currentSessionId,
+        messages: [
+          ...currentMessages,
+          {
+            id: allocateId("user"),
+            sender: "user",
+            text: trimmed,
+            at: formatNow(),
+          },
+        ],
+        error: null,
+        lastFailedMessage: "",
+      });
       setInput("");
+    } else {
+      setChatState((prev) => ({
+        ...prev,
+        activeIdentity: requestIdentity,
+        error: null,
+        lastFailedMessage: "",
+      }));
     }
 
     setLoading(true);
-    setError(null);
-    setLastFailedMessage("");
 
     try {
-      const response = await sendChatMessage({ sessionId, message: trimmed });
-      setSessionId(response.sessionId);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: allocateId("bot"),
-          sender: "assistant",
-          text: response.reply,
-          steps: response.steps || [],
-          pendingApproval: response.pendingApproval || null,
-          paymentRequest: response.paymentRequest || null,
-          attachments: response.attachments || [],
-          at: formatNow(),
-        },
-      ]);
+      const response = await sendChatMessage({
+        sessionId: currentSessionId,
+        message: trimmed,
+      });
+      if (identityRef.current !== requestIdentity) return;
+      setChatState((prev) => {
+        const baseMessages =
+          prev.activeIdentity === requestIdentity ? prev.messages : [];
+        return {
+          activeIdentity: requestIdentity,
+          sessionId: response.sessionId,
+          messages: [
+            ...baseMessages,
+            {
+              id: allocateId("bot"),
+              sender: "assistant",
+              text: response.reply,
+              steps: response.steps || [],
+              pendingApproval: response.pendingApproval || null,
+              paymentRequest: response.paymentRequest || null,
+              attachments: response.attachments || [],
+              at: formatNow(),
+            },
+          ],
+          error: null,
+          lastFailedMessage: "",
+        };
+      });
     } catch (err) {
-      setError(err);
-      setLastFailedMessage(trimmed);
+      if (identityRef.current !== requestIdentity) return;
+      setChatState((prev) => ({
+        ...prev,
+        activeIdentity: requestIdentity,
+        error: err,
+        lastFailedMessage: trimmed,
+      }));
     } finally {
       setLoading(false);
     }
@@ -95,27 +148,42 @@ export default function ChatPage() {
   }
 
   async function handleDownloadAttachment(attachment) {
-    setError(null);
+    const requestIdentity = identityKey;
+    setChatState((prev) => ({
+      ...prev,
+      activeIdentity: requestIdentity,
+      error: null,
+    }));
     try {
       const urlParts = String(attachment.url || "").split("/").filter(Boolean);
       const orderId = urlParts[urlParts.length - 1];
-      const { blob, filename } = await downloadInvoice(orderId);
-      const objectUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = objectUrl;
-      anchor.download = filename;
-      anchor.click();
-      URL.revokeObjectURL(objectUrl);
+      await downloadAndSaveInvoice(orderId);
     } catch (err) {
-      setError(err);
+      if (identityRef.current !== requestIdentity) return;
+      setChatState((prev) => ({
+        ...prev,
+        activeIdentity: requestIdentity,
+        error: err,
+      }));
+    }
+  }
+
+  async function handlePaymentSuccess() {
+    try {
+      await getOrders();
+    } catch {
+      // Non-blocking refresh; payment card already displays verified state.
     }
   }
 
   function handleNewChat() {
-    setSessionId(null);
-    setMessages([]);
-    setError(null);
-    setLastFailedMessage("");
+    setChatState({
+      activeIdentity: identityKey,
+      sessionId: null,
+      messages: [],
+      error: null,
+      lastFailedMessage: "",
+    });
   }
 
   const suggestions = role === "admin" ? ADMIN_SUGGESTIONS : CUSTOMER_SUGGESTIONS;
@@ -181,11 +249,13 @@ export default function ChatPage() {
         </div>
 
         <MessageList
+          role={role}
           messages={messages}
           suggestions={suggestions}
           loading={loading}
           onSelectSuggestion={(text) => sendMessage(text)}
           onDownloadAttachment={handleDownloadAttachment}
+          onPaymentSuccess={handlePaymentSuccess}
         />
 
         {error ? (

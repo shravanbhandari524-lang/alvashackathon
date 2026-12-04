@@ -26,7 +26,16 @@ const state = {
   metrics: clone(INITIAL_MOCK_METRICS),
   audit: clone(INITIAL_MOCK_AUDIT),
   forcedError: null,
+  simulateStreamFailure: false,
 };
+
+export function setMockStreamFailure(enabled) {
+  state.simulateStreamFailure = Boolean(enabled);
+}
+
+export function isMockStreamFailure() {
+  return state.simulateStreamFailure;
+}
 
 export function setMockError(errorSpec) {
   state.forcedError = errorSpec
@@ -89,11 +98,111 @@ export async function mockSendChatMessage({ sessionId, message }, identity) {
   const lower = text.toLowerCase();
 
   if (identity.role === "admin") {
+    if (lower.includes("restock")) {
+      const approval =
+        state.approvals.find((a) => a.status === "pending" && a.kind === "bulk_restock") ||
+        state.approvals.find((a) => a.status === "pending") ||
+        null;
+      recordMockAudit(
+        identity,
+        "admin_chat_restock",
+        text.slice(0, 80),
+        "Prepared restock approval request"
+      );
+      return {
+        sessionId: activeSession,
+        reply:
+          "Bulk restock requests require owner confirmation. I have queued the restock request in the Approvals queue for your sign-off.",
+        steps: [
+          {
+            type: "tool_call",
+            name: "lookup_products_sql",
+            summary: "Matched Basmati Rice Classic 5kg (current stock: 18)",
+            at: now,
+          },
+          {
+            type: "action",
+            name: "queue_restock_approval",
+            summary: "Queued bulk_restock for explicit owner approval",
+            at: now,
+          },
+        ],
+        pendingApproval: approval,
+        paymentRequest: null,
+        attachments: [],
+      };
+    }
+
+    if (lower.includes("low") || lower.includes("stock")) {
+      const lowItems = state.products
+        .filter((p) => !p.deleted && p.stock <= p.lowStockThreshold)
+        .map((p) => `${p.name} (${p.stock} left)`)
+        .join(", ");
+      recordMockAudit(identity, "admin_chat_alerts", text.slice(0, 80), "Listed low-stock items");
+      return {
+        sessionId: activeSession,
+        reply: lowItems
+          ? `Low-stock and out-of-stock items right now: ${lowItems}.`
+          : "All active catalog items are above their low-stock thresholds.",
+        steps: [
+          {
+            type: "tool_call",
+            name: "get_low_stock_alerts",
+            summary: "Checked active catalog stock vs thresholds",
+            at: now,
+          },
+        ],
+        pendingApproval: null,
+        paymentRequest: null,
+        attachments: [],
+      };
+    }
+
+    if (lower.includes("complaint")) {
+      const openComplaints = state.complaints.filter((c) => c.status === "open");
+      const summaryText = openComplaints.length
+        ? openComplaints.map((c) => `${c.id} (${c.orderId}): ${c.subject}`).join("; ")
+        : "No open customer complaints right now.";
+      recordMockAudit(
+        identity,
+        "admin_chat_complaints",
+        text.slice(0, 80),
+        `Found ${openComplaints.length} open complaints`
+      );
+      return {
+        sessionId: activeSession,
+        reply: `Open complaints (${openComplaints.length}): ${summaryText}`,
+        steps: [
+          {
+            type: "tool_call",
+            name: "list_open_complaints",
+            summary: `Fetched ${openComplaints.length} open complaints`,
+            at: now,
+          },
+        ],
+        pendingApproval: null,
+        paymentRequest: null,
+        attachments: [],
+      };
+    }
+
+    const paidRevenue = state.orders
+      .filter((o) => o.paymentStatus === "paid")
+      .reduce((sum, o) => sum + o.totalAmount, 0);
+    const pendingOrdersCount = state.orders.filter(
+      (o) => o.paymentStatus === "pending"
+    ).length;
+    const lowCount = state.products.filter(
+      (p) => !p.deleted && p.stock <= p.lowStockThreshold
+    ).length;
+    const pendingApr = state.approvals.find((a) => a.status === "pending") || null;
+
     recordMockAudit(identity, "admin_chat", text.slice(0, 80), "Returned admin copilot response");
     return {
       sessionId: activeSession,
-      reply:
-        "Today's summary: 4 orders (INR 3,935 total), 2 pending payments, and 5 low-stock/out-of-stock SKUs (Camlin Marker: 8 left, Fevicol MR: 6 left, Toor Dal: 7 left, JK Copier A4: 0, Bru Coffee: 0). Pending owner approval APR-202 is ready for review.",
+      reply: `Today's summary: ${state.orders.length} orders (INR ${paidRevenue} paid revenue), ${pendingOrdersCount} pending payments, and ${lowCount} low-stock/out-of-stock SKUs.${
+        pendingApr ? ` Pending owner approval ${pendingApr.id} (${pendingApr.kind}) is waiting for review.` : ""
+      }`,
       steps: [
         {
           type: "tool_call",
@@ -104,11 +213,11 @@ export async function mockSendChatMessage({ sessionId, message }, identity) {
         {
           type: "tool_call",
           name: "get_low_stock_alerts",
-          summary: "Found 5 items at or below threshold",
+          summary: `Found ${lowCount} items at or below threshold`,
           at: now,
         },
       ],
-      pendingApproval: state.approvals.find((a) => a.status === "pending") || null,
+      pendingApproval: pendingApr,
       paymentRequest: null,
       attachments: [],
     };
@@ -390,8 +499,22 @@ export async function mockDownloadInvoice(orderId, identity) {
   maybeThrowForcedError();
 
   const order = state.orders.find((o) => o.id === orderId);
-  if (!order || (identity.role !== "admin" && order.userId !== identity.userId)) {
-    throw new ApiError("INVOICE_NOT_FOUND", `Invoice for ${orderId} is unavailable.`, 404);
+  if (!order) {
+    throw new ApiError("INVOICE_NOT_FOUND", `Invoice for ${orderId} was not found.`, 404);
+  }
+  if (identity.role !== "admin" && order.userId !== identity.userId) {
+    throw new ApiError(
+      "FORBIDDEN",
+      "You do not have permission to download this invoice.",
+      403
+    );
+  }
+  if (order.paymentStatus !== "paid") {
+    throw new ApiError(
+      "INVOICE_NOT_FOUND",
+      `Invoice for ${orderId} is only available after payment is verified.`,
+      404
+    );
   }
 
   const lines = [
@@ -422,17 +545,34 @@ export async function mockCreateAdminProduct(payload, identity) {
   maybeThrowForcedError();
   assertAdmin(identity);
 
-  if (!payload?.name) {
+  const name = String(payload?.name || "").trim();
+  if (!name) {
     throw new ApiError("VALIDATION_ERROR", "Product name is required.", 400);
+  }
+  if (name.toLowerCase().includes("fail")) {
+    throw new ApiError(
+      "MOCK_PRODUCT_ERROR",
+      "Simulated product creation error. Item was not added.",
+      500
+    );
+  }
+
+  const unitPrice = Number(payload.unitPrice);
+  const stock = Number(payload.stock ?? 0);
+  if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+    throw new ApiError("VALIDATION_ERROR", "Unit price must be 0 or greater.", 400);
+  }
+  if (!Number.isInteger(stock) || stock < 0) {
+    throw new ApiError("VALIDATION_ERROR", "Initial stock must be a non-negative integer.", 400);
   }
 
   const created = {
     id: `prod-${String(state.products.length + 1).padStart(3, "0")}`,
-    name: String(payload.name),
-    unit: String(payload.unit || "unit"),
-    unitPrice: Number(payload.unitPrice || 0),
-    stock: Number(payload.stock || 0),
-    inStock: Number(payload.stock || 0) > 0,
+    name,
+    unit: String(payload.unit || "unit").trim() || "unit",
+    unitPrice,
+    stock,
+    inStock: stock > 0,
     lowStockThreshold: Number(payload.lowStockThreshold || 10),
     deleted: false,
   };
@@ -451,8 +591,30 @@ export async function mockUpdateAdminProduct(id, patch, identity) {
     throw new ApiError("NOT_FOUND", `Product ${id} not found.`, 404);
   }
 
-  if (patch.name !== undefined) product.name = String(patch.name);
-  if (patch.unitPrice !== undefined) product.unitPrice = Number(patch.unitPrice);
+  if (patch.name !== undefined) {
+    const nextName = String(patch.name).trim();
+    if (!nextName) {
+      throw new ApiError("VALIDATION_ERROR", "Product name cannot be empty.", 400);
+    }
+    if (nextName.toLowerCase().includes("fail")) {
+      throw new ApiError(
+        "MOCK_PRODUCT_ERROR",
+        "Simulated product update error. Changes were not saved.",
+        500
+      );
+    }
+  }
+
+  if (patch.unitPrice !== undefined) {
+    const nextPrice = Number(patch.unitPrice);
+    if (!Number.isFinite(nextPrice) || nextPrice < 0) {
+      throw new ApiError("VALIDATION_ERROR", "Unit price must be 0 or greater.", 400);
+    }
+    product.unitPrice = nextPrice;
+  }
+
+  if (patch.name !== undefined) product.name = String(patch.name).trim();
+  if (patch.unit !== undefined) product.unit = String(patch.unit).trim() || product.unit;
   if (patch.stock !== undefined) {
     product.stock = Number(patch.stock);
     product.inStock = product.stock > 0;
@@ -482,8 +644,15 @@ export async function mockRestockProduct({ productId, quantity }, identity) {
   assertAdmin(identity);
 
   const qty = Number(quantity);
-  if (!productId || !Number.isFinite(qty) || qty <= 0) {
-    throw new ApiError("VALIDATION_ERROR", "Positive restock quantity is required.", 400);
+  if (!productId || !Number.isInteger(qty) || qty <= 0) {
+    throw new ApiError("VALIDATION_ERROR", "Positive integer restock quantity is required.", 400);
+  }
+  if (qty === 999) {
+    throw new ApiError(
+      "MOCK_RESTOCK_ERROR",
+      "Simulated restock failure (quantity 999). Stock was not updated.",
+      503
+    );
   }
 
   const product = state.products.find((p) => p.id === productId && !p.deleted);
@@ -527,8 +696,16 @@ export async function mockReplyToComplaint(id, { message }, identity) {
   maybeThrowForcedError();
   assertAdmin(identity);
 
-  if (!message || !String(message).trim()) {
+  const trimmed = String(message || "").trim();
+  if (!trimmed) {
     throw new ApiError("VALIDATION_ERROR", "Reply message cannot be empty.", 400);
+  }
+  if (trimmed.toLowerCase().includes("simulate error")) {
+    throw new ApiError(
+      "MOCK_REPLY_ERROR",
+      "Simulated complaint reply failure. Reply was not sent.",
+      503
+    );
   }
 
   const complaint = state.complaints.find((c) => c.id === id);
@@ -537,7 +714,7 @@ export async function mockReplyToComplaint(id, { message }, identity) {
   }
 
   complaint.replies.push({
-    message: String(message).trim(),
+    message: trimmed,
     at: new Date().toISOString(),
   });
   complaint.status = "replied";
@@ -568,13 +745,25 @@ export async function mockDecideApproval(id, { decision, note }, identity) {
     throw new ApiError("VALIDATION_ERROR", "Decision must be 'approve' or 'reject'.", 400);
   }
 
+  const trimmedNote = String(note || "").trim();
+  if (decision === "reject" && !trimmedNote) {
+    throw new ApiError("VALIDATION_ERROR", "A rejection note is required.", 400);
+  }
+  if (trimmedNote.toLowerCase().includes("simulate error")) {
+    throw new ApiError(
+      "MOCK_DECISION_ERROR",
+      "Simulated approval decision error. Approval status was not changed.",
+      503
+    );
+  }
+
   const approval = state.approvals.find((a) => a.id === id);
   if (!approval) {
     throw new ApiError("NOT_FOUND", `Approval ${id} not found.`, 404);
   }
 
   approval.status = decision === "approve" ? "approved" : "rejected";
-  approval.note = note || "";
+  approval.note = trimmedNote;
   approval.decidedAt = new Date().toISOString();
 
   if (approval.kind === "return_request" && approval.details?.returnId) {
@@ -588,10 +777,61 @@ export async function mockDecideApproval(id, { decision, note }, identity) {
   return clone(approval);
 }
 
+function getTodayISTDate() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+const HISTORICAL_SUMMARIES = {
+  "2026-12-03": {
+    orders: 6,
+    revenue: 6420,
+    currency: "INR",
+    complaints: 1,
+    returns: 0,
+    pendingPayments: 1,
+    lowStock: 4,
+  },
+  "2026-12-02": {
+    orders: 5,
+    revenue: 4890,
+    currency: "INR",
+    complaints: 0,
+    returns: 1,
+    pendingPayments: 0,
+    lowStock: 3,
+  },
+};
+
 export async function mockGetAdminSummary(date = "", identity) {
   await delay(170);
   maybeThrowForcedError();
   assertAdmin(identity);
+
+  const todayIST = getTodayISTDate();
+  const targetDate = date || todayIST;
+
+  if (targetDate !== todayIST) {
+    const preset = HISTORICAL_SUMMARIES[targetDate];
+    if (preset) {
+      return { date: targetDate, ...clone(preset) };
+    }
+    const dayNum = Number(targetDate.slice(-2)) || 1;
+    return {
+      date: targetDate,
+      orders: (dayNum % 5) + 1,
+      revenue: ((dayNum % 5) + 1) * 850,
+      currency: "INR",
+      complaints: dayNum % 2,
+      returns: dayNum % 3 === 0 ? 1 : 0,
+      pendingPayments: dayNum % 2,
+      lowStock: 3,
+    };
+  }
 
   const lowStockCount = state.products.filter(
     (p) => !p.deleted && p.stock <= p.lowStockThreshold
@@ -601,7 +841,7 @@ export async function mockGetAdminSummary(date = "", identity) {
     .reduce((sum, o) => sum + o.totalAmount, 0);
 
   return {
-    date: date || new Date().toISOString().slice(0, 10),
+    date: targetDate,
     orders: state.orders.length,
     revenue,
     currency: "INR",
@@ -626,6 +866,41 @@ export async function mockGetAdminAudit(limit = 50, identity) {
   return clone(state.audit.slice(0, Number(limit) || 50));
 }
 
+const SIMULATED_STREAM_EVENTS = [
+  {
+    action: "lookup_products_sql",
+    role: "customer",
+    actor: "cust-meena-001",
+    inputSummary: "query='Basmati Rice 5kg'",
+    outputSummary: "Returned 1 SKU (INR 540, stock 18)",
+    status: "success",
+  },
+  {
+    action: "low_stock_check",
+    role: "admin",
+    actor: "admin-asha-001",
+    inputSummary: "threshold <= lowStockThreshold",
+    outputSummary: "Flagged 5 SKUs needing restock",
+    status: "pending_approval",
+  },
+  {
+    action: "rag_policy_search",
+    role: "customer",
+    actor: "cust-kiran-002",
+    inputSummary: "damaged notebook return policy",
+    outputSummary: "Matched policy section 2.1 -> escalated",
+    status: "escalated",
+  },
+  {
+    action: "payment_webhook_check",
+    role: "customer",
+    actor: "razorpay_webhook",
+    inputSummary: "verify signature for ORD-1002",
+    outputSummary: "Awaiting customer UPI confirmation",
+    status: "success",
+  },
+];
+
 export function mockSubscribeAdminEvents({ onEvent, onError, onOpen }, identity) {
   if (!identity || identity.role !== "admin") {
     const err = new ApiError("FORBIDDEN", "Admin role is required for live audit stream.", 403);
@@ -633,20 +908,50 @@ export function mockSubscribeAdminEvents({ onEvent, onError, onOpen }, identity)
     return () => {};
   }
 
+  if (state.simulateStreamFailure) {
+    const timer = setTimeout(() => {
+      if (onError) {
+        onError(
+          new ApiError(
+            "MOCK_STREAM_ERROR",
+            "Simulated SSE connection failure. Reconnecting / falling back to polling.",
+            503
+          )
+        );
+      }
+    }, 150);
+    return () => clearTimeout(timer);
+  }
+
   let closed = false;
+  let seq = 0;
   if (onOpen) onOpen();
 
   const timer = setInterval(() => {
     if (closed) return;
-    const event = recordMockAudit(
-      identity,
-      "heartbeat_check",
-      "live_stream",
-      "Stock & payment queues nominal",
-      "success"
-    );
-    if (onEvent) onEvent(clone(event));
-  }, 6000);
+    if (state.simulateStreamFailure) {
+      if (onError) {
+        onError(
+          new ApiError("MOCK_STREAM_ERROR", "Simulated SSE stream drop.", 503)
+        );
+      }
+      return;
+    }
+    const sample = SIMULATED_STREAM_EVENTS[seq % SIMULATED_STREAM_EVENTS.length];
+    seq += 1;
+    const entry = {
+      id: `AUD-${Date.now()}-${seq}`,
+      timestamp: new Date().toISOString(),
+      actor: sample.actor,
+      role: sample.role,
+      action: sample.action,
+      inputSummary: sample.inputSummary,
+      outputSummary: sample.outputSummary,
+      status: sample.status,
+    };
+    state.audit.unshift(entry);
+    if (onEvent) onEvent(clone(entry));
+  }, 4500);
 
   return () => {
     closed = true;

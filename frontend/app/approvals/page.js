@@ -3,20 +3,30 @@
 import { useEffect, useState } from "react";
 import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
-import Loading from "@/components/Loading";
+import ApprovalsList from "@/components/admin/ApprovalsList";
+import DecisionDialog from "@/components/admin/DecisionDialog";
 import { decideApproval, getAdminApprovals } from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 
 export default function ApprovalsPage() {
   const { role, userId } = useRole();
+  const identityKey = `${role}:${userId}`;
   const [refreshTick, setRefreshTick] = useState(0);
   const [state, setState] = useState({
+    key: identityKey,
     loading: true,
     approvals: [],
     error: null,
   });
-  const [actionError, setActionError] = useState(null);
-  const [notes, setNotes] = useState({});
+  const [dialogState, setDialogState] = useState(null); // null | { approval, decision }
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
+  const [bannerNotice, setBannerNotice] = useState("");
+
+  const isIdentityMatched = state.key === identityKey;
+  const viewLoading = !isIdentityMatched || state.loading;
+  const viewApprovals = isIdentityMatched ? state.approvals : [];
+  const viewError = isIdentityMatched ? state.error : null;
 
   useEffect(() => {
     if (role !== "admin") return undefined;
@@ -26,6 +36,7 @@ export default function ApprovalsPage() {
       .then((data) => {
         if (!active) return;
         setState({
+          key: identityKey,
           loading: false,
           approvals: Array.isArray(data) ? data : [],
           error: null,
@@ -34,6 +45,7 @@ export default function ApprovalsPage() {
       .catch((err) => {
         if (!active) return;
         setState({
+          key: identityKey,
           loading: false,
           approvals: [],
           error: err,
@@ -43,109 +55,126 @@ export default function ApprovalsPage() {
     return () => {
       active = false;
     };
-  }, [role, userId, refreshTick]);
+  }, [role, identityKey, refreshTick]);
 
   function reloadApprovals() {
-    setActionError(null);
-    setState((prev) => ({ ...prev, loading: true, error: null }));
+    setState({ key: identityKey, loading: true, approvals: [], error: null });
     setRefreshTick((n) => n + 1);
   }
 
-  async function handleDecision(id, decision) {
-    setActionError(null);
+  async function handleConfirmDecision({ id, decision, note }) {
+    if (submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+
     try {
-      await decideApproval(id, { decision, note: notes[id] || "" });
+      const updated = await decideApproval(id, { decision, note });
+      setDialogState(null);
+      setBannerNotice(`Approval ${updated.id} marked ${updated.status}.`);
       reloadApprovals();
     } catch (err) {
-      setActionError(err);
+      setSubmitError(err);
+    } finally {
+      setSubmitting(false);
     }
   }
 
-  const displayedError = actionError || state.error;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-white p-4">
+  if (role !== "admin") {
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900">Owner Approvals</h1>
-          <p className="text-xs text-slate-500">
-            Returns, price overrides, and bulk restocks requiring owner sign-off.
+          <h1 className="text-2xl font-semibold tracking-tight text-on-surface">
+            Owner Approvals
+          </h1>
+          <p className="mt-1 text-sm text-on-surface-variant">
+            Admin only — review return requests, price changes, and bulk restocks.
           </p>
         </div>
-        {role === "admin" ? (
+
+        <Empty
+          title="Admin only"
+          description="Switch the role selector in the top bar to Admin to review and decide pending approvals."
+        />
+      </div>
+    );
+  }
+
+  const pendingCount = viewApprovals.filter((a) => a.status === "pending").length;
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <section className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-on-surface">
+            Owner Approvals
+          </h1>
+          <span className="inline-flex items-center rounded-lg border border-tertiary/20 bg-tertiary-fixed px-2.5 py-0.5 text-xs font-medium tabular-nums text-tertiary">
+            {pendingCount} Pending
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setBannerNotice("");
+            reloadApprovals();
+          }}
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3.5 py-2 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low"
+        >
+          Refresh
+        </button>
+      </section>
+
+      {bannerNotice ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-secondary-container/60 px-4 py-2.5 text-sm text-on-secondary-container"
+        >
+          <span>{bannerNotice}</span>
           <button
             type="button"
-            onClick={reloadApprovals}
-            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100"
+            onClick={() => setBannerNotice("")}
+            className="text-xs font-medium underline"
           >
-            Refresh
+            Dismiss
           </button>
-        ) : null}
-      </div>
-
-      {role !== "admin" ? (
-        <Empty
-          title="Admin role required"
-          description="Switch the role selector in the top bar to Admin to manage approvals."
-        />
-      ) : state.loading ? (
-        <Loading label="Loading approvals..." />
-      ) : displayedError ? (
-        <ErrorState error={displayedError} onRetry={reloadApprovals} />
-      ) : state.approvals.length === 0 ? (
-        <Empty
-          title="No approval requests"
-          description="All pending approvals have been resolved."
-        />
-      ) : (
-        <div className="space-y-3">
-          {state.approvals.map((item) => (
-            <div
-              key={item.id}
-              className="rounded border border-slate-200 bg-white p-4 text-sm"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-slate-900">
-                  {item.id} — {item.kind}
-                </span>
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
-                  {item.status}
-                </span>
-              </div>
-              <pre className="mt-2 overflow-x-auto rounded bg-slate-50 p-2 text-xs text-slate-700">
-                {JSON.stringify(item.details, null, 2)}
-              </pre>
-              {item.status === "pending" ? (
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    value={notes[item.id] || ""}
-                    onChange={(e) =>
-                      setNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
-                    }
-                    placeholder="Optional owner note..."
-                    className="flex-1 rounded border border-slate-300 px-2.5 py-1 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleDecision(item.id, "approve")}
-                    className="rounded bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800"
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDecision(item.id, "reject")}
-                    className="rounded border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
-                  >
-                    Reject
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          ))}
         </div>
-      )}
+      ) : null}
+
+      {viewError ? (
+        <ErrorState error={viewError} onRetry={reloadApprovals} />
+      ) : null}
+
+      <ApprovalsList
+        approvals={viewApprovals}
+        loading={viewLoading}
+        error={viewError}
+        onRetry={reloadApprovals}
+        onApprove={(approval) => {
+          setSubmitError(null);
+          setDialogState({ approval, decision: "approve" });
+        }}
+        onReject={(approval) => {
+          setSubmitError(null);
+          setDialogState({ approval, decision: "reject" });
+        }}
+      />
+
+      {dialogState ? (
+        <DecisionDialog
+          approval={dialogState.approval}
+          decision={dialogState.decision}
+          loading={submitting}
+          error={submitError}
+          onConfirm={handleConfirmDecision}
+          onCancel={() => {
+            if (!submitting) {
+              setDialogState(null);
+              setSubmitError(null);
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

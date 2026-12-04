@@ -1,51 +1,122 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import ErrorState from "@/components/ErrorState";
+import InvoiceButton from "@/components/orders/InvoiceButton";
+import MockCheckoutDialog from "@/components/orders/MockCheckoutDialog";
+import PayButton from "@/components/orders/PayButton";
+import { formatPaymentRequestAmount } from "@/lib/money";
+import { useCheckout } from "@/lib/useCheckout";
 
-function formatRupees(amount, currency = "INR") {
-  const numericAmount = Number(amount);
-  if (!Number.isFinite(numericAmount)) {
-    return `${currency} ${amount}`;
-  }
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: currency || "INR",
-    minimumFractionDigits: 2,
-  }).format(numericAmount);
-}
-
-export default function PaymentRequestCard({ paymentRequest }) {
-  const [placeholderNotice, setPlaceholderNotice] = useState(false);
+export default function PaymentRequestCard({
+  paymentRequest,
+  onPaymentSuccess = null,
+}) {
+  const {
+    checkoutStatus,
+    paidOrderId,
+    checkoutError,
+    checkoutNotice,
+    mockDialog,
+    isProcessing,
+    startCheckout,
+    handleMockSuccess,
+    handleMockFail,
+    handleMockClose,
+    clearCheckoutState,
+  } = useCheckout({
+    onSuccess: async (verified) => {
+      if (onPaymentSuccess) {
+        await onPaymentSuccess(verified);
+      }
+    },
+  });
 
   if (!paymentRequest) return null;
 
+  const isPaid =
+    checkoutStatus === "paid" && paidOrderId === paymentRequest.orderId;
+
   return (
-    <div className="rounded-lg bg-surface-container-low p-3.5">
+    <div className="space-y-3 rounded-lg bg-surface-container-low p-3.5">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-on-surface-variant">
-            Payment Request · {paymentRequest.orderId}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-on-surface-variant">
+              Payment Request ·{" "}
+              <Link
+                href={`/orders/${encodeURIComponent(paymentRequest.orderId)}`}
+                className="text-primary hover:underline"
+              >
+                {paymentRequest.orderId}
+              </Link>
+            </span>
+            {isPaid ? (
+              <span className="rounded-full bg-secondary-container px-2 py-0.5 text-xs font-medium text-on-secondary-container">
+                Paid
+              </span>
+            ) : null}
+          </div>
           <span className="text-xl font-semibold tracking-tight tabular-nums text-on-surface">
-            {formatRupees(paymentRequest.amount, paymentRequest.currency)}
+            {formatPaymentRequestAmount(
+              paymentRequest.amount,
+              paymentRequest.currency
+            )}
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setPlaceholderNotice(true)}
-          title="Payment checkout placeholder until F3"
-          className="min-h-10 shrink-0 rounded-lg border border-primary-container bg-primary-container px-4 py-2 text-center text-sm font-medium text-on-primary transition-colors hover:border-primary hover:bg-primary"
-        >
-          Pay now
-        </button>
+        {isPaid ? (
+          <InvoiceButton
+            orderId={paymentRequest.orderId}
+            label="Download Invoice"
+          />
+        ) : (
+          <PayButton
+            onPay={() => startCheckout(paymentRequest.orderId)}
+            isProcessing={isProcessing}
+            disabled={isProcessing}
+          />
+        )}
       </div>
 
-      <p className="mt-2 text-xs text-on-surface-variant">
-        {placeholderNotice
-          ? "Placeholder: Razorpay test checkout will be connected in task F3."
-          : "Checkout placeholder (Razorpay integration coming in F3)."}
-      </p>
+      {!isPaid ? (
+        <p className="text-xs text-on-surface-variant">
+          Test UPI: <span className="font-mono text-on-surface">success@razorpay</span>{" "}
+          succeeds ·{" "}
+          <span className="font-mono text-on-surface">failure@razorpay</span> fails
+        </p>
+      ) : null}
+
+      {checkoutNotice && !checkoutError ? (
+        <p
+          role="status"
+          className={`text-xs ${
+            isPaid
+              ? "font-medium text-primary"
+              : "text-on-surface-variant"
+          }`}
+        >
+          {checkoutNotice}
+        </p>
+      ) : null}
+
+      {checkoutError ? (
+        <ErrorState
+          error={checkoutError}
+          onRetry={() => {
+            clearCheckoutState();
+            startCheckout(paymentRequest.orderId);
+          }}
+        />
+      ) : null}
+
+      <MockCheckoutDialog
+        dialog={mockDialog}
+        disabled={checkoutStatus === "verifying"}
+        onSuccess={handleMockSuccess}
+        onFail={handleMockFail}
+        onClose={handleMockClose}
+      />
     </div>
   );
 }

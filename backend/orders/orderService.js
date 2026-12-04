@@ -1,0 +1,367 @@
+import supabase from "../db/db.js";
+import { runExternal } from "../db/query.js";
+import { logEvent } from "../audit/logger.js";
+import { AppError } from "../middleware/error.middleware.js";
+
+const DEFAULT_GST_RATE = 0.05;
+
+export function isOrdersTableMissing(error) {
+  if (!error) return false;
+  return (
+    error.code === "42P01" ||
+    error.code === "PGRST205" ||
+    error.code === "PGRST202" ||
+    /orders|complete_order_payment/i.test(error.message || "")
+  );
+}
+
+function roundMoney(n) {
+  return Number(Number(n).toFixed(2));
+}
+
+export function mapOrderRow(row) {
+  const items = Array.isArray(row.items) ? row.items : [];
+  return {
+    id: row.id,
+    userId: row.user_id ?? null,
+    customerName: row.customer_name ?? null,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    subtotal: Number(row.subtotal ?? 0),
+    gstAmount: Number(row.gst_amount ?? 0),
+    totalAmount: Number(row.total_amount ?? 0),
+    currency: row.currency || "INR",
+    razorpayOrderId: row.razorpay_order_id ?? null,
+    razorpayPaymentId: row.razorpay_payment_id ?? null,
+    invoiceNumber: row.invoice_number ?? null,
+    paidAt: row.paid_at ?? null,
+    items,
+    createdAt: String(row.created_at),
+  };
+}
+
+export function mapLegacyTransactionRow(row) {
+  const qty = Number(row.qty ?? 0);
+  const unitPrice = Number(row.rate ?? 0);
+  const lineTotal = roundMoney(qty * unitPrice);
+  const product = row.products || null;
+
+  return {
+    id: row.id,
+    userId: row.user_id ?? null,
+    customerName: row.customer_name ?? null,
+    status: row.status ?? "recorded",
+    paymentStatus: row.payment_status ?? "pending",
+    subtotal: lineTotal,
+    gstAmount: 0,
+    totalAmount: lineTotal,
+    currency: "INR",
+    razorpayOrderId: null,
+    razorpayPaymentId: null,
+    invoiceNumber: null,
+    paidAt: null,
+    items: [
+      {
+        productId: row.product_id ?? null,
+        productName: product?.name || "Unknown item",
+        unit: product?.unit ?? null,
+        quantity: qty,
+        unitPrice,
+        lineTotal,
+      },
+    ],
+    createdAt: String(row.created_at),
+  };
+}
+
+/**
+ * Create a new order with stock validation, locked unit prices, GST, and
+ * status 'pending_payment'. Does not decrement stock until payment is verified.
+ */
+export async function createOrder({
+  userId,
+  customerName = null,
+  items,
+  gstRate = DEFAULT_GST_RATE,
+}) {
+  if (!userId) {
+    throw new AppError(401, "UNAUTHORIZED", "userId is required to create an order");
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new AppError(400, "VALIDATION_ERROR", "At least one item is required");
+  }
+
+  // Merge duplicate productIds so stock checks cover cumulative quantity
+  const qtyByProduct = new Map();
+  for (const item of items) {
+    const prev = qtyByProduct.get(item.productId) || 0;
+    qtyByProduct.set(item.productId, prev + Number(item.quantity));
+  }
+  const productIds = [...qtyByProduct.keys()];
+
+  const { data: products, error: pErr } = await runExternal(
+    () => supabase.from("products").select("*").in("id", productIds),
+    { label: "supabase:create_order_products" },
+  );
+  if (pErr) {
+    throw new AppError(502, "DB_ERROR", `Failed to load products: ${pErr.message}`);
+  }
+
+  const productById = new Map((products || []).map((p) => [p.id, p]));
+  const lockedItems = [];
+  let subtotal = 0;
+
+  for (const [productId, quantity] of qtyByProduct.entries()) {
+    const prod = productById.get(productId);
+    if (!prod || prod.is_deleted === true || prod.deleted_at) {
+      throw new AppError(
+        404,
+        "PRODUCT_NOT_FOUND",
+        `Product '${productId}' was not found or is unavailable`,
+      );
+    }
+
+    const stock = Number(prod.current_stock ?? 0);
+    if (stock < quantity) {
+      throw new AppError(
+        409,
+        "INSUFFICIENT_STOCK",
+        stock <= 0
+          ? `'${prod.name}' is currently out of stock`
+          : `Only ${stock} ${prod.unit || "units"} of '${prod.name}' available (requested ${quantity})`,
+      );
+    }
+
+    const rawPrice = prod.unit_price ?? prod.price;
+    const unitPrice = Number(rawPrice);
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+      throw new AppError(
+        400,
+        "PRODUCT_PRICE_MISSING",
+        `Product '${prod.name}' does not have a valid unit price configured`,
+      );
+    }
+
+    const lineTotal = roundMoney(unitPrice * quantity);
+    subtotal = roundMoney(subtotal + lineTotal);
+
+    lockedItems.push({
+      productId: prod.id,
+      productName: prod.name,
+      unit: prod.unit ?? null,
+      quantity,
+      unitPrice,
+      lineTotal,
+    });
+  }
+
+  const gstAmount = roundMoney(subtotal * gstRate);
+  const totalAmount = roundMoney(subtotal + gstAmount);
+
+  let resolvedCustomerName = customerName;
+  if (!resolvedCustomerName) {
+    const { data: userRow } = await runExternal(
+      () =>
+        supabase
+          .from("users")
+          .select("owner_name, business_name")
+          .eq("id", userId)
+          .maybeSingle(),
+      { label: "supabase:create_order_user" },
+    );
+    resolvedCustomerName =
+      userRow?.owner_name || userRow?.business_name || "Customer";
+  }
+
+  const { data: inserted, error: insErr } = await runExternal(
+    () =>
+      supabase
+        .from("orders")
+        .insert({
+          user_id: userId,
+          customer_name: resolvedCustomerName,
+          status: "pending_payment",
+          payment_status: "pending",
+          subtotal,
+          gst_amount: gstAmount,
+          total_amount: totalAmount,
+          currency: "INR",
+          items: lockedItems,
+        })
+        .select()
+        .single(),
+    { label: "supabase:create_order_insert" },
+  );
+
+  if (insErr) {
+    if (isOrdersTableMissing(insErr)) {
+      throw new AppError(
+        503,
+        "ORDERS_SCHEMA_MISSING",
+        "Orders table does not exist in Supabase yet. Apply backend/sql/proposed/b4_orders_and_atomic_stock.sql first.",
+      );
+    }
+    throw new AppError(502, "DB_ERROR", `Failed to create order: ${insErr.message}`);
+  }
+
+  const order = mapOrderRow(inserted);
+
+  await logEvent({
+    actor: userId,
+    role: "customer",
+    action: "order:create",
+    source: "orderService",
+    input: { items: lockedItems },
+    output: { orderId: order.id, totalAmount: order.totalAmount, status: order.status },
+    status: "ok",
+  });
+
+  return order;
+}
+
+/** Recheck current stock for every item on an existing order before payment. */
+export async function recheckOrderStock(order) {
+  const items = Array.isArray(order?.items) ? order.items : [];
+  if (items.length === 0) {
+    throw new AppError(400, "INVALID_ORDER", "Order has no items");
+  }
+
+  const productIds = [...new Set(items.map((i) => i.productId).filter(Boolean))];
+  const { data: products, error } = await runExternal(
+    () => supabase.from("products").select("*").in("id", productIds),
+    { label: "supabase:recheck_stock" },
+  );
+  if (error) {
+    throw new AppError(502, "DB_ERROR", `Stock recheck failed: ${error.message}`);
+  }
+
+  const byId = new Map((products || []).map((p) => [p.id, p]));
+  for (const item of items) {
+    const prod = byId.get(item.productId);
+    if (!prod || prod.is_deleted === true || prod.deleted_at) {
+      throw new AppError(
+        409,
+        "PRODUCT_UNAVAILABLE",
+        `'${item.productName}' is no longer available`,
+      );
+    }
+    const available = Number(prod.current_stock ?? 0);
+    if (available < Number(item.quantity)) {
+      throw new AppError(
+        409,
+        "INSUFFICIENT_STOCK",
+        `Insufficient stock for '${prod.name}': ${available} left, ${item.quantity} ordered`,
+      );
+    }
+  }
+}
+
+export function assertOrderScope(auth) {
+  if (auth.role === "customer") {
+    if (!auth.userId) {
+      throw new AppError(401, "UNAUTHORIZED", "Customer requests require userId");
+    }
+  } else if (auth.role !== "admin") {
+    throw new AppError(403, "FORBIDDEN", "Invalid role for order access");
+  }
+}
+
+export async function listOrdersScoped(auth, limit = 50) {
+  assertOrderScope(auth);
+
+  // Query orders table (if applied) and unlinked legacy transactions
+  const [ordersRes, txRes] = await Promise.all([
+    runExternal(() => {
+      let q = supabase
+        .from("orders")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (auth.role === "customer") q = q.eq("user_id", auth.userId);
+      return q;
+    }, { label: "supabase:list_orders_table" }),
+    runExternal(() => {
+      let q = supabase
+        .from("transactions")
+        .select("*, products(id, name, unit)")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (auth.role === "customer") q = q.eq("user_id", auth.userId);
+      return q;
+    }, { label: "supabase:list_legacy_transactions" }),
+  ]);
+
+  const orders = [];
+  if (ordersRes.error) {
+    if (!isOrdersTableMissing(ordersRes.error)) {
+      throw new AppError(502, "DB_ERROR", `Failed to list orders: ${ordersRes.error.message}`);
+    }
+  } else {
+    for (const row of ordersRes.data || []) {
+      orders.push(mapOrderRow(row));
+    }
+  }
+
+  if (txRes.error) {
+    throw new AppError(502, "DB_ERROR", `Failed to list transactions: ${txRes.error.message}`);
+  }
+  for (const row of txRes.data || []) {
+    if (!row.order_id) {
+      orders.push(mapLegacyTransactionRow(row));
+    }
+  }
+
+  return orders
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, limit);
+}
+
+export async function getOrderByIdScoped(orderId, auth) {
+  assertOrderScope(auth);
+
+  const { data: orderRow, error: oErr } = await runExternal(
+    () => supabase.from("orders").select("*").eq("id", orderId).maybeSingle(),
+    { label: "supabase:get_order_row" },
+  );
+
+  if (oErr && !isOrdersTableMissing(oErr)) {
+    throw new AppError(502, "DB_ERROR", `Failed to fetch order: ${oErr.message}`);
+  }
+
+  if (orderRow) {
+    if (auth.role === "customer" && orderRow.user_id !== auth.userId) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "You do not have permission to view this order",
+      );
+    }
+    return mapOrderRow(orderRow);
+  }
+
+  // Fallback to legacy transactions table (for B2 seeded rows)
+  const { data: txRow, error: txErr } = await runExternal(
+    () =>
+      supabase
+        .from("transactions")
+        .select("*, products(id, name, unit)")
+        .eq("id", orderId)
+        .maybeSingle(),
+    { label: "supabase:get_legacy_transaction" },
+  );
+
+  if (txErr) {
+    throw new AppError(502, "DB_ERROR", `Failed to fetch order: ${txErr.message}`);
+  }
+  if (!txRow) {
+    throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+  }
+  if (auth.role === "customer" && txRow.user_id !== auth.userId) {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "You do not have permission to view this order",
+    );
+  }
+  return mapLegacyTransactionRow(txRow);
+}

@@ -4,50 +4,68 @@ Next.js (App Router, JavaScript) + Tailwind CSS frontend for the Indian SMB AI O
 
 ## Structure
 
-- `app/` — App Router routes (`/`, `/chat`, `/orders`, `/dashboard`, `/approvals`, `/audit`)
-- `components/` — App shell, role switcher, and shared `Loading`, `Empty`, and `ErrorState` components
-- `lib/api.js` — Single gateway for all backend REST and SSE calls (`x-role` and `x-user-id` headers, timeout, limited retry, normalised `{ code, message }` errors)
+- `app/` — App Router routes (`/`, `/chat`, `/orders`, `/orders/[id]`, `/dashboard`, `/approvals`, `/audit`)
+- `components/` — App shell, mode banner, role/user switcher, chat, orders, admin UI, and shared `Loading`, `Empty`, and `ErrorState` components
+- `lib/api.js` — Single gateway for all backend REST and SSE calls (`x-role` and `x-user-id` headers, hard timeout across retries, SSE connection timeout, response normalization, normalised `{ code, message }` errors)
 - `lib/mocks/` — Mock data and handlers used when `NEXT_PUBLIC_USE_MOCKS=true`
-- `lib/role-context.js` — React context holding active role (`customer` / `admin`) and `x-user-id`
+- `lib/role-context.js` — React context holding active role (`customer` / `admin`) and `x-user-id` (uses real Supabase user UUIDs when mocks are off, mock IDs when mocks are on)
 
-## How to Run
+## Running Backend + Frontend Together
 
-1. Install dependencies:
+### 1. Start the Backend (port `8080`)
+
+Ensure `backend/.env` is configured (see `backend/.env.example`), then run:
+
+```bash
+cd backend
+npm install
+npm start        # or `npm run dev` for nodemon
+```
+
+Verify health:
+
+```bash
+curl http://localhost:8080/api/health
+```
+
+### 2. Configure & Start the Frontend (port `3000`)
 
 ```bash
 cd frontend
 npm install
-```
-
-2. Configure environment variables by copying `.env.example` to `.env.local`:
-
-```bash
 cp .env.example .env.local
 ```
 
-Set the variables in `.env.local`:
-- For **mock mode** (no backend required):
-  - `NEXT_PUBLIC_USE_MOCKS=true`
-  - `NEXT_PUBLIC_API_BASE_URL=http://localhost:3001`
-- For **live backend mode**:
-  - `NEXT_PUBLIC_USE_MOCKS=false`
-  - `NEXT_PUBLIC_API_BASE_URL=http://localhost:3001`
+Edit `frontend/.env.local`:
 
-3. Start the development server:
+- **Live backend mode:**
+  ```env
+  NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+  NEXT_PUBLIC_USE_MOCKS=false
+  ```
+- **Mock mode (no backend required):**
+  ```env
+  NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+  NEXT_PUBLIC_USE_MOCKS=true
+  ```
+
+Start the dev server:
 
 ```bash
 npm run dev
 ```
 
-Or run in mock mode inline without `.env.local`:
+Or launch mock mode without editing `.env.local`:
 
 ```bash
 NEXT_PUBLIC_USE_MOCKS=true npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser. Use the Role Switcher in the top bar to toggle between `Customer` (`/chat`, `/orders`) and `Admin` (`/dashboard`, `/chat`, `/approvals`, `/audit`).
+Open [http://localhost:3000](http://localhost:3000). A banner at the top of every page clearly shows either `Mock mode` or `Live mode (http://localhost:8080)`.
 
-## Verification
+## Verification & Scripts
 
 - `npm run lint` — ESLint checks
 - `npm run build` — Production Next.js build check
+- `node scripts/contract-check.mjs` — Probes every section 7 endpoint for both roles against the running backend and outputs a field/route mismatch table
+- `node scripts/smoke.mjs` — Checks `/api/health`, customer & admin reads, and `POST /api/chat`

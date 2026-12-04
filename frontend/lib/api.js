@@ -1,6 +1,7 @@
 import { ApiError, toErrorInfo } from "./errors.js";
 import { MOCK_USERS } from "./mocks/data.js";
 import {
+  isMockStreamFailure,
   mockCreateAdminProduct,
   mockCreatePayment,
   mockDecideApproval,
@@ -23,11 +24,14 @@ import {
   mockSubscribeAdminEvents,
   mockUpdateAdminProduct,
   mockVerifyPayment,
+  setMockStreamFailure,
 } from "./mocks/handlers.js";
 
-const DEFAULT_TIMEOUT_MS = 10000;
-const DEFAULT_MAX_RETRIES = 2;
+const DEFAULT_TIMEOUT_MS = 4500;
+const DEFAULT_TOTAL_TIMEOUT_MS = 8500;
+const DEFAULT_MAX_RETRIES = 1;
 const RETRY_DELAY_MS = 300;
+const STREAM_CONNECT_TIMEOUT_MS = 5000;
 const RETRYABLE_STATUSES = new Set([408, 429, 502, 503, 504]);
 
 const defaultCustomer = MOCK_USERS.find((u) => u.role === "customer") || MOCK_USERS[0];
@@ -57,6 +61,10 @@ function getBaseUrl() {
   return raw.replace(/\/+$/, "");
 }
 
+export function getApiBaseUrl() {
+  return getBaseUrl();
+}
+
 function buildHeaders(extraHeaders = {}, identityOverride = null) {
   const identity = identityOverride || currentIdentity;
   return {
@@ -76,11 +84,34 @@ async function parseErrorResponse(response) {
     const contentType = response.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
       body = await response.json();
+    } else if (contentType.includes("text/html")) {
+      body = {
+        code: `HTTP_${response.status}`,
+        message: !getBaseUrl()
+          ? "Backend URL is not configured. Set NEXT_PUBLIC_API_BASE_URL in frontend/.env.local or enable NEXT_PUBLIC_USE_MOCKS=true."
+          : `Backend returned an HTML ${response.status} page instead of JSON. Check NEXT_PUBLIC_API_BASE_URL.`,
+      };
     } else {
-      const text = await response.text();
-      body = text ? { message: text } : null;
+      const text = (await response.text()).trim();
+      const looksLikeHtml =
+        text.startsWith("<!DOCTYPE") ||
+        text.startsWith("<!doctype") ||
+        text.startsWith("<html");
+      body = looksLikeHtml
+        ? {
+            code: `HTTP_${response.status}`,
+            message: !getBaseUrl()
+              ? "Backend URL is not configured. Set NEXT_PUBLIC_API_BASE_URL in frontend/.env.local or enable NEXT_PUBLIC_USE_MOCKS=true."
+              : `Backend returned an HTML ${response.status} page instead of JSON.`,
+          }
+        : text
+        ? { message: text.slice(0, 240) }
+        : null;
     }
-  } catch {
+  } catch (readErr) {
+    if (readErr && readErr.name === "AbortError") {
+      throw readErr;
+    }
     body = null;
   }
 
@@ -151,17 +182,34 @@ async function request(path, options = {}) {
     body,
     headers = {},
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    totalTimeoutMs = Math.max(timeoutMs, DEFAULT_TOTAL_TIMEOUT_MS),
     maxRetries = method === "GET" ? DEFAULT_MAX_RETRIES : 0,
     responseType = "json",
     identityOverride = null,
   } = options;
 
-  const url = `${getBaseUrl()}${path}`;
+  const baseUrl = getBaseUrl();
+  if (!baseUrl) {
+    throw new ApiError(
+      "BACKEND_NOT_CONFIGURED",
+      "NEXT_PUBLIC_API_BASE_URL is not configured. Set it in frontend/.env.local or set NEXT_PUBLIC_USE_MOCKS=true.",
+      0
+    );
+  }
+
+  const url = `${baseUrl}${path}`;
+  const startedAt = Date.now();
   let attempt = 0;
 
   while (true) {
+    const remainingMs = totalTimeoutMs - (Date.now() - startedAt);
+    if (remainingMs <= 0) {
+      throw new ApiError("TIMEOUT", "Request timed out. Please try again.", 408);
+    }
+
+    const attemptTimeoutMs = Math.min(timeoutMs, remainingMs);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
 
     try {
       const requestHeaders = buildHeaders(
@@ -176,8 +224,6 @@ async function request(path, options = {}) {
         signal: controller.signal,
       });
 
-      clearTimeout(timer);
-
       if (!response.ok) {
         throw await parseErrorResponse(response);
       }
@@ -185,10 +231,20 @@ async function request(path, options = {}) {
       if (responseType === "blob") {
         const blob = await response.blob();
         const disposition = response.headers.get("content-disposition") || "";
-        const match = disposition.match(/filename="?([^"]+)"?/i);
+        const utf8Match = disposition.match(/filename\*=UTF-8''([^;\s]+)/i);
+        const plainMatch = disposition.match(/filename="?([^";]+)"?/i);
+        const rawName = utf8Match ? utf8Match[1] : plainMatch ? plainMatch[1] : "";
+        let filename = null;
+        if (rawName) {
+          try {
+            filename = decodeURIComponent(rawName.trim());
+          } catch {
+            filename = rawName.trim();
+          }
+        }
         return {
           blob,
-          filename: match ? match[1] : "download.pdf",
+          filename,
         };
       }
 
@@ -198,16 +254,57 @@ async function request(path, options = {}) {
 
       return await response.json();
     } catch (rawError) {
-      clearTimeout(timer);
       const err = normaliseThrownError(rawError);
       if (shouldRetry(err, method, attempt, maxRetries)) {
-        attempt += 1;
-        await sleep(RETRY_DELAY_MS * attempt);
-        continue;
+        const delayMs = RETRY_DELAY_MS * (attempt + 1);
+        const leftAfterBackoff = totalTimeoutMs - (Date.now() - startedAt) - delayMs;
+        if (leftAfterBackoff > 250) {
+          attempt += 1;
+          await sleep(delayMs);
+          continue;
+        }
       }
       throw err;
+    } finally {
+      clearTimeout(timer);
     }
   }
+}
+
+function normalizeOrderItem(item = {}) {
+  const name = item.name || item.productName || "Unknown item";
+  return {
+    ...item,
+    name,
+    productName: item.productName || name,
+    quantity: Number(item.quantity ?? 0),
+    unitPrice: Number(item.unitPrice ?? 0),
+    lineTotal: Number(item.lineTotal ?? 0),
+  };
+}
+
+function normalizeOrder(order) {
+  if (!order || typeof order !== "object") return order;
+  return {
+    ...order,
+    currency: order.currency || "INR",
+    subtotal: order.subtotal !== undefined ? Number(order.subtotal) : order.subtotal,
+    gstAmount: order.gstAmount !== undefined ? Number(order.gstAmount) : order.gstAmount,
+    totalAmount: Number(order.totalAmount ?? 0),
+    invoiceUrl:
+      order.invoiceUrl ??
+      (order.paymentStatus === "paid" && order.id
+        ? `/api/invoices/${encodeURIComponent(order.id)}`
+        : null),
+    items: Array.isArray(order.items) ? order.items.map(normalizeOrderItem) : [],
+  };
+}
+
+export async function checkHealth() {
+  if (isMockMode()) {
+    return { status: "ok", supabase: "mock", timestamp: new Date().toISOString() };
+  }
+  return request("/api/health", { maxRetries: 0 });
 }
 
 // Chat (both roles)
@@ -236,14 +333,16 @@ export async function getOrders() {
   if (isMockMode()) {
     return mockGetOrders(getApiIdentity());
   }
-  return request("/api/orders");
+  const data = await request("/api/orders");
+  return Array.isArray(data) ? data.map(normalizeOrder) : [];
 }
 
 export async function getOrderById(id) {
   if (isMockMode()) {
     return mockGetOrderById(id, getApiIdentity());
   }
-  return request(`/api/orders/${encodeURIComponent(id)}`);
+  const data = await request(`/api/orders/${encodeURIComponent(id)}`);
+  return normalizeOrder(data);
 }
 
 export async function createPayment({ orderId }) {
@@ -278,13 +377,47 @@ export function getInvoiceUrl(orderId) {
 }
 
 export async function downloadInvoice(orderId) {
-  if (isMockMode()) {
-    return mockDownloadInvoice(orderId, getApiIdentity());
+  try {
+    if (isMockMode()) {
+      return await mockDownloadInvoice(orderId, getApiIdentity());
+    }
+    return await request(`/api/invoices/${encodeURIComponent(orderId)}`, {
+      method: "GET",
+      responseType: "blob",
+    });
+  } catch (rawError) {
+    const err = normaliseThrownError(rawError);
+    if (err.status === 403 || err.code === "FORBIDDEN") {
+      throw new ApiError(
+        "FORBIDDEN",
+        "You do not have permission to download this invoice.",
+        403
+      );
+    }
+    if (err.status === 404 || err.code === "NOT_FOUND" || err.code === "INVOICE_NOT_FOUND") {
+      throw new ApiError(
+        "INVOICE_NOT_FOUND",
+        "Invoice is not ready or was not found for this order.",
+        404
+      );
+    }
+    throw err;
   }
-  return request(`/api/invoices/${encodeURIComponent(orderId)}`, {
-    method: "GET",
-    responseType: "blob",
-  });
+}
+
+export async function downloadAndSaveInvoice(orderId) {
+  const { blob, filename } = await downloadInvoice(orderId);
+  if (typeof window !== "undefined") {
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = filename || `invoice-${orderId}.pdf`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+  return { filename };
 }
 
 // Admin endpoints
@@ -414,10 +547,31 @@ export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
     return mockSubscribeAdminEvents({ onEvent, onError, onOpen }, getApiIdentity());
   }
 
+  const baseUrl = getBaseUrl();
+  if (!baseUrl) {
+    if (onError) {
+      onError(
+        new ApiError(
+          "BACKEND_NOT_CONFIGURED",
+          "NEXT_PUBLIC_API_BASE_URL is not configured. Set it in frontend/.env.local or set NEXT_PUBLIC_USE_MOCKS=true.",
+          0
+        )
+      );
+    }
+    return () => {};
+  }
+
   const controller = new AbortController();
-  const url = `${getBaseUrl()}/api/admin/events/stream`;
+  const url = `${baseUrl}/api/admin/events/stream`;
+  let closedByCaller = false;
+  let connectTimedOut = false;
 
   (async () => {
+    const connectTimer = setTimeout(() => {
+      connectTimedOut = true;
+      controller.abort();
+    }, STREAM_CONNECT_TIMEOUT_MS);
+
     try {
       const response = await fetch(url, {
         method: "GET",
@@ -428,6 +582,7 @@ export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
       if (!response.ok) {
         throw await parseErrorResponse(response);
       }
+      clearTimeout(connectTimer);
 
       if (onOpen) onOpen();
 
@@ -463,15 +618,28 @@ export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
           }
         }
       }
+
+      if (!controller.signal.aborted && onError) {
+        onError(new ApiError("STREAM_CLOSED", "Live audit stream disconnected.", 0));
+      }
     } catch (err) {
+      clearTimeout(connectTimer);
+      if (closedByCaller) return;
+      if (connectTimedOut) {
+        if (onError) {
+          onError(new ApiError("TIMEOUT", "Live audit stream connection timed out.", 408));
+        }
+        return;
+      }
       if (err?.name === "AbortError") return;
       if (onError) onError(normaliseThrownError(err));
     }
   })();
 
   return () => {
+    closedByCaller = true;
     controller.abort();
   };
 }
 
-export { ApiError, toErrorInfo };
+export { ApiError, toErrorInfo, setMockStreamFailure, isMockStreamFailure };
