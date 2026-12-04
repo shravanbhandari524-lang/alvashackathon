@@ -430,11 +430,14 @@ export async function getProducts(q = "") {
   return request(`/api/products${qs ? `?${qs}` : ""}`);
 }
 
-export async function getOrders() {
+export async function getOrders({ userId } = {}) {
   if (isMockMode()) {
     return mockGetOrders(getApiIdentity());
   }
-  const data = await request("/api/orders");
+  const params = new URLSearchParams();
+  if (userId) params.set("userId", userId);
+  const qs = params.toString();
+  const data = await request(`/api/orders${qs ? `?${qs}` : ""}`);
   return Array.isArray(data) ? data.map(normalizeOrder) : [];
 }
 
@@ -575,11 +578,49 @@ export async function getAdminAlerts() {
   return request("/api/admin/alerts");
 }
 
-export async function getAdminComplaints() {
+export async function getAdminCustomers() {
+  if (isMockMode()) {
+    return MOCK_USERS.filter((u) => u.role === "customer").map((u) => ({
+      id: u.id,
+      businessName: u.name,
+      ownerName: u.name,
+      email: null,
+      phone: null,
+      role: "customer",
+    }));
+  }
+  return request("/api/admin/customers");
+}
+
+export async function getAdminAnalytics({ userId } = {}) {
+  if (isMockMode()) {
+    return null;
+  }
+  const params = new URLSearchParams();
+  if (userId) params.set("userId", userId);
+  const qs = params.toString();
+  return request(`/api/admin/analytics${qs ? `?${qs}` : ""}`);
+}
+
+export async function updateAdminOrderStatus(id, { status }) {
+  if (isMockMode()) {
+    return { id, status };
+  }
+  const data = await request(`/api/admin/orders/${encodeURIComponent(id)}/status`, {
+    method: "PATCH",
+    body: { status },
+  });
+  return normalizeOrder(data);
+}
+
+export async function getAdminComplaints({ userId } = {}) {
   if (isMockMode()) {
     return mockGetAdminComplaints(getApiIdentity());
   }
-  return request("/api/admin/complaints");
+  const params = new URLSearchParams();
+  if (userId) params.set("userId", userId);
+  const qs = params.toString();
+  return request(`/api/admin/complaints${qs ? `?${qs}` : ""}`);
 }
 
 export async function replyToComplaint(id, { message }) {
@@ -592,11 +633,14 @@ export async function replyToComplaint(id, { message }) {
   });
 }
 
-export async function getAdminReturns() {
+export async function getAdminReturns({ userId } = {}) {
   if (isMockMode()) {
     return mockGetAdminReturns(getApiIdentity());
   }
-  return request("/api/admin/returns");
+  const params = new URLSearchParams();
+  if (userId) params.set("userId", userId);
+  const qs = params.toString();
+  return request(`/api/admin/returns${qs ? `?${qs}` : ""}`);
 }
 
 export async function getAdminApprovals() {

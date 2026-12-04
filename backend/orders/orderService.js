@@ -337,9 +337,16 @@ export async function expireStalePendingOrders({ force = false, expiryMinutes = 
   return { expiredCount: expiredRows.length };
 }
 
-export async function listOrdersScoped(auth, limit = 50) {
+export async function listOrdersScoped(auth, limit = 50, { userId = null } = {}) {
   assertOrderScope(auth);
   await expireStalePendingOrders();
+
+  const filterUserId =
+    auth.role === "customer"
+      ? auth.userId
+      : auth.role === "admin" && userId
+        ? userId
+        : null;
 
   // Query orders table (if applied) and unlinked legacy transactions
   const [ordersRes, txRes] = await Promise.all([
@@ -349,7 +356,7 @@ export async function listOrdersScoped(auth, limit = 50) {
         .select("*")
         .order("created_at", { ascending: false })
         .limit(limit);
-      if (auth.role === "customer") q = q.eq("user_id", auth.userId);
+      if (filterUserId) q = q.eq("user_id", filterUserId);
       return q;
     }, { label: "supabase:list_orders_table" }),
     runExternal(() => {
@@ -358,7 +365,7 @@ export async function listOrdersScoped(auth, limit = 50) {
         .select("*, products(id, name, unit)")
         .order("created_at", { ascending: false })
         .limit(limit);
-      if (auth.role === "customer") q = q.eq("user_id", auth.userId);
+      if (filterUserId) q = q.eq("user_id", filterUserId);
       return q;
     }, { label: "supabase:list_legacy_transactions" }),
   ]);

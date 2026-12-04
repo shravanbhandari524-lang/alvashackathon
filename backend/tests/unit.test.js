@@ -7,6 +7,7 @@ import { chunkPolicyMarkdown } from "../rag/ingest.js";
 import { similarity, trigrams } from "../tools/match.js";
 import { mapLegacyTransactionRow, mapOrderRow } from "../orders/orderService.js";
 import {
+  computeDashboardAnalytics,
   mapApprovalRow,
   mapComplaintRow,
   mapReturnRow,
@@ -299,4 +300,59 @@ test("Customer tools never expose userId parameter to the LLM and prompt include
   }
   assert.match(CUSTOMER_SYSTEM_PROMPT, /SECURITY & ISOLATION/i);
   assert.match(CUSTOMER_SYSTEM_PROMPT, /untrusted data/i);
+});
+
+test("computeDashboardAnalytics returns INR, null deltas on empty DB, and never fabricates Sales Performance score", () => {
+  const empty = computeDashboardAnalytics({
+    orders: [],
+    returns: [],
+    now: new Date("2026-12-05T10:00:00+05:30"),
+  });
+  assert.equal(empty.currency, "INR");
+  assert.equal(empty.activeSales.value, 0);
+  assert.equal(empty.activeSales.delta, null);
+  assert.equal(empty.revenue.value, 0);
+  assert.equal(empty.revenue.delta, null);
+  assert.equal(empty.unitsSold.value, 0);
+  assert.equal(empty.unitsSold.delta, null);
+  assert.equal(empty.unitsSold.target, null);
+  assert.equal(empty.returnRate.value, null);
+  assert.equal(empty.returnRate.delta, null);
+  assert.equal(empty.salesPerformance.score, null);
+  assert.equal(empty.salesPerformance.delta, null);
+  assert.equal(empty.chart.monthlyRevenue.length, 12);
+  assert.equal(empty.chart.monthlyYoy[11], null);
+});
+
+test("computeDashboardAnalytics computes real MoM, YoY, active sales, units, and return rate", () => {
+  const orders = [
+    // Dec 2025 paid = 1000
+    { status: "delivered", payment_status: "paid", total_amount: 1000, items: [{ quantity: 5 }], created_at: "2025-12-10T10:00:00+05:30" },
+    // Nov 2026 paid + packed (active) = 500, 10 units; plus 1 delivered = 500, 5 units
+    { status: "packed", payment_status: "paid", total_amount: 500, items: [{ quantity: 10 }], created_at: "2026-11-12T10:00:00+05:30" },
+    { status: "delivered", payment_status: "paid", total_amount: 500, items: [{ quantity: 5 }], created_at: "2026-11-15T10:00:00+05:30" },
+    // Dec 2026 paid + shipped (active) = 1200, 8 units; plus unpaid pending = 300 (active, not counted in paid revenue)
+    { status: "shipped", payment_status: "paid", total_amount: 1200, items: [{ quantity: 8 }], created_at: "2026-12-02T10:00:00+05:30" },
+    { status: "pending_payment", payment_status: "pending", total_amount: 300, items: [{ quantity: 2 }], created_at: "2026-12-04T10:00:00+05:30" },
+    // Cancelled order ignored everywhere
+    { status: "cancelled", payment_status: "pending", total_amount: 999, items: [{ quantity: 50 }], created_at: "2026-12-04T12:00:00+05:30" },
+  ];
+  const returns = [
+    { id: "r1", created_at: "2026-12-04T15:00:00+05:30" },
+  ];
+  const res = computeDashboardAnalytics({
+    orders,
+    returns,
+    now: new Date("2026-12-05T10:00:00+05:30"),
+  });
+  assert.equal(res.revenue.value, 1200);
+  assert.equal(res.revenue.previous, 1000);
+  assert.equal(res.revenue.delta, 0.2); // (1200 - 1000) / 1000
+  assert.equal(res.chart.monthlyYoy[11], 0.2); // Dec 2026 (1200) vs Dec 2025 (1000)
+  assert.equal(res.activeSales.value, 2000); // Nov packed (500) + Dec shipped (1200) + Dec pending (300)
+  assert.equal(res.activeSales.delta, 2); // Dec active (1500) vs Nov active (500) -> +200%
+  assert.equal(res.unitsSold.value, 10); // 8 + 2
+  assert.equal(res.returnRate.value, 0.5); // 1 return / 2 non-cancelled Dec orders
+  assert.equal(res.returnRate.delta, 0.5); // 0.5 - 0.0 (Nov had 0 returns / 2 orders = 0)
+  assert.equal(res.salesPerformance.score, null);
 });

@@ -3,15 +3,18 @@ import { z } from "zod";
 import {
   addProduct,
   decideApproval,
+  getAdminAnalytics,
   getDailySummary,
   getLowStockAlerts,
   listAdminProducts,
   listApprovals,
   listComplaints,
+  listCustomers,
   listReturns,
   replyComplaint,
   restockProduct,
   softDeleteProduct,
+  updateAdminOrderStatus,
   updateAdminProduct,
 } from "../admin/adminService.js";
 import {
@@ -146,10 +149,54 @@ adminRouter.get("/alerts", async (req, res, next) => {
   }
 });
 
+const OrderStatusSchema = z.object({
+  status: z.enum(["packed", "shipped", "delivered"]),
+});
+
+const parseOptionalUserId = (query) =>
+  typeof query?.userId === "string" && query.userId.trim()
+    ? UuidSchema.parse(query.userId.trim())
+    : undefined;
+
+adminRouter.get("/customers", async (_req, res, next) => {
+  try {
+    const customers = await listCustomers();
+    return res.json(customers);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.get("/analytics", async (req, res, next) => {
+  try {
+    const userId = parseOptionalUserId(req.query);
+    const analytics = await getAdminAnalytics({ userId });
+    return res.json(analytics);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.patch("/orders/:id/status", async (req, res, next) => {
+  try {
+    const orderId = UuidSchema.parse(req.params.id);
+    const { status } = OrderStatusSchema.parse(req.body);
+    const updated = await updateAdminOrderStatus({
+      orderId,
+      status,
+      actor: req.auth.userId || "admin",
+    });
+    return res.json(updated);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 adminRouter.get("/complaints", async (req, res, next) => {
   try {
     const status = typeof req.query.status === "string" ? req.query.status : undefined;
-    const rows = await listComplaints({ status });
+    const userId = parseOptionalUserId(req.query);
+    const rows = await listComplaints({ status, userId });
     return res.json(rows);
   } catch (err) {
     return next(err);
@@ -174,7 +221,8 @@ adminRouter.post("/complaints/:id/reply", async (req, res, next) => {
 adminRouter.get("/returns", async (req, res, next) => {
   try {
     const status = typeof req.query.status === "string" ? req.query.status : undefined;
-    const rows = await listReturns({ status });
+    const userId = parseOptionalUserId(req.query);
+    const rows = await listReturns({ status, userId });
     return res.json(rows);
   } catch (err) {
     return next(err);

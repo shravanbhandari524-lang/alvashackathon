@@ -30,9 +30,9 @@ import {
   ChevronDown,
   Clock,
   Download,
-  Globe,
   Info,
   LayoutGrid,
+  LogOut,
   Mail,
   MessageSquare,
   MessageSquareWarning,
@@ -40,24 +40,43 @@ import {
   MoreHorizontal,
   Package,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Settings,
   ShoppingCart,
   Store,
   Sun,
+  Trash2,
   TriangleAlert,
   X,
 } from "lucide-react";
+import { useAuth } from "@/lib/role-context";
+import {
+  createAdminProduct,
+  decideApproval,
+  deleteAdminProduct,
+  downloadAndSaveInvoice,
+  getAdminAlerts,
+  getAdminAnalytics,
+  getAdminApprovals,
+  getAdminAudit,
+  getAdminComplaints,
+  getAdminCustomers,
+  getAdminProducts,
+  getAdminReturns,
+  getOrders,
+  getProducts,
+  replyToComplaint,
+  restockProduct,
+  sendChatMessage,
+  toErrorInfo,
+  updateAdminOrderStatus,
+  updateAdminProduct,
+} from "@/lib/api";
 
 /* =========================================================================
-   Corbel: a sales dashboard for a shop that sells online and in store.
-   Working views in one component: the Dashboard (count-ups, the sales
-   gauge, monthly bars with a travelling lens, a visits heatmap and a donut)
-   and Orders (a status-filtered queue with a fulfilment sheet). Settings
-   works too (profile, appearance,
-   store, notifications, team). Every other page of the template sits in
-   the nav as a preview of what it holds. Light and dark, four palettes.
+   Corbel Operations Dashboard — connected via frontend/lib/api.js
    ========================================================================= */
 
 /* ── motion vocabulary: things arrive fast and settle long ─────────────── */
@@ -66,176 +85,77 @@ const IN_OUT = [0.65, 0, 0.35, 1];
 /* calm: no overshoot anywhere */
 const BACK = [0.22, 1, 0.36, 1];
 
-/* ── formatters ─────────────────────────────────────────────────────────── */
-const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
-const money2 = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const moneyK = (n) => `$${(n / 1000).toFixed(1)}k`;
-const num = (n) => Math.round(n).toLocaleString("en-US");
-const pct = (n, d = 0) => `${(n * 100).toFixed(d)}%`;
+/* ── formatters (INR ₹) ─────────────────────────────────────────────────── */
+const money = (n) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? "N/A" : `₹${Math.round(Number(n)).toLocaleString("en-IN")}`);
+const money2 = (n) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? "N/A" : `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const moneyK = (n) => {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return "N/A";
+  const v = Number(n);
+  if (Math.abs(v) < 1000) return `₹${Math.round(v).toLocaleString("en-IN")}`;
+  return `₹${(v / 1000).toFixed(1)}k`;
+};
+const num = (n) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? "N/A" : Math.round(Number(n)).toLocaleString("en-IN"));
+const pct = (n, d = 0) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? "N/A" : `${(Number(n) * 100).toFixed(d)}%`);
 const initialsOf = (name) =>
-  name.replace(/&/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("");
-function relTime(min) {
+  String(name || "U").replace(/&/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "U";
+const hueFromStr = (str) => {
+  let h = 0;
+  for (const ch of String(str || "")) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return h || 200;
+};
+function relTimeIso(iso) {
+  if (!iso) return "—";
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return "—";
+  const min = Math.max(0, (Date.now() - ts) / 60000);
   if (min < 1) return "just now";
   if (min < 60) return `${Math.round(min)} min ago`;
   if (min < 1440) return `${Math.round(min / 60)} h ago`;
   const d = Math.round(min / 1440);
   return d === 1 ? "yesterday" : `${d} days ago`;
 }
-/* the dashboard is pinned to one day, so every figure and date agrees */
 
-/* ── accounts & numbers behind the dashboard ────────────────────────────── */
-const YEAR = 2026;
-const MONTH = 9;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const ACCOUNTS = [
-  {
-    id: "admin",
-    label: "Admin",
-    badge: "Owner",
-    storeName: null,
-    subtitle: "Online and two shops",
-    ownerName: null,
-    rev: {
-      cur: [18.8, 21.5, 26.2, 24.0, 29.1, 38.5, 34.3, 31.4, 36.7, 39.5, 42.3, 49.8],
-      prev: [15.3, 17.1, 20.9, 19.7, 23.8, 30.2, 27.3, 25.4, 29.1, 30.5, 34.9, 44.2],
-    },
-    aov: 71,
-    unitTarget: 5000,
-    eq: [0.42, 0.55, 0.5, 0.68, 0.61, 0.74, 0.58, 0.82, 0.7, 0.9],
-    kpi: {
-      active: 48320, activeD: 0.142,
-      units: 3842, unitsD: 0.064,
-      ret: 0.024, retD: -0.004,
-      score: 86, scoreD: 3,
-      note: ["Ahead of plan", "Both channels beat last month. Online did most of the lifting."],
-    },
-  },
-  {
-    id: "asha",
-    label: "Asha Traders",
-    badge: "Wholesale",
-    storeName: "Asha Traders",
-    subtitle: "Stationery & Kirana Wholesale",
-    ownerName: "Asha Devi",
-    rev: {
-      cur: [22.4, 24.1, 27.8, 26.5, 31.2, 35.6, 33.8, 37.2, 41.0, 44.6, 47.5, 52.0],
-      prev: [18.0, 19.4, 22.1, 21.8, 25.6, 29.0, 28.1, 30.4, 33.9, 36.2, 39.8, 44.5],
-    },
-    aov: 94,
-    unitTarget: 6000,
-    eq: [0.32, 0.44, 0.39, 0.52, 0.48, 0.6, 0.45, 0.66, 0.54, 0.72],
-    kpi: {
-      active: 54180, activeD: 0.168,
-      units: 4610, unitsD: 0.092,
-      ret: 0.018, retD: -0.006,
-      score: 91, scoreD: 5,
-      note: ["Strong wholesale demand", "Bulk stationery reorders and festival packs lifted monthly volume."],
-    },
-  },
-  {
-    id: "meena",
-    label: "Meena Kirana Store",
-    badge: "Retail",
-    storeName: "Meena Kirana Store",
-    subtitle: "Neighborhood Grocery & Staples",
-    ownerName: "Meena Verma",
-    rev: {
-      cur: [9.4, 10.2, 11.8, 11.2, 13.5, 15.1, 14.4, 15.9, 17.2, 18.4, 19.6, 22.1],
-      prev: [8.1, 8.7, 9.9, 9.6, 11.4, 12.8, 12.1, 13.2, 14.5, 15.3, 16.8, 19.2],
-    },
-    aov: 38,
-    unitTarget: 2500,
-    eq: [0.48, 0.62, 0.54, 0.7, 0.64, 0.76, 0.6, 0.84, 0.72, 0.88],
-    kpi: {
-      active: 19640, activeD: 0.084,
-      units: 1940, unitsD: 0.048,
-      ret: 0.014, retD: -0.002,
-      score: 82, scoreD: 2,
-      note: ["Steady daily footfall", "Repeat household baskets and low return rates kept margins healthy."],
-    },
-  },
-  {
-    id: "kiran",
-    label: "Kiran Stationery Mart",
-    badge: "B2B & Retail",
-    storeName: "Kiran Stationery Mart",
-    subtitle: "Office, School & Paper Supplies",
-    ownerName: "Kiran Patel",
-    rev: {
-      cur: [14.2, 15.8, 19.4, 17.9, 21.3, 28.4, 24.6, 22.1, 25.8, 27.9, 30.4, 34.8],
-      prev: [12.8, 14.0, 16.9, 16.2, 18.8, 24.1, 21.5, 19.8, 22.4, 24.6, 27.0, 31.1],
-    },
-    aov: 62,
-    unitTarget: 3500,
-    eq: [0.52, 0.66, 0.58, 0.74, 0.68, 0.82, 0.7, 0.88, 0.78, 0.92],
-    kpi: {
-      active: 29450, activeD: 0.114,
-      units: 2785, unitsD: 0.056,
-      ret: 0.032, retD: 0.004,
-      score: 77, scoreD: -1,
-      note: ["School & office restocks on track", "Higher return rate from damaged paper packs; courier review queued."],
-    },
-  },
-];
-const accountOf = (id) => ACCOUNTS.find((a) => a.id === id) ?? ACCOUNTS[0];
-const revenue = (accountId, year) => accountOf(accountId).rev[year].slice();
-function axisMax(accountId) {
-  const top = Math.max(...revenue(accountId, "cur"), ...revenue(accountId, "prev")) * 1.04;
-  const step = [5, 10, 15, 20, 25, 30].find((st) => st * 4 >= top) ?? 30;
-  return step * 4;
+function computeChartMax(series = []) {
+  const top = Math.max(1000, ...series.map((v) => Number(v || 0))) * 1.12;
+  const pow = Math.pow(10, Math.floor(Math.log10(top)));
+  const niceSteps = [1, 2, 2.5, 4, 5, 8, 10];
+  for (const m of niceSteps) {
+    const candidate = m * pow;
+    if (candidate >= top) return Math.ceil(candidate / 4) * 4;
+  }
+  return Math.ceil(top / 4) * 4;
 }
-const fillY = (v, max) => (1 - Math.min(1, v / max)) * 100;
+const fillY = (v, max) => (1 - Math.min(1, max > 0 ? v / max : 0)) * 100;
 
-/* ── orders ─────────────────────────────────────────────────────────────── */
-const FLOW = ["pending", "paid", "packed", "shipped", "delivered"];
-const STATUS_LABEL = { pending: "Pending", paid: "Paid", packed: "Packed", shipped: "Shipped", delivered: "Delivered" };
-const STATUS_DOT = { pending: "var(--cb-warn)", paid: "var(--cb-primary)", packed: "var(--cb-sea)", shipped: "var(--cb-primary)", delivered: "var(--cb-up)" };
-const STAFF = ["Leo Tanaka", "Jonah Okafor"];
-const PRODUCTS = {
-  "Stoneware Mug, Fog": [24, 210], "Linen Tea Towels, set of 3": [32, 30], "Oak Serving Board": [58, 35],
-  "Copper Watering Can": [74, 20], "Ceramic Planter, Sand": [38, 40], "Waffle Bath Towel": [42, 190],
-  "Brass Desk Lamp": [129, 45], "Walnut Pen Tray": [36, 25], "Glass Carafe, 1 L": [28, 195],
-  "Wool Throw, Moss": [118, 110], "Beeswax Candles, pair": [22, 48], "Cast Iron Skillet": [64, 230], "Pour-over Kettle": [89, 200],
+/* ── order status helpers matching backend schema ──────────────────────── */
+const FULFILMENT_NEXT = { paid: "packed", packed: "shipped", shipped: "delivered" };
+const ORDER_STATUS_LABEL = {
+  pending_payment: "Pending",
+  paid: "Paid",
+  packed: "Packed",
+  shipped: "Shipped",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+  expired: "Expired",
+  recorded: "Recorded",
 };
-const L = (name, qty) => ({ name, qty, price: PRODUCTS[name]?.[0] ?? 0, hue: PRODUCTS[name]?.[1] ?? 200 });
-function seedOrder(id, customer, city, hue, placed, channel, payment, status, lines, street) {
-  const reach = FLOW.indexOf(status);
-  const history = FLOW.slice(0, reach + 1).map((s, i) => ({
-    status: s,
-    ago: Math.max(2, placed - i * (placed / (reach + 1.4))),
-    by: i === 0 ? "Checkout" : i === 1 ? "Payment" : STAFF[(id.charCodeAt(id.length - 1) + i) % 2] ?? "Leo Tanaka",
-  }));
-  return { id, customer, city, hue, channel, payment, status, placed, lines, history, address: channel === "store" ? "Collected in store" : `${street}, ${city}` };
-}
-const SEED_ORDERS = [
-  seedOrder("#10482", "Sofia Bianchi", "Brooklyn, NY", 181, 22, "online", "Apple Pay", "pending", [L("Oak Serving Board", 1), L("Beeswax Candles, pair", 2)], "412 Willow St"),
-  seedOrder("#10481", "Ravi Kapoor", "Phoenix, AZ", 60, 100, "online", "Card", "pending", [L("Stoneware Mug, Fog", 2)], "88 Cedar St"),
-  seedOrder("#10480", "Hana Sato", "San Diego, CA", 350, 190, "online", "PayPal", "pending", [L("Wool Throw, Moss", 1)], "731 Maple St"),
-  seedOrder("#10479", "Amara Okoye", "Austin, TX", 25, 300, "store", "Card", "paid", [L("Brass Desk Lamp", 1), L("Walnut Pen Tray", 1)], ""),
-  seedOrder("#10478", "Wren & Field Café", "Denver, CO", 150, 420, "online", "Card", "packed", [L("Stoneware Mug, Fog", 24), L("Glass Carafe, 1 L", 12)], "19 Birch St"),
-  seedOrder("#10477", "Theo Lindqvist", "Seattle, WA", 200, 560, "online", "Apple Pay", "paid", [L("Pour-over Kettle", 1)], "506 Alder St"),
-  seedOrder("#10476", "Marcus Hale", "Chicago, IL", 215, 700, "store", "Cash", "delivered", [L("Cast Iron Skillet", 1), L("Linen Tea Towels, set of 3", 1)], ""),
-  seedOrder("#10475", "Elena Marsh", "Portland, OR", 330, 900, "online", "Card", "shipped", [L("Wool Throw, Moss", 1), L("Beeswax Candles, pair", 1)], "240 Willow St"),
-  seedOrder("#10474", "The Linen Room", "Charleston, SC", 209, 1150, "online", "Card", "shipped", [L("Waffle Bath Towel", 18)], "77 Maple St"),
-  seedOrder("#10473", "Oliver Grant", "Boston, MA", 45, 1500, "store", "Card", "delivered", [L("Ceramic Planter, Sand", 2)], ""),
-  seedOrder("#10472", "Kofi Mensah", "Atlanta, GA", 170, 1900, "online", "PayPal", "delivered", [L("Copper Watering Can", 1)], "903 Cedar St"),
-  seedOrder("#10471", "Greta Novak", "Minneapolis, MN", 209, 2400, "store", "Apple Pay", "delivered", [L("Glass Carafe, 1 L", 1), L("Stoneware Mug, Fog", 2)], ""),
-  seedOrder("#10470", "Ines Duarte", "Miami, FL", 10, 2900, "online", "Card", "packed", [L("Linen Tea Towels, set of 3", 1), L("Beeswax Candles, pair", 1)], "15 Alder St"),
-  seedOrder("#10469", "Clara Jensen", "Madison, WI", 190, 3500, "store", "Card", "delivered", [L("Walnut Pen Tray", 1)], ""),
-];
-const subtotal = (o) => o.lines.reduce((s, l) => s + l.qty * l.price, 0);
-const shippingOf = (o) => (o.channel === "store" || subtotal(o) > 75 ? 0 : 6.5);
-const orderTotal = (o) => subtotal(o) + shippingOf(o);
-const itemsOf = (o) => o.lines.reduce((s, l) => s + l.qty, 0);
-const isOpen = (o) => o.status === "pending" || o.status === "paid" || o.status === "packed";
-
-/* ── notifications ──────────────────────────────────────────────────────── */
-const NOTICES = [
-  { id: "n1", icon: ShoppingCart, text: "New order #10482 from Sofia Bianchi", ago: 22 },
-  { id: "n2", icon: MessageSquare, text: "Sofia Bianchi sent you a message", ago: 4 },
-  { id: "n3", icon: TriangleAlert, text: "Enamel Colander is out of stock", ago: 180 },
-  { id: "n4", icon: Package, text: "Wren & Field Café order is packed", ago: 300 },
-];
+const ORDER_STATUS_DOT = {
+  pending_payment: "var(--cb-warn)",
+  paid: "var(--cb-primary)",
+  packed: "var(--cb-sea)",
+  shipped: "var(--cb-primary)",
+  delivered: "var(--cb-up)",
+  cancelled: "var(--cb-down)",
+  expired: "var(--cb-faint)",
+  recorded: "var(--cb-muted)",
+};
+const isOrderOpen = (o) => {
+  const s = String(o?.status || "");
+  return s === "pending_payment" || s === "paid" || s === "packed" || s === "shipped";
+};
+const orderItemsCount = (o) => (Array.isArray(o?.items) ? o.items.reduce((s, it) => s + Number(it?.quantity ?? 0), 0) : 0);
+const shortOrderId = (id) => (id ? `#${String(id).slice(0, 8)}` : "—");
 
 /* =========================================================================
    Styles: tokens per palette and theme, the tiles, a few keyframes.
@@ -465,14 +385,48 @@ function Count({ value, format, duration = 1.2, delay = 0, className }) {
 }
 
 function Delta({ v, points = false }) {
-  const down = v < 0;
-  const txt = points ? `${Math.abs(v * 100).toFixed(1)} pt` : `${Math.abs(v * 100).toFixed(1)}%`;
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) {
+    return <span className="cb-delta">N/A</span>;
+  }
+  const numV = Number(v);
+  const down = numV < 0;
+  const txt = points ? `${Math.abs(numV * 100).toFixed(1)} pt` : `${Math.abs(numV * 100).toFixed(1)}%`;
   return (
     <span className={`cb-delta ${down ? "is-down" : ""}`}>
       <ArrowUp size={12} strokeWidth={2.4} aria-hidden="true" />
       <span className="sr-only">{down ? "down " : "up "}</span>
       {txt}
     </span>
+  );
+}
+
+function LoadingPane({ label = "Loading data..." }) {
+  return (
+    <div className="cb-pane grid min-h-[200px] place-items-center p-8 text-center" role="status" aria-live="polite">
+      <div className="grid justify-items-center gap-2.5">
+        <RefreshCw size={20} className="cb-muted animate-spin" aria-hidden="true" />
+        <p className="cb-muted text-[13px] font-semibold">{label}</p>
+      </div>
+    </div>
+  );
+}
+
+function ErrorBanner({ error, onRetry }) {
+  if (!error) return null;
+  const info = toErrorInfo(error);
+  return (
+    <div className="cb-pane flex flex-wrap items-center justify-between gap-3 border border-[var(--cb-down)] px-4 py-3 text-[13px]" role="alert">
+      <span className="flex items-center gap-2 font-medium text-[var(--cb-down)]">
+        <TriangleAlert size={16} aria-hidden="true" />
+        <span>{info.message}</span>
+      </span>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="cb-btn cb-btn-sm">
+          <RefreshCw size={14} aria-hidden="true" />
+          Retry
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -750,6 +704,7 @@ function useSize() {
    Dashboard
    ========================================================================= */
 function KpiTile({ i, tone, label, tip, value, format, delta, points, more, onMore, className = "", children }) {
+  const hasValue = value !== null && value !== undefined && Number.isFinite(Number(value));
   return (
     <motion.article
       className={`cb-tile cb-${tone} grid min-w-0 gap-4 px-5 pb-5 pt-[22px] max-sm:gap-3 max-sm:px-3.5 max-sm:py-4 ${className}`}
@@ -762,7 +717,7 @@ function KpiTile({ i, tone, label, tip, value, format, delta, points, more, onMo
       <div className="flex items-end justify-between gap-3">
         <div className="grid min-w-0 gap-2.5">
           <p className="whitespace-nowrap text-[26px] font-semibold leading-[1.1] tracking-[-0.025em] max-sm:text-[22px]">
-            <Count value={value} format={format} duration={1.3} delay={0.45} />
+            {hasValue ? <Count value={Number(value)} format={format} duration={1.1} delay={0.3} /> : "N/A"}
           </p>
           <p className="cb-faint flex flex-wrap items-center gap-1.5 text-[12.5px]"><Delta v={delta} points={points} /><span className="max-sm:hidden">vs last month</span></p>
         </div>
@@ -775,8 +730,8 @@ function KpiTile({ i, tone, label, tip, value, format, delta, points, more, onMo
   );
 }
 
-function MiniBars({ values, delay }) {
-  const max = Math.max(...values);
+function MiniBars({ values = [0, 0, 0], delay }) {
+  const max = Math.max(1, ...values.map((v) => Number(v || 0)));
   return (
     <span className="flex h-[42px] items-stretch gap-[5px]">
       {values.map((v, i) => (
@@ -785,7 +740,7 @@ function MiniBars({ values, delay }) {
             className="absolute inset-0 rounded-[5px]"
             style={{ background: i === values.length - 1 ? "var(--cb-primary)" : "var(--cb-c2)" }}
             initial={{ y: "100%" }}
-            animate={{ y: `${fillY(v * 0.92, max)}%` }}
+            animate={{ y: `${fillY(Number(v || 0) * 0.92, max)}%` }}
             transition={{ duration: 1, ease: EXPO, delay: delay + i * 0.08 }}
           />
         </span>
@@ -794,51 +749,61 @@ function MiniBars({ values, delay }) {
   );
 }
 
-function Spark({ accountId, delay }) {
+function Spark({ points = [], delay }) {
   const id = useId().replace(/:/g, "");
-  const r = revenue(accountId, "cur");
-  const pts = Array.from({ length: 8 }, (_, i) => r[(MONTH - 7 + i + 12) % 12] ?? 0);
-  const lo = Math.min(...pts) * 0.9, hi = Math.max(...pts);
-  const xy = pts.map((v, i) => [4 + i * (76 / 7), 34 - ((v - lo) / (hi - lo)) * 28]);
+  const pts = points.length >= 2 ? points.map((v) => Number(v || 0)) : [0, 0, 0, 0, 0, 0, 0, 0];
+  const minVal = Math.min(...pts);
+  const maxVal = Math.max(...pts);
+  const span = maxVal - minVal;
+  const xy = pts.map((v, i) => [
+    4 + i * (76 / (pts.length - 1)),
+    span > 0 ? 34 - ((v - minVal) / span) * 28 : 26,
+  ]);
   const line = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-  const end = xy[xy.length - 1] ?? [80, 20];
+  const end = xy[xy.length - 1] ?? [80, 26];
   return (
-    <svg viewBox="0 0 84 40" className="h-10 w-[84px] overflow-visible" key={accountId}>
+    <svg viewBox="0 0 84 40" className="h-10 w-[84px] overflow-visible">
       <defs>
         <linearGradient id={`${id}g`} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" style={{ stopColor: "var(--cb-c1)", stopOpacity: 0.28 }} />
           <stop offset="1" style={{ stopColor: "var(--cb-c1)", stopOpacity: 0 }} />
         </linearGradient>
       </defs>
-      <motion.path d={`${line} L80 40 L4 40 Z`} fill={`url(#${id}g)`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8, delay: delay + 0.6 }} />
-      <motion.path d={line} fill="none" stroke="var(--cb-c1)" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.3, ease: IN_OUT, delay }} />
-      <motion.circle cx={end[0]} cy={end[1]} r={3.2} fill="var(--cb-surface)" stroke="var(--cb-c1)" strokeWidth={2.2} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ duration: 0.5, ease: BACK, delay: delay + 1.15 }} />
+      <motion.path d={`${line} L80 40 L4 40 Z`} fill={`url(#${id}g)`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8, delay: delay + 0.4 }} />
+      <motion.path d={line} fill="none" stroke="var(--cb-c1)" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.1, ease: IN_OUT, delay }} />
+      <motion.circle cx={end[0]} cy={end[1]} r={3.2} fill="var(--cb-surface)" stroke="var(--cb-c1)" strokeWidth={2.2} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ duration: 0.5, ease: BACK, delay: delay + 0.9 }} />
     </svg>
   );
 }
 
-function MiniRing({ share, delay }) {
+function MiniRing({ share = null, delay }) {
+  const valid = share !== null && share !== undefined && Number.isFinite(Number(share));
+  const clamped = valid ? Math.max(0, Math.min(1, Number(share))) : 0;
   return (
     <span className="relative h-[46px] w-[46px]">
       <svg viewBox="0 0 44 44" className="h-full w-full -rotate-90">
         <circle cx="22" cy="22" r="17" fill="none" strokeWidth={5} stroke="var(--cb-well)" />
-        <motion.circle cx="22" cy="22" r="17" fill="none" strokeWidth={5} stroke="var(--cb-c3)" strokeLinecap="round" initial={{ pathLength: 0 }} animate={{ pathLength: share }} transition={{ duration: 1.4, ease: IN_OUT, delay }} />
+        {valid && <motion.circle cx="22" cy="22" r="17" fill="none" strokeWidth={5} stroke="var(--cb-c3)" strokeLinecap="round" initial={{ pathLength: 0 }} animate={{ pathLength: clamped }} transition={{ duration: 1.2, ease: IN_OUT, delay }} />}
       </svg>
-      <b className="absolute inset-0 grid place-items-center text-[11px] font-semibold"><Count value={share * 100} format={(n) => `${Math.round(n)}%`} duration={1.4} delay={delay} /></b>
+      <b className="absolute inset-0 grid place-items-center text-[11px] font-semibold">
+        {valid ? <Count value={clamped * 100} format={(n) => `${Math.round(n)}%`} duration={1.2} delay={delay} /> : "—"}
+      </b>
     </span>
   );
 }
 
-function Equaliser({ values, delay }) {
+function Equaliser({ values = [], delay }) {
+  const pts = values.length > 0 ? values : [0, 0, 0, 0, 0, 0, 0, 0];
+  const max = Math.max(0.05, ...pts.map((v) => Number(v || 0)));
   return (
     <span className="flex h-[42px] items-stretch gap-[3px]">
-      {values.map((v, i) => (
+      {pts.map((v, i) => (
         <span key={i} className="cb-well relative w-[5px] overflow-hidden rounded-[3px]">
           <motion.span
             className="absolute inset-0 rounded-[3px]"
-            style={{ background: i === values.length - 1 ? "var(--cb-primary)" : "var(--cb-c2)" }}
+            style={{ background: i === pts.length - 1 ? "var(--cb-primary)" : "var(--cb-c2)" }}
             initial={{ y: "100%" }}
-            animate={{ y: `${fillY(v, 1)}%` }}
+            animate={{ y: `${fillY(Number(v || 0), max)}%` }}
             transition={{ duration: 0.9, ease: EXPO, delay: delay + i * 0.04 }}
           />
         </span>
@@ -856,30 +821,34 @@ const TICK_LINES = Array.from({ length: TICKS }, (_, i) => {
   return { x1: r2dp(120 + r1 * Math.cos(a)), y1: r2dp(125 - r1 * Math.sin(a)), x2: r2dp(120 + r2 * Math.cos(a)), y2: r2dp(125 - r2 * Math.sin(a)) };
 });
 
-/** One tweened value drives the arc, the knob, the ticks and the figure. */
+/** Renders numeric score when defined; shows N/A cleanly when no formula is configured. */
 function Gauge({ score, scoreD }) {
   const id = useId().replace(/:/g, "");
   const reduce = useReducedMotion();
+  const hasScore = score !== null && score !== undefined && Number.isFinite(Number(score));
+  const target = hasScore ? Number(score) : 0;
   const v = useMotionValue(0);
   const first = useRef(true);
   useEffect(() => {
-    if (reduce) { v.set(score); return; }
-    const c = animate(v, score, { duration: 1.7, delay: first.current ? 0.45 : 0, ease: IN_OUT });
+    if (!hasScore) { v.set(0); return; }
+    if (reduce) { v.set(target); return; }
+    const c = animate(v, target, { duration: 1.5, delay: first.current ? 0.35 : 0, ease: IN_OUT });
     first.current = false;
     return () => c.stop();
-  }, [score, reduce, v]);
+  }, [hasScore, target, reduce, v]);
   const len = useTransform(v, (x) => x / 100);
   const kx = useTransform(v, (x) => 120 + 90 * Math.cos(Math.PI - (x / 100) * Math.PI));
   const ky = useTransform(v, (x) => 125 - 90 * Math.sin(Math.PI - (x / 100) * Math.PI));
   const txt = useTransform(v, (x) => String(Math.round(x)));
   const [lit, setLit] = useState(-1);
   useMotionValueEvent(v, "change", (x) => {
+    if (!hasScore) { setLit(-1); return; }
     const n = x > 0.5 ? Math.round((x / 100) * (TICKS - 1)) : -1;
     setLit((p) => (p === n ? p : n));
   });
   return (
     <div className="relative mx-auto my-auto w-full max-w-[380px] px-2 @[700px]:max-w-[360px] @[1100px]:max-w-[520px] @[1100px]:px-3">
-      <svg viewBox="4 8 232 130" className="block h-auto w-full overflow-visible" role="img" aria-label={`Sales score ${score} of 100`}>
+      <svg viewBox="4 8 232 130" className="block h-auto w-full overflow-visible" role="img" aria-label={hasScore ? `Sales score ${target} of 100` : "Sales performance score unavailable"}>
         <defs>
           <linearGradient id={`${id}g`} x1="0" x2="1" y1="0" y2="0">
             <stop offset="0" style={{ stopColor: "var(--cb-c2)" }} />
@@ -889,46 +858,56 @@ function Gauge({ score, scoreD }) {
         </defs>
         <g>
           {TICK_LINES.map((t, i) => (
-            <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="var(--cb-primary)" strokeWidth={2} strokeLinecap="round" style={{ opacity: i <= lit ? 0.85 : 0.14, transition: "opacity .25s" }} />
+            <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="var(--cb-primary)" strokeWidth={2} strokeLinecap="round" style={{ opacity: hasScore && i <= lit ? 0.85 : 0.14, transition: "opacity .25s" }} />
           ))}
         </g>
         <path d={GAUGE_ARC} fill="none" stroke="var(--cb-well)" strokeWidth={16} strokeLinecap="round" />
-        <motion.path d={GAUGE_ARC} fill="none" stroke={`url(#${id}g)`} strokeWidth={16} strokeLinecap="round" style={{ pathLength: len }} />
-        <motion.circle r={10} cx={kx} cy={ky} fill="var(--cb-surface)" stroke="var(--cb-primary)" strokeWidth={3} />
-        <motion.circle r={4} cx={kx} cy={ky} fill="var(--cb-primary)" />
+        {hasScore && <motion.path d={GAUGE_ARC} fill="none" stroke={`url(#${id}g)`} strokeWidth={16} strokeLinecap="round" style={{ pathLength: len }} />}
+        {hasScore && <motion.circle r={10} cx={kx} cy={ky} fill="var(--cb-surface)" stroke="var(--cb-primary)" strokeWidth={3} />}
+        {hasScore && <motion.circle r={4} cx={kx} cy={ky} fill="var(--cb-primary)" />}
       </svg>
       <div className="absolute inset-x-0 bottom-1 grid justify-items-center gap-0.5">
         <p className="flex items-center gap-1.5">
-          <motion.b className="text-[36px] font-semibold leading-none tracking-[-0.035em] @[1100px]:text-[42px]">{txt}</motion.b>
-          <span className={`cb-delta ${scoreD < 0 ? "is-down" : ""}`}><ArrowUp size={12} strokeWidth={2.4} aria-hidden="true" />{scoreD >= 0 ? "+" : "−"}{Math.abs(scoreD)}</span>
+          {hasScore ? (
+            <>
+              <motion.b className="text-[36px] font-semibold leading-none tracking-[-0.035em] @[1100px]:text-[42px]">{txt}</motion.b>
+              {scoreD !== null && scoreD !== undefined && (
+                <span className={`cb-delta ${scoreD < 0 ? "is-down" : ""}`}><ArrowUp size={12} strokeWidth={2.4} aria-hidden="true" />{scoreD >= 0 ? "+" : "−"}{Math.abs(scoreD)}</span>
+              )}
+            </>
+          ) : (
+            <b className="text-[36px] font-semibold leading-none tracking-[-0.035em] @[1100px]:text-[42px]">N/A</b>
+          )}
         </p>
-        <small className="cb-faint text-xs">of 100 points</small>
+        <small className="cb-faint text-xs">{hasScore ? "of 100 points" : "Formula not defined"}</small>
       </div>
     </div>
   );
 }
 
-function RevenueChart({ accountId }) {
-  const [pinned, setPinned] = useState(MONTH);
-  const [shown, setShown] = useState(MONTH);
+function RevenueChart({ chart }) {
+  const curMonth = chart?.currentMonthIndex ?? 11;
+  const yr = chart?.year ?? 2026;
+  const data = useMemo(() => (Array.isArray(chart?.monthlyRevenue) && chart.monthlyRevenue.length === 12 ? chart.monthlyRevenue : Array(12).fill(0)), [chart]);
+  const ordersArr = useMemo(() => (Array.isArray(chart?.monthlyOrders) && chart.monthlyOrders.length === 12 ? chart.monthlyOrders : Array(12).fill(0)), [chart]);
+  const yoyArr = useMemo(() => (Array.isArray(chart?.monthlyYoy) && chart.monthlyYoy.length === 12 ? chart.monthlyYoy : Array(12).fill(null)), [chart]);
+  const [pinned, setPinned] = useState(curMonth);
+  const [shown, setShown] = useState(curMonth);
   const [capKey, setCapKey] = useState(0);
   const [entered, setEntered] = useState(false);
   const [plotRef, plot] = useSize();
   const colsRef = useRef(null);
   const btns = useRef([]);
   const reduce = useReducedMotion();
-  useEffect(() => { const t = window.setTimeout(() => setEntered(true), reduce ? 0 : 1500); return () => window.clearTimeout(t); }, [reduce]);
-  const cur = revenue(accountId, "cur"), prev = revenue(accountId, "prev");
-  const data = cur;
-  const max = axisMax(accountId);
-  const aov = accountOf(accountId).aov;
-  const isFc = (i) => i > MONTH;
-  const done = data.filter((_, i) => !isFc(i));
-  const avg = done.reduce((a, b) => a + b, 0) / done.length;
-  const total = done.reduce((a, b) => a + b, 0) * 1000;
-  const yr = YEAR;
-  const v = data[shown] ?? 0;
-  const yoy = ((cur[shown] ?? 0) - (prev[shown] ?? 1)) / (prev[shown] ?? 1);
+  useEffect(() => { const t = window.setTimeout(() => setEntered(true), reduce ? 0 : 1200); return () => window.clearTimeout(t); }, [reduce]);
+
+  const max = computeChartMax(data);
+  const avg = Number(chart?.averageMonthlyRevenue ?? 0);
+  const total = Number(chart?.yearTotalRevenue ?? 0);
+  const isFuture = (i) => i > curMonth;
+  const v = Number(data[shown] ?? 0);
+  const orderCount = Number(ordersArr[shown] ?? 0);
+  const yoy = yoyArr[shown] ?? null;
   const H = plot.h || 238;
   const barTop = (H * fillY(v, max)) / 100;
   const tipY = Math.max(-10, barTop - 96 - 14);
@@ -944,62 +923,62 @@ function RevenueChart({ accountId }) {
     setPinned(n); setShown(n);
     btns.current[n]?.focus();
   };
-  const glide = entered ? { duration: 0.55, ease: EXPO } : { duration: 0.7, ease: EXPO, delay: 1.5 };
+  const glide = entered ? { duration: 0.55, ease: EXPO } : { duration: 0.7, ease: EXPO, delay: 1.1 };
   return (
     <>
       <header className="mb-3.5 flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1">
-        <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Revenue <InfoDot text={`Monthly revenue. November and December ${YEAR} are the forecast.`} /></h2>
+        <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Revenue <InfoDot text={`Paid monthly order revenue for ${yr} in INR.`} /></h2>
         <span className="cb-faint text-[12.5px] max-sm:order-3 max-sm:w-full">{money(total)} so far this year</span>
       </header>
       <div className="relative pb-7 @[1100px]:min-h-0 @[1100px]:flex-1">
         <div ref={plotRef} className="relative h-[238px] max-sm:h-[210px] @[1100px]:h-full @[1100px]:min-h-[260px]">
-          {/* y axis: five dashed lines, labels count to the new scale */}
+          {/* y axis: five dashed lines */}
           <div className="absolute inset-0 flex flex-col justify-between" aria-hidden="true">
             {Array.from({ length: 5 }, (_, i) => (
-              <div key={i} className="relative h-0 pl-11 max-sm:pl-[38px]">
-                <motion.i className="block origin-left border-t border-dashed border-[var(--cb-line-2)]" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 1.1, ease: EXPO, delay: 0.55 + i * 0.06 }} />
-                <span className="cb-faint absolute left-0 -top-2 w-9 text-right text-[11px] max-sm:w-8">
-                  <Count value={max * (1 - i / 4)} format={(n) => (n < 0.5 ? "$0" : `$${Math.round(n)}k`)} duration={0.9} />
+              <div key={i} className="relative h-0 pl-12 max-sm:pl-[42px]">
+                <motion.i className="block origin-left border-t border-dashed border-[var(--cb-line-2)]" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.9, ease: EXPO, delay: 0.3 + i * 0.05 }} />
+                <span className="cb-faint absolute left-0 -top-2 w-10 text-right text-[11px] max-sm:w-9">
+                  <Count value={max * (1 - i / 4)} format={(n) => (n < 0.5 ? "₹0" : moneyK(n))} duration={0.8} />
                 </span>
               </div>
             ))}
           </div>
-          {/* the dashed average line */}
+          {/* dashed average line */}
           <motion.div
-            className="pointer-events-none absolute left-11 right-0 top-0 z-[2] h-0 border-t-[1.5px] border-dashed border-[var(--cb-c4)] max-sm:left-[38px]"
+            className="pointer-events-none absolute left-12 right-0 top-0 z-[2] h-0 border-t-[1.5px] border-dashed border-[var(--cb-c4)] max-sm:left-[42px]"
             initial={{ opacity: 0, y: H }}
-            animate={{ opacity: 1, y: H * (1 - avg / max) }}
-            transition={{ duration: 1, ease: EXPO, delay: entered ? 0.15 : 1.3 }}
+            animate={{ opacity: 1, y: H * (1 - (max > 0 ? avg / max : 0)) }}
+            transition={{ duration: 0.9, ease: EXPO, delay: entered ? 0.15 : 0.9 }}
             aria-hidden="true"
           >
-            <span className="absolute -top-[21px] right-0 rounded-md bg-[var(--cb-sea-soft)] px-[7px] py-px text-[11px] font-semibold text-[var(--cb-sea)]">avg {moneyK(avg * 1000)}</span>
+            <span className="absolute -top-[21px] right-0 rounded-md bg-[var(--cb-sea-soft)] px-[7px] py-px text-[11px] font-semibold text-[var(--cb-sea)]">avg {moneyK(avg)}</span>
           </motion.div>
           <div
             ref={colsRef}
             role="group"
             aria-label={`Monthly revenue, ${yr}. Use the arrow keys to read each month.`}
-            className="absolute inset-y-0 left-11 right-0 grid grid-cols-12 max-sm:left-[38px]"
+            className="absolute inset-y-0 left-12 right-0 grid grid-cols-12 max-sm:left-[42px]"
             onPointerMove={(e) => { if (e.pointerType === "mouse") { const i = nearest(e.clientX); if (i !== shown) setShown(i); } }}
             onPointerLeave={(e) => { if (e.pointerType === "mouse") setShown(pinned); }}
             onClick={(e) => { const i = nearest(e.clientX); setPinned(i); setShown(i); setCapKey((k) => k + 1); }}
           >
-            {/* the lens: one highlighted bar that glides between months */}
+            {/* lens bar */}
             <motion.div
               className="pointer-events-none absolute inset-y-0 left-0 z-[1] flex justify-center"
               style={{ width: "calc(100% / 12)" }}
               initial={{ x: "0%", opacity: 0 }}
               animate={{ x: `${shown * 100}%`, opacity: 1 }}
-              transition={{ x: glide, opacity: { duration: 0.3, delay: entered ? 0 : 1.4 } }}
+              transition={{ x: glide, opacity: { duration: 0.3, delay: entered ? 0 : 1.0 } }}
               aria-hidden="true"
             >
               <span className="relative h-full w-[min(30px,66%)] overflow-hidden rounded-full">
                 <motion.span
-                  className={`cb-lens absolute inset-0 rounded-full ${isFc(shown) ? "is-fc" : ""}`}
+                  className={`cb-lens absolute inset-0 rounded-full ${isFuture(shown) ? "is-fc" : ""}`}
                   initial={{ y: "100%" }}
                   animate={{ y: `${fillY(v, max)}%` }}
-                  transition={entered ? { duration: 0.6, ease: EXPO } : { duration: 0.8, ease: EXPO, delay: 1.5 }}
+                  transition={entered ? { duration: 0.55, ease: EXPO } : { duration: 0.75, ease: EXPO, delay: 1.05 }}
                 >
-                  <motion.span key={capKey} className="absolute left-1/2 top-[7px] -ml-[5px] h-2.5 w-2.5 rounded-full bg-white shadow-[0_0_0_4px_rgba(255,255,255,.3)]" initial={{ scale: capKey ? 1.8 : 1 }} animate={{ scale: 1 }} transition={{ duration: 0.6, ease: BACK }} />
+                  <motion.span key={capKey} className="absolute left-1/2 top-[7px] -ml-[5px] h-2.5 w-2.5 rounded-full bg-white shadow-[0_0_0_4px_rgba(255,255,255,.3)]" initial={{ scale: capKey ? 1.8 : 1 }} animate={{ scale: 1 }} transition={{ duration: 0.55, ease: BACK }} />
                 </motion.span>
               </span>
             </motion.div>
@@ -1009,7 +988,7 @@ function RevenueChart({ accountId }) {
                 ref={(el) => { btns.current[i] = el; }}
                 type="button"
                 tabIndex={i === pinned ? 0 : -1}
-                aria-label={`${m} ${yr}: ${moneyK((data[i] ?? 0) * 1000)}${isFc(i) ? " forecast" : ""}`}
+                aria-label={`${m} ${yr}: ${moneyK(data[i] ?? 0)}`}
                 onFocus={() => setShown(i)}
                 onBlur={() => setShown(pinned)}
                 onKeyDown={onKey(i)}
@@ -1017,101 +996,101 @@ function RevenueChart({ accountId }) {
               >
                 <span className="relative h-full w-[min(30px,66%)] overflow-hidden rounded-full">
                   <motion.span
-                    className={`absolute inset-0 rounded-full ${isFc(i) ? "cb-hatch-fc" : "cb-hatch"}`}
+                    className={`absolute inset-0 rounded-full ${isFuture(i) ? "cb-hatch-fc" : "cb-hatch"}`}
                     initial={{ y: "100%" }}
                     animate={{ y: `${fillY(data[i] ?? 0, max)}%` }}
-                    transition={{ duration: entered ? 0.77 : 1.1, ease: EXPO, delay: (entered ? 0.05 : 0.55) + i * (entered ? 0.03 : 0.045) }}
+                    transition={{ duration: entered ? 0.7 : 1.0, ease: EXPO, delay: (entered ? 0.04 : 0.4) + i * 0.03 }}
                   />
                 </span>
                 <motion.span
                   className={`absolute -bottom-[25px] text-[11px] transition-colors ${i === shown ? "font-semibold" : "cb-faint"}`}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.5, delay: 0.5 + i * 0.03 }}
+                  transition={{ duration: 0.45, delay: 0.4 + i * 0.025 }}
                 >
                   {m}
                 </motion.span>
               </button>
             ))}
-            {/* the tooltip rides with the lens */}
+            {/* tooltip */}
             <motion.div
               className="pointer-events-none absolute left-0 top-0 z-[3]"
               style={{ width: "calc(100% / 12)" }}
               initial={{ x: "0%", y: tipY, opacity: 0, scale: 0.9 }}
               animate={{ x: `${shown * 100}%`, y: tipY, opacity: 1, scale: 1 }}
-              transition={{ x: glide, y: glide, opacity: { duration: 0.4, delay: entered ? 0 : 1.95 }, scale: { duration: 0.5, ease: BACK, delay: entered ? 0 : 1.95 } }}
+              transition={{ x: glide, y: glide, opacity: { duration: 0.35, delay: entered ? 0 : 1.3 }, scale: { duration: 0.45, ease: BACK, delay: entered ? 0 : 1.3 } }}
               aria-hidden="true"
             >
               <motion.div
-                className="cb-tip absolute left-1/2 top-0 min-w-[164px] rounded-xl px-3 py-2.5 text-xs"
+                className="cb-tip absolute left-1/2 top-0 min-w-[172px] rounded-xl px-3 py-2.5 text-xs"
                 initial={false}
                 animate={{ x: `-${10 + (shown / 11) * 80}%` }}
                 transition={glide}
               >
                 <p className="mb-[7px] flex items-center justify-between gap-2 font-semibold">
                   <span>{MONTHS[shown]} {yr}</span>
-                  {isFc(shown) && <em className="rounded-[5px] bg-[rgba(142,195,234,.25)] px-1.5 py-px text-[11px] not-italic">Forecast</em>}
+                  {isFuture(shown) && <em className="rounded-[5px] bg-[rgba(142,195,234,.25)] px-1.5 py-px text-[11px] not-italic">Upcoming</em>}
                 </p>
                 <dl className="m-0 grid gap-1">
-                  <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Revenue</dt><dd className="m-0 font-semibold"><Count value={v * 1000} format={money} duration={0.6} /></dd></div>
-                  <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Orders</dt><dd className="m-0 font-semibold"><Count value={(v * 1000) / aov} format={num} duration={0.6} /></dd></div>
+                  <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Revenue</dt><dd className="m-0 font-semibold"><Count value={v} format={money} duration={0.5} /></dd></div>
+                  <div className="flex justify-between gap-[18px]"><dt className="opacity-70">Orders</dt><dd className="m-0 font-semibold"><Count value={orderCount} format={num} duration={0.5} /></dd></div>
                   <div className="flex justify-between gap-[18px]">
                     <dt className="opacity-70">vs last year</dt>
-                    <dd className={`m-0 font-semibold ${yoy === null ? "" : yoy >= 0 ? "is-up" : "is-down"}`}>{yoy === null ? "—" : `${yoy >= 0 ? "+" : "−"}${Math.abs(yoy * 100).toFixed(1)}%`}</dd>
+                    <dd className={`m-0 font-semibold ${yoy === null ? "" : yoy >= 0 ? "is-up" : "is-down"}`}>{yoy === null ? "N/A" : `${yoy >= 0 ? "+" : "−"}${Math.abs(yoy * 100).toFixed(1)}%`}</dd>
                   </div>
                 </dl>
               </motion.div>
             </motion.div>
           </div>
         </div>
-        <p className="sr-only" aria-live="polite">{MONTHS[shown]} {yr}: {money(v * 1000)} revenue{isFc(shown) ? " (forecast)" : ""}.</p>
+        <p className="sr-only" aria-live="polite">{MONTHS[shown]} {yr}: {money(v)} revenue.</p>
       </div>
     </>
   );
 }
 
-function DashboardView({ storeName, accountId, onAccountChange, onGo, toast }) {
+function DashboardView({ storeName, accounts, activeAccount, onAccountChange, analyticsState, onRetryAnalytics, onGo, toast }) {
   const [exported, setExported] = useState(false);
-  const acc = accountOf(accountId);
-  const isAdmin = acc.id === "admin";
-  const k = acc.kpi;
-  const r = revenue(acc.id, "cur");
-  const rev = (r[MONTH] ?? 0) * 1000, prevRev = (r[MONTH - 1] ?? 1) * 1000;
-  const last3 = [r[MONTH - 2] ?? 0, r[MONTH - 1] ?? 0, r[MONTH] ?? 0];
+  const analytics = analyticsState?.data;
+  const isAdminView = activeAccount?.id === "admin";
+  const curMonthLabel = analytics ? `${MONTHS[analytics.currentMonthIndex] ?? ""} ${analytics.year}, month to date` : "Month to date";
+
   const doExport = () => {
-    const label = acc.id;
+    if (!analytics) return;
     const summaryRows = [
-      ...(isAdmin ? [["Active sales", k.active]] : []),
-      ["Revenue", rev],
-      ["Units sold", k.units],
-      ["Return rate", pct(k.ret, 1)],
-      ...(isAdmin ? [["Sales score", k.score]] : []),
+      ...(isAdminView ? [["Active sales (INR)", analytics.activeSales.value]] : []),
+      ["Revenue (INR)", analytics.revenue.value],
+      ["Units sold", analytics.unitsSold.value],
+      ["Return rate", analytics.returnRate.value === null ? "N/A" : pct(analytics.returnRate.value, 1)],
+      ...(isAdminView ? [["Sales score", analytics.salesPerformance.score ?? "N/A"]] : []),
     ];
     const rows = [
-      [acc.storeName || storeName, `Dashboard export (${acc.label})`], [],
+      [activeAccount?.storeName || storeName, `Dashboard export (${activeAccount?.label || "Account"})`], [],
       ["Key figure", "Value"], ...summaryRows, [],
-      ["Month", `Revenue ${YEAR} (USD)`], ...MONTHS.map((m, i) => [m + (i > MONTH ? " (forecast)" : ""), Math.round((r[i] ?? 0) * 1000)]),
+      ["Month", `Revenue ${analytics.year} (INR)`],
+      ...MONTHS.map((m, i) => [m, Math.round(analytics.chart.monthlyRevenue[i] ?? 0)]),
     ];
     const csv = rows.map((row) => row.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : String(c))).join(",")).join("\n");
     try {
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
       const a = document.createElement("a");
-      a.href = url; a.download = `corbel-${label}-${YEAR}.csv`; a.click();
+      a.href = url; a.download = `ops-${activeAccount?.id || "report"}-${analytics.year}.csv`; a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch { /* a sandboxed preview may block downloads: the toast still confirms */ }
+    } catch {}
     setExported(true);
     window.setTimeout(() => setExported(false), 1600);
-    toast(`Exported corbel-${label}-${YEAR}.csv`);
+    toast(`Exported ops-${activeAccount?.id || "report"}-${analytics.year}.csv`);
   };
+
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
-      <motion.div className="flex flex-wrap items-center justify-between gap-2.5" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.15 }}>
+      <motion.div className="flex flex-wrap items-center justify-between gap-2.5" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.1 }}>
         <div className="max-sm:flex-1">
-          <AccountDropdown accounts={ACCOUNTS} value={acc.id} onChange={onAccountChange} adminStoreName={storeName} />
+          <AccountDropdown accounts={accounts} value={activeAccount?.id} onChange={onAccountChange} adminStoreName={storeName} />
         </div>
-        <p className="cb-faint flex items-center gap-1.5 text-[12.5px] max-md:hidden"><Clock size={15} aria-hidden="true" />October {YEAR}, month to date</p>
+        <p className="cb-faint flex items-center gap-1.5 text-[12.5px] max-md:hidden"><Clock size={15} aria-hidden="true" />{curMonthLabel}</p>
         <div className="flex gap-2 max-sm:w-full">
-          <button type="button" className="cb-btn cb-btn-ink max-sm:flex-1" onClick={doExport}>
+          <button type="button" disabled={!analytics} className="cb-btn cb-btn-ink max-sm:flex-1 disabled:opacity-50" onClick={doExport}>
             <motion.span key={String(exported)} initial={{ scale: 0.72 }} animate={{ scale: 1 }} transition={{ duration: 0.55, ease: BACK }} className="inline-flex">
               {exported ? <Check size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
             </motion.span>
@@ -1120,45 +1099,48 @@ function DashboardView({ storeName, accountId, onAccountChange, onGo, toast }) {
         </div>
       </motion.div>
 
-      <div className="@container lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" role="region" aria-label={acc.label}>
-        <div className="grid grid-cols-12 gap-4 max-sm:gap-3 @[1100px]:min-h-0 @[1100px]:flex-1 @[1100px]:grid-rows-[auto_minmax(280px,1fr)]">
-          <section aria-label="Key figures" className={`col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 ${isAdmin ? "@[760px]:grid-cols-4" : "@[760px]:grid-cols-3"}`}>
-            {isAdmin && (
-              <KpiTile i={0} tone="sky" label="Active sales" tip="Value of orders placed but not yet delivered." value={k.active} format={money} delta={k.activeD} more="See orders" onMore={() => onGo("orders")}>
-                <MiniBars values={last3} delay={0.45} />
+      {analyticsState?.error && <ErrorBanner error={analyticsState.error} onRetry={onRetryAnalytics} />}
+      {analyticsState?.loading && !analytics && <LoadingPane label="Loading analytics from database..." />}
+
+      {analytics && (
+        <div className="@container lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" role="region" aria-label={activeAccount?.label || "Dashboard"}>
+          <div className="grid grid-cols-12 gap-4 max-sm:gap-3 @[1100px]:min-h-0 @[1100px]:flex-1 @[1100px]:grid-rows-[auto_minmax(280px,1fr)]">
+            <section aria-label="Key figures" className={`col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 ${isAdminView ? "@[760px]:grid-cols-4" : "@[760px]:grid-cols-3"}`}>
+              {isAdminView && (
+                <KpiTile i={0} tone="sky" label="Active sales" tip="Total value of non-cancelled, uncompleted orders." value={analytics.activeSales.value} format={money} delta={analytics.activeSales.delta} more="See orders" onMore={() => onGo("orders")}>
+                  <MiniBars values={analytics.activeSales.lastThreeMonths} delay={0.35} />
+                </KpiTile>
+              )}
+              <KpiTile i={isAdminView ? 1 : 0} tone="mint" label="Revenue" tip="Paid revenue this month in INR." value={analytics.revenue.value} format={money} delta={analytics.revenue.delta} more="See orders" onMore={() => onGo("orders")}>
+                <Spark points={analytics.revenue.sparkPoints} delay={0.35} />
               </KpiTile>
+              <KpiTile i={isAdminView ? 2 : 1} tone="lemon" label="Units sold" tip="Total item quantities ordered this month." value={analytics.unitsSold.value} format={num} delta={analytics.unitsSold.delta} more="See orders" onMore={() => onGo("orders")}>
+                <MiniRing share={null} delay={0.35} />
+              </KpiTile>
+              <KpiTile i={isAdminView ? 3 : 2} tone="coral" label="Return rate" tip="Returns recorded this month divided by monthly orders." value={analytics.returnRate.value} format={(n) => pct(n, 1)} delta={analytics.returnRate.delta} points more="See returns" onMore={() => onGo("returns")} className={!isAdminView ? "col-span-2 @[760px]:col-span-1" : ""}>
+                <Equaliser values={analytics.returnRate.value !== null ? [analytics.returnRate.value] : []} delay={0.35} />
+              </KpiTile>
+            </section>
+
+            {isAdminView && (
+              <Land i={1} className="cb-ocean col-span-12 flex flex-col p-6 max-sm:p-4 @[700px]:grid @[700px]:grid-cols-2 @[700px]:items-center @[700px]:gap-x-6 @[1100px]:col-span-4 @[1100px]:flex @[1100px]:h-full" label="Sales performance">
+                <header className="mb-3 flex min-h-8 items-center @[700px]:col-span-2"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Sales performance <InfoDot text="Score is shown as N/A until a scoring formula is defined." /></h2></header>
+                <Gauge score={analytics.salesPerformance.score} scoreD={analytics.salesPerformance.delta} />
+                <div className="flex flex-col @[1100px]:contents">
+                  <div className="mt-4 grid gap-1" aria-live="polite">
+                    <h3 className="text-sm font-semibold">Score: N/A</h3>
+                    <p className="cb-muted text-[12.5px]">Waiting for scoring formula definition — only verified database metrics are shown.</p>
+                  </div>
+                </div>
+              </Land>
             )}
-            <KpiTile i={isAdmin ? 1 : 0} tone="mint" label="Revenue" tip="Revenue this month for the active account." value={rev} format={money} delta={(rev - prevRev) / prevRev} more="See orders" onMore={() => onGo("orders")}>
-              <Spark accountId={acc.id} delay={0.45} />
-            </KpiTile>
-            <KpiTile i={isAdmin ? 2 : 1} tone="lemon" label="Units sold" tip="Items sold this month against the monthly target." value={k.units} format={num} delta={k.unitsD} more="See orders" onMore={() => onGo("orders")}>
-              <MiniRing share={Math.min(1, k.units / acc.unitTarget)} delay={0.45} />
-            </KpiTile>
-            <KpiTile i={isAdmin ? 3 : 2} tone="coral" label="Return rate" tip="Share of delivered orders returned or refunded this month." value={k.ret} format={(n) => pct(n, 1)} delta={k.retD} points more="See returns" onMore={() => onGo("returns")} className={!isAdmin ? "col-span-2 @[760px]:col-span-1" : ""}>
-              <Equaliser values={acc.eq} delay={0.45} />
-            </KpiTile>
-          </section>
 
-          {isAdmin && (
-            <Land i={1} className="cb-ocean col-span-12 flex flex-col p-6 max-sm:p-4 @[700px]:grid @[700px]:grid-cols-2 @[700px]:items-center @[700px]:gap-x-6 @[1100px]:col-span-4 @[1100px]:flex @[1100px]:h-full" label="Sales performance">
-              <header className="mb-3 flex min-h-8 items-center @[700px]:col-span-2"><h2 className="flex items-center gap-1.5 text-[15px] font-semibold">Sales performance <InfoDot text="A score out of 100 from revenue, orders and return rate against plan." /></h2></header>
-              <Gauge score={k.score} scoreD={k.scoreD} />
-              <div className="flex flex-col @[1100px]:contents">
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div key={`${acc.id}-${k.note[0]}`} className="mt-4 grid gap-1" aria-live="polite" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6, transition: { duration: 0.2 } }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}>
-                    <h3 className="text-sm font-semibold">{k.note[0]}</h3>
-                    <p className="cb-muted text-[12.5px]">{k.note[1]}</p>
-                  </motion.div>
-                </AnimatePresence>
-              </div>
+            <Land i={isAdminView ? 2 : 1} className={`cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:flex @[1100px]:h-full @[1100px]:min-h-0 @[1100px]:flex-col ${isAdminView ? "@[1100px]:col-span-8" : "@[1100px]:col-span-12"}`} label="Revenue">
+              <RevenueChart chart={analytics.chart} />
             </Land>
-          )}
-
-          <Land i={isAdmin ? 2 : 1} className={`cb-pane col-span-12 p-5 max-sm:p-4 @[1100px]:flex @[1100px]:h-full @[1100px]:min-h-0 @[1100px]:flex-col ${isAdmin ? "@[1100px]:col-span-8" : "@[1100px]:col-span-12"}`} label="Revenue">
-            <RevenueChart accountId={acc.id} />
-          </Land>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -1167,39 +1149,50 @@ function DashboardView({ storeName, accountId, onAccountChange, onGo, toast }) {
    Orders
    ========================================================================= */
 const ORDER_TABS = [
-  { id: "all", label: "All" }, { id: "pending", label: "Pending" }, { id: "paid", label: "Paid" },
-  { id: "packed", label: "Packed" }, { id: "shipped", label: "Shipped" }, { id: "delivered", label: "Delivered" },
+  { id: "all", label: "All" },
+  { id: "pending_payment", label: "Pending" },
+  { id: "paid", label: "Paid" },
+  { id: "packed", label: "Packed" },
+  { id: "shipped", label: "Shipped" },
+  { id: "delivered", label: "Delivered" },
+  { id: "cancelled", label: "Cancelled" },
 ];
 
 function StatusDot({ s }) {
+  const key = String(s || "recorded");
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium">
-      <span className="h-2 w-2 rounded-full" style={{ background: STATUS_DOT[s] }} aria-hidden="true" />
-      {STATUS_LABEL[s]}
+      <span className="h-2 w-2 rounded-full" style={{ background: ORDER_STATUS_DOT[key] || "var(--cb-muted)" }} aria-hidden="true" />
+      {ORDER_STATUS_LABEL[key] || key}
     </span>
   );
 }
 
-function OrdersView({ orders, onOpen }) {
+function OrdersView({ ordersState, onOpen, onRetry }) {
+  const orders = useMemo(() => (Array.isArray(ordersState?.items) ? ordersState.items : []), [ordersState]);
   const [tab, setTab] = useState("all");
-  const [ch, setCh] = useState("all");
   const [q, setQ] = useState("");
   const counts = useMemo(() => {
     const c = { all: orders.length };
-    FLOW.forEach((s) => { c[s] = orders.filter((o) => o.status === s).length; });
+    for (const t of ORDER_TABS) {
+      if (t.id !== "all") c[t.id] = orders.filter((o) => o.status === t.id).length;
+    }
     return c;
   }, [orders]);
   const shown = orders.filter((o) =>
-    (tab === "all" || o.status === tab) && (ch === "all" || o.channel === ch) &&
-    (!q.trim() || `${o.id} ${o.customer} ${o.city}`.toLowerCase().includes(q.trim().toLowerCase().replace(/^#/, ""))));
-  const open = orders.filter(isOpen);
-  const week = orders.filter((o) => o.placed < 7 * 1440);
-  const weekRev = week.reduce((s, o) => s + orderTotal(o), 0);
+    (tab === "all" || o.status === tab) &&
+    (!q.trim() || `${o.id} ${o.customerName || ""}`.toLowerCase().includes(q.trim().toLowerCase().replace(/^#/, ""))),
+  );
+  const [weekCutoff] = useState(() => Date.now() - 7 * 86_400_000);
+  const open = orders.filter(isOrderOpen);
+  const week = orders.filter((o) => o.status !== "cancelled" && o.status !== "expired" && new Date(o.createdAt).getTime() >= weekCutoff);
+  const weekRev = week.reduce((s, o) => s + Number(o.totalAmount ?? 0), 0);
+  const avgOrder = week.length > 0 ? weekRev / week.length : null;
   const stats = [
-    { label: "Open orders", value: open.length, f: num, meta: `${money(open.reduce((s, o) => s + orderTotal(o), 0))} waiting to ship` },
-    { label: "Ready to ship", value: orders.filter((o) => o.status === "packed").length, f: num, meta: "Packed and labelled" },
-    { label: "Sales, last 7 days", value: weekRev, f: money, meta: `${week.length} orders` },
-    { label: "Average order", value: weekRev / Math.max(1, week.length), f: money2, meta: "Online and in store" },
+    { label: "Open orders", value: open.length, f: num, meta: `${money(open.reduce((s, o) => s + Number(o.totalAmount ?? 0), 0))} waiting fulfilment` },
+    { label: "Ready to ship", value: orders.filter((o) => o.status === "packed").length, f: num, meta: "Packed for dispatch" },
+    { label: "Orders, last 7 days", value: weekRev, f: money, meta: `${week.length} orders` },
+    { label: "Average order", value: avgOrder, f: money2, meta: week.length > 0 ? "Last 7 days" : "No recent orders" },
   ];
   return (
     <div className="flex flex-col gap-4">
@@ -1208,98 +1201,94 @@ function OrdersView({ orders, onOpen }) {
           <motion.div
             key={s.label}
             className={`${i === 0 ? "cb-tile cb-sky" : "cb-pane"} grid min-w-0 content-start gap-1.5 rounded-[22px] px-5 py-[18px] max-sm:p-4`}
-            initial={{ opacity: 0, y: 26, scale: 0.985 }}
+            initial={{ opacity: 0, y: 20, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.9, ease: EXPO, delay: 0.1 + i * 0.07 }}
+            transition={{ duration: 0.7, ease: EXPO, delay: 0.08 + i * 0.06 }}
           >
             <p className="cb-muted text-[12.5px] font-semibold">{s.label}</p>
-            <p className="text-[26px] font-semibold leading-[1.1] tracking-[-0.025em] max-sm:text-[22px]"><Count value={s.value} format={s.f} duration={1.1} delay={0.3} /></p>
+            <p className="text-[26px] font-semibold leading-[1.1] tracking-[-0.025em] max-sm:text-[22px]">
+              {s.value !== null && s.value !== undefined ? <Count value={s.value} format={s.f} duration={1.0} delay={0.2} /> : "N/A"}
+            </p>
             <p className="cb-faint truncate text-[12.5px]">{s.meta}</p>
           </motion.div>
         ))}
       </section>
 
-      <motion.div className="grid gap-3" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.3 }}>
-        <div className="cb-noscroll -m-[3px] overflow-x-auto p-[3px]">
-          <div className="min-w-max">
-            <Segmented tabs label="Order status" items={ORDER_TABS} value={tab} onChange={setTab} counts={counts} />
+      {ordersState?.error && <ErrorBanner error={ordersState.error} onRetry={onRetry} />}
+
+      <motion.div className="grid gap-3" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.2 }}>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="cb-noscroll -m-[3px] overflow-x-auto p-[3px]">
+            <div className="min-w-max">
+              <Segmented tabs label="Order status" items={ORDER_TABS} value={tab} onChange={setTab} counts={counts} />
+            </div>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Channel">
-            {[["all", "All channels"], ["online", "Online"], ["store", "In store"]].map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={ch === id}
-                onClick={() => setCh(id)}
-                className={`h-8 rounded-full px-[13px] text-[12.5px] font-semibold transition-colors ${ch === id ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "cb-muted bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-line)] hover:text-[var(--cb-text)]"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <label className="relative ml-auto min-w-0 flex-[1_1_220px] sm:max-w-[320px]">
+          <label className="relative min-w-0 flex-[1_1_220px] sm:max-w-[320px]">
             <span className="sr-only">Search orders</span>
             <Search size={16} className="cb-faint pointer-events-none absolute left-[13px] top-1/2 -translate-y-1/2" aria-hidden="true" />
-            <input className="cb-input rounded-full pl-9 max-md:text-base" placeholder="Order, customer or city" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="cb-input rounded-full pl-9 max-md:text-base" placeholder="Search order ID or customer" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
         </div>
       </motion.div>
 
-      <Land i={4} className="cb-pane overflow-hidden" label="Orders">
-        <div className="cb-scroll overflow-x-auto">
-          <table className="w-full border-collapse text-[13.5px]">
-            <thead>
-              <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Order</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">Customer</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-md:hidden">Placed</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-lg:hidden">Channel</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 text-right font-semibold max-md:hidden">Items</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 text-right font-semibold">Total</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 font-semibold max-sm:hidden">Status</th>
-              </tr>
-            </thead>
-            <tbody key={`${tab}-${ch}`}>
-              {shown.map((o, i) => (
-                <motion.tr
-                  key={o.id}
-                  tabIndex={0}
-                  aria-label={`Order ${o.id}, ${o.customer}, ${STATUS_LABEL[o.status]}`}
-                  onClick={() => onOpen(o.id)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(o.id); } }}
-                  className="cb-row cursor-pointer border-b border-[var(--cb-line)] last:border-b-0 focus-visible:outline-offset-[-2px]"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: Math.min(i, 10) * 0.035 + 0.1 }}
-                >
-                  <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 font-semibold tracking-[.01em] max-sm:pl-4">{o.id}</td>
-                  <td className="whitespace-nowrap px-3.5 py-1.5">
-                    <span className="flex items-center gap-2.5 leading-[1.3]">
-                      <Avatar m={{ initials: initialsOf(o.customer), name: o.customer, hue: o.hue }} size={28} />
-                      <span className="min-w-0"><b className="block font-semibold">{o.customer}</b><small className="cb-faint block text-xs">{o.city}</small></span>
-                    </span>
-                  </td>
-                  <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-md:hidden">{relTime(o.placed)}</td>
-                  <td className="whitespace-nowrap px-3.5 py-1.5 max-lg:hidden">
-                    <span className="cb-muted inline-flex items-center gap-1.5">{o.channel === "online" ? <Globe size={15} aria-hidden="true" /> : <Store size={15} aria-hidden="true" />}{o.channel === "online" ? "Online" : "In store"}</span>
-                  </td>
-                  <td className="whitespace-nowrap px-3.5 py-1.5 text-right max-md:hidden">{itemsOf(o)}</td>
-                  <td className="whitespace-nowrap px-3.5 py-1.5 text-right font-semibold">{money2(orderTotal(o))}<span className="block text-left sm:hidden"><StatusDot s={o.status} /></span></td>
-                  <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 max-sm:hidden"><StatusDot s={o.status} /></td>
-                </motion.tr>
-              ))}
-            </tbody>
-          </table>
-          {!shown.length && (
-            <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
-              <b className="font-semibold text-[var(--cb-text)]">No orders here</b>
-              <span>Try another status or clear the search.</span>
-            </div>
-          )}
-        </div>
-      </Land>
+      {ordersState?.loading && !orders.length ? (
+        <LoadingPane label="Loading orders..." />
+      ) : (
+        <Land i={4} className="cb-pane overflow-hidden" label="Orders">
+          <div className="cb-scroll overflow-x-auto">
+            <table className="w-full border-collapse text-[13.5px]">
+              <thead>
+                <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Order</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">Customer</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-md:hidden">Placed</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-lg:hidden">Payment</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 text-right font-semibold max-md:hidden">Items</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 text-right font-semibold">Total</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 font-semibold max-sm:hidden">Status</th>
+                </tr>
+              </thead>
+              <tbody key={tab}>
+                {shown.map((o, i) => {
+                  const cust = o.customerName || "Customer";
+                  return (
+                    <motion.tr
+                      key={o.id}
+                      tabIndex={0}
+                      aria-label={`Order ${shortOrderId(o.id)}, ${cust}, ${ORDER_STATUS_LABEL[o.status] || o.status}`}
+                      onClick={() => onOpen(o.id)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(o.id); } }}
+                      className="cb-row cursor-pointer border-b border-[var(--cb-line)] last:border-b-0 focus-visible:outline-offset-[-2px]"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: Math.min(i, 10) * 0.03 }}
+                    >
+                      <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 font-mono text-xs font-semibold max-sm:pl-4" title={o.id}>{shortOrderId(o.id)}</td>
+                      <td className="whitespace-nowrap px-3.5 py-1.5">
+                        <span className="flex items-center gap-2.5 leading-[1.3]">
+                          <Avatar m={{ initials: initialsOf(cust), name: cust, hue: hueFromStr(cust) }} size={28} />
+                          <span className="min-w-0"><b className="block font-semibold">{cust}</b><small className="cb-faint block text-xs">{o.invoiceNumber || "No invoice yet"}</small></span>
+                        </span>
+                      </td>
+                      <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-md:hidden">{relTimeIso(o.createdAt)}</td>
+                      <td className="whitespace-nowrap px-3.5 py-1.5 capitalize max-lg:hidden">{o.paymentStatus || "pending"}</td>
+                      <td className="whitespace-nowrap px-3.5 py-1.5 text-right max-md:hidden">{orderItemsCount(o)}</td>
+                      <td className="whitespace-nowrap px-3.5 py-1.5 text-right font-semibold">{money2(o.totalAmount)}<span className="block text-left sm:hidden"><StatusDot s={o.status} /></span></td>
+                      <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 max-sm:hidden"><StatusDot s={o.status} /></td>
+                    </motion.tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!shown.length && (
+              <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
+                <b className="font-semibold text-[var(--cb-text)]">No orders found</b>
+                <span>{orders.length ? "Try another status filter or clear search." : "No orders exist in the database for this account yet."}</span>
+              </div>
+            )}
+          </div>
+        </Land>
+      )}
     </div>
   );
 }
@@ -1329,14 +1318,14 @@ function Sheet({ open, onClose, title, children, footer }) {
             initial={{ x: "105%" }}
             animate={{ x: 0 }}
             exit={{ x: "105%" }}
-            transition={{ duration: 0.55, ease: EXPO }}
+            transition={{ duration: 0.5, ease: EXPO }}
           >
             <div className="flex items-center gap-2.5 border-b border-[var(--cb-line)] px-[22px] py-5">
-              <h2 className="text-[22px] font-bold tracking-[-0.02em]">{title}</h2>
-              <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="cb-muted ml-auto grid h-9 w-9 place-items-center rounded-full transition-colors hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)]"><X size={18} aria-hidden="true" /></button>
+              <h2 className="truncate text-[20px] font-bold tracking-[-0.02em]">{title}</h2>
+              <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="cb-muted ml-auto grid h-9 w-9 flex-none place-items-center rounded-full transition-colors hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)]"><X size={18} aria-hidden="true" /></button>
             </div>
             <div className="cb-scroll grid flex-1 content-start gap-[18px] overflow-y-auto p-[22px]">{children}</div>
-            {footer && <div className="flex items-center justify-end gap-2 border-t border-[var(--cb-line)] px-[22px] py-3.5 max-sm:pb-[max(14px,env(safe-area-inset-bottom))]">{footer}</div>}
+            {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--cb-line)] px-[22px] py-3.5 max-sm:pb-[max(14px,env(safe-area-inset-bottom))]">{footer}</div>}
           </motion.div>
         </div>
       )}
@@ -1344,88 +1333,94 @@ function Sheet({ open, onClose, title, children, footer }) {
   );
 }
 
-function OrderSheet({ order, onClose, onAdvance }) {
+const ORDER_STEPS = ["pending_payment", "paid", "packed", "shipped", "delivered"];
+
+function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoice }) {
   const [held, setHeld] = useState(order);
   const [prevOrder, setPrevOrder] = useState(order);
+  const [busy, setBusy] = useState(false);
   if (order !== prevOrder) {
     setPrevOrder(order);
     if (order) setHeld(order);
   }
   const o = order ?? held;
-  const reach = o ? FLOW.indexOf(o.status) : 0;
-  const next = o ? FLOW[reach + 1] : undefined;
+  const reach = o ? Math.max(0, ORDER_STEPS.indexOf(o.status)) : 0;
+  const nextStatus = isAdmin && o?.paymentStatus === "paid" ? FULFILMENT_NEXT[o.status] : null;
+  const handleAdvance = async () => {
+    if (!o || !nextStatus) return;
+    setBusy(true);
+    try { await onAdvanceStatus(o.id, nextStatus); } finally { setBusy(false); }
+  };
   return (
     <Sheet
       open={!!order}
       onClose={onClose}
-      title={o ? `Order ${o.id}` : "Order"}
-      footer={o && (next ? (
-        <button type="button" className="cb-btn cb-btn-ink" onClick={() => onAdvance(o.id)}>Mark as {STATUS_LABEL[next].toLowerCase()}</button>
-      ) : (
-        <button type="button" className="cb-btn cb-btn-ink" onClick={onClose}>Done</button>
-      ))}
+      title={o ? `Order ${shortOrderId(o.id)}` : "Order"}
+      footer={o && (
+        <>
+          {o.invoiceUrl && (
+            <button type="button" className="cb-btn" onClick={() => onDownloadInvoice(o.id)}>
+              <Download size={15} aria-hidden="true" />
+              Invoice PDF
+            </button>
+          )}
+          {nextStatus ? (
+            <button type="button" disabled={busy} className="cb-btn cb-btn-ink disabled:opacity-50" onClick={handleAdvance}>
+              {busy ? "Saving..." : `Mark as ${ORDER_STATUS_LABEL[nextStatus].toLowerCase()}`}
+            </button>
+          ) : (
+            <button type="button" className="cb-btn cb-btn-ink" onClick={onClose}>Done</button>
+          )}
+        </>
+      )}
     >
       {o && (
         <>
           <div className="cb-faint flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
-            <StatusDot s={o.status} /><span>Placed {relTime(o.placed)}</span>
-            <span className="inline-flex items-center gap-1.5">{o.channel === "online" ? <Globe size={14} aria-hidden="true" /> : <Store size={14} aria-hidden="true" />}{o.channel === "online" ? "Online" : "In store"}</span>
+            <StatusDot s={o.status} /><span>Placed {relTimeIso(o.createdAt)}</span>
+            {o.invoiceNumber && <span>{o.invoiceNumber}</span>}
           </div>
-          {/* the stepper: its line grows to the current step */}
-          <ol className="relative m-0 grid list-none grid-cols-5 p-0" aria-label={`Fulfilment: ${STATUS_LABEL[o.status]}`}>
-            <span className="cb-well absolute left-[10%] right-[10%] top-[13px] h-[3px] rounded-full" aria-hidden="true">
-              <motion.span className="block h-full origin-left rounded-full bg-[var(--cb-primary)]" initial={{ scaleX: 0 }} animate={{ scaleX: reach / 4 }} transition={{ duration: 0.8, ease: EXPO, delay: 0.25 }} />
-            </span>
-            {FLOW.map((s, i) => {
-              const done = i <= reach;
-              return (
-                <li key={s} className="relative grid justify-items-center gap-1.5 text-center" aria-current={i === reach ? "step" : undefined}>
-                  <motion.span
-                    className={`grid h-7 w-7 place-items-center rounded-full text-[11px] font-bold ${done ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "bg-[var(--cb-surface)] shadow-[inset_0_0_0_1.5px_var(--cb-line-2)] cb-faint"}`}
-                    initial={false}
-                    animate={{ scale: i === reach ? [0.7, 1.12, 1] : 1 }}
-                    transition={{ duration: 0.6, ease: BACK, delay: 0.25 + i * 0.08 }}
-                  >
-                    {done ? <Check size={14} strokeWidth={2.6} aria-hidden="true" /> : i + 1}
-                  </motion.span>
-                  <span className={`text-[11px] ${i === reach ? "font-semibold" : "cb-faint"}`}>{STATUS_LABEL[s]}</span>
-                </li>
-              );
-            })}
-          </ol>
+          {ORDER_STEPS.includes(o.status) && (
+            <ol className="relative m-0 grid list-none grid-cols-5 p-0" aria-label={`Fulfilment: ${ORDER_STATUS_LABEL[o.status]}`}>
+              <span className="cb-well absolute left-[10%] right-[10%] top-[13px] h-[3px] rounded-full" aria-hidden="true">
+                <motion.span className="block h-full origin-left rounded-full bg-[var(--cb-primary)]" initial={{ scaleX: 0 }} animate={{ scaleX: reach / 4 }} transition={{ duration: 0.7, ease: EXPO, delay: 0.15 }} />
+              </span>
+              {ORDER_STEPS.map((s, i) => {
+                const done = i <= reach;
+                return (
+                  <li key={s} className="relative grid justify-items-center gap-1.5 text-center" aria-current={i === reach ? "step" : undefined}>
+                    <span className={`grid h-7 w-7 place-items-center rounded-full text-[11px] font-bold ${done ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "bg-[var(--cb-surface)] shadow-[inset_0_0_0_1.5px_var(--cb-line-2)] cb-faint"}`}>
+                      {done ? <Check size={14} strokeWidth={2.6} aria-hidden="true" /> : i + 1}
+                    </span>
+                    <span className={`text-[11px] ${i === reach ? "font-semibold" : "cb-faint"}`}>{ORDER_STATUS_LABEL[s]}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
           <section className="grid gap-3 border-t border-[var(--cb-line)] pt-[18px]" aria-label="Items">
             <h3 className="text-[15px] font-semibold">Items</h3>
             <ul className="m-0 grid list-none gap-3 p-0">
-              {o.lines.map((l) => (
-                <li key={l.name} className="flex items-center gap-3">
-                  <span className="cb-thumb h-10 w-10 rounded-xl text-[13px]" style={{ ["--h"]: String(l.hue) }} aria-hidden="true">{initialsOf(l.name)}</span>
-                  <span className="min-w-0 flex-1"><b className="block truncate font-semibold">{l.name}</b><small className="cb-faint text-xs">{l.qty} × {money2(l.price)}</small></span>
-                  <b className="font-semibold">{money2(l.qty * l.price)}</b>
-                </li>
-              ))}
+              {(o.items || []).map((l, idx) => {
+                const nm = l.name || l.productName || "Item";
+                return (
+                  <li key={`${nm}-${idx}`} className="flex items-center gap-3">
+                    <span className="cb-thumb h-10 w-10 rounded-xl text-[13px]" style={{ ["--h"]: String(hueFromStr(nm)) }} aria-hidden="true">{initialsOf(nm)}</span>
+                    <span className="min-w-0 flex-1"><b className="block truncate font-semibold">{nm}</b><small className="cb-faint text-xs">{l.quantity} {l.unit || "units"} × {money2(l.unitPrice)}</small></span>
+                    <b className="font-semibold">{money2(l.lineTotal)}</b>
+                  </li>
+                );
+              })}
             </ul>
             <dl className="m-0 grid gap-1.5 text-[13.5px]">
-              <div className="cb-muted flex justify-between"><dt>Subtotal</dt><dd className="m-0">{money2(subtotal(o))}</dd></div>
-              <div className="cb-muted flex justify-between"><dt>Shipping</dt><dd className="m-0">{shippingOf(o) ? money2(shippingOf(o)) : "Free"}</dd></div>
-              <div className="flex justify-between border-t border-dashed border-[var(--cb-line-2)] pt-2 text-[15px] font-semibold"><dt>Total</dt><dd className="m-0">{money2(orderTotal(o))}</dd></div>
+              <div className="cb-muted flex justify-between"><dt>Subtotal</dt><dd className="m-0">{money2(o.subtotal ?? o.totalAmount)}</dd></div>
+              <div className="cb-muted flex justify-between"><dt>GST</dt><dd className="m-0">{money2(o.gstAmount ?? 0)}</dd></div>
+              <div className="flex justify-between border-t border-dashed border-[var(--cb-line-2)] pt-2 text-[15px] font-semibold"><dt>Total ({o.currency || "INR"})</dt><dd className="m-0">{money2(o.totalAmount)}</dd></div>
             </dl>
           </section>
-          <section className="grid grid-cols-2 gap-3" aria-label="Delivery and payment">
-            <div className="cb-well rounded-[14px] p-3.5"><h3 className="cb-faint mb-1 text-xs font-semibold">{o.channel === "store" ? "Pickup" : "Ship to"}</h3><p className="text-[13px]">{o.customer}<br />{o.address}</p></div>
-            <div className="cb-well rounded-[14px] p-3.5"><h3 className="cb-faint mb-1 text-xs font-semibold">Payment</h3><p className="text-[13px]">{o.payment}<br /><span className="cb-muted">{o.status === "pending" ? "Authorised, not captured" : "Captured"}</span></p></div>
-          </section>
-          <section className="grid gap-3 border-t border-[var(--cb-line)] pt-[18px]" aria-label="Activity">
-            <h3 className="text-[15px] font-semibold">Activity</h3>
-            <ol className="m-0 grid list-none gap-3 p-0">
-              <AnimatePresence initial={false}>
-                {[...o.history].reverse().map((h) => (
-                  <motion.li key={h.status} layout className="flex gap-3" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}>
-                    <span className="mt-1.5 h-2 w-2 flex-none rounded-full" style={{ background: STATUS_DOT[h.status] }} aria-hidden="true" />
-                    <span className="grid"><b className="text-[13.5px] font-semibold">{h.status === "pending" ? "Order placed" : `Marked as ${STATUS_LABEL[h.status].toLowerCase()}`}</b><small className="cb-faint text-xs">{relTime(h.ago)} · {h.by}</small></span>
-                  </motion.li>
-                ))}
-              </AnimatePresence>
-            </ol>
+          <section className="grid grid-cols-2 gap-3" aria-label="Customer and payment">
+            <div className="cb-well rounded-[14px] p-3.5"><h3 className="cb-faint mb-1 text-xs font-semibold">Customer</h3><p className="text-[13px]">{o.customerName || "Customer"}<br /><span className="cb-faint font-mono text-[11px]">{shortOrderId(o.id)}</span></p></div>
+            <div className="cb-well rounded-[14px] p-3.5"><h3 className="cb-faint mb-1 text-xs font-semibold">Payment</h3><p className="text-[13px] capitalize">{o.paymentStatus || "pending"}<br /><span className="cb-muted text-xs">{o.razorpayPaymentId || "Awaiting verification"}</span></p></div>
           </section>
         </>
       )}
@@ -1453,9 +1448,9 @@ const NOTIFY = [
   { id: "marketing", label: "Product news", desc: "New Corbel features and tips, about once a month." },
 ];
 const ZONES = [
-  ["America/Los_Angeles", "Pacific time, Los Angeles"], ["America/Denver", "Mountain time, Denver"],
-  ["America/Chicago", "Central time, Chicago"], ["America/New_York", "Eastern time, New York"],
-  ["Europe/London", "United Kingdom, London"], ["Europe/Berlin", "Central Europe, Berlin"],
+  ["Asia/Kolkata", "India Standard Time (IST)"],
+  ["America/New_York", "Eastern time, New York"],
+  ["Europe/London", "United Kingdom, London"],
 ];
 const ROLES = ["Admin", "Store manager", "Marketing", "Fulfilment", "Support", "Viewer"];
 /** The palettes on offer; each swatch shows its four tile colours. */
@@ -1590,11 +1585,11 @@ const INPUT = "cb-input";
 function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave, toast, team }) {
   const [tab, setTab] = useState("profile");
   const seed = useCallback(() => ({
-    name: owner, email: "mara@corbelsupply.co", store, currency: "USD", timezone: "America/New_York",
+    name: owner, email: "owner@ashatraders.in", store, currency: "INR", timezone: "Asia/Kolkata",
     notify: { orders: true, stock: true, messages: true, weekly: true, marketing: false },
     shops: {
-      main: { street: "118 Main Street", city: "Beacon, NY 12508", hours: "Mon–Sat, 10 AM – 6 PM" },
-      harbor: { street: "4 Harbor Walk", city: "Cold Spring, NY 10516", hours: "Wed–Sun, 11 AM – 7 PM" },
+      main: { street: "118 Main Market", city: "Mumbai, MH 400001", hours: "Mon–Sat, 10 AM – 7 PM" },
+      harbor: { street: "42 Wholesale Bazaar", city: "Pune, MH 411002", hours: "Mon–Sat, 10 AM – 6 PM" },
     },
   }), [owner, store]);
   const [saved, setSaved] = useState(seed);
@@ -1712,7 +1707,7 @@ function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave
                   </Field>
                   <Field label="Currency">
                     <select className={INPUT} value={draft.currency} onChange={(e) => set("currency", e.target.value)}>
-                      <option value="USD">US dollar (USD)</option><option value="EUR">Euro (EUR)</option><option value="GBP">British pound (GBP)</option>
+                      <option value="INR">Indian rupee (INR ₹)</option><option value="USD">US dollar (USD)</option><option value="EUR">Euro (EUR)</option>
                     </select>
                   </Field>
                   <Field label="Time zone">
@@ -1864,291 +1859,601 @@ const PHONE_MORE = [
 ];
 
 /* =========================================================================
-   Products, Complaints, Returns views
+   Products, Complaints, Returns views (live backend APIs)
    ========================================================================= */
-const PRODUCT_ROWS = Object.entries(PRODUCTS).map(([name, [price, hue]], i) => {
-  const stock = [28, 14, 6, 19, 32, 0, 9, 24, 41, 7, 52, 11, 16][i] ?? 15;
-  return { sku: `CB-${101 + i}`, name, price, hue, stock };
-});
-
-function ProductsView() {
+function ProductsView({ productsState, isAdmin, onRetry, onMutate }) {
+  const products = useMemo(() => (Array.isArray(productsState?.items) ? productsState.items : []), [productsState]);
   const [q, setQ] = useState("");
-  const shown = PRODUCT_ROWS.filter(
-    (p) => !q.trim() || `${p.name} ${p.sku}`.toLowerCase().includes(q.trim().toLowerCase()),
+  const [activeProduct, setActiveProduct] = useState(null);
+  const [creating, setCreating] = useState(false);
+
+  const shown = products.filter(
+    (p) => !q.trim() || `${p.name} ${p.unit || ""} ${p.id}`.toLowerCase().includes(q.trim().toLowerCase()),
   );
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <label className="relative min-w-0 flex-[1_1_220px] sm:max-w-[320px]">
           <span className="sr-only">Search products</span>
           <Search size={16} className="cb-faint pointer-events-none absolute left-[13px] top-1/2 -translate-y-1/2" aria-hidden="true" />
-          <input className="cb-input rounded-full pl-9 max-md:text-base" placeholder="Product or SKU" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="cb-input rounded-full pl-9 max-md:text-base" placeholder="Search product name or ID" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
+        {isAdmin && (
+          <button type="button" onClick={() => setCreating(true)} className="cb-btn cb-btn-ink">
+            <Plus size={16} aria-hidden="true" />
+            Add product
+          </button>
+        )}
       </div>
-      <Land i={0} className="cb-pane overflow-hidden" label="Products">
-        <div className="cb-scroll overflow-x-auto">
-          <table className="w-full border-collapse text-[13.5px]">
-            <thead>
-              <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Product</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-sm:hidden">SKU</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 text-right font-semibold">Price</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 text-right font-semibold max-sm:pr-4">Stock</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((p, i) => (
-                <motion.tr
-                  key={p.sku}
-                  className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: Math.min(i, 10) * 0.03 }}
-                >
-                  <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 max-sm:pl-4">
-                    <span className="flex items-center gap-2.5">
-                      <span className="cb-thumb h-8 w-8 rounded-lg text-[11px]" style={{ ["--h"]: String(p.hue) }} aria-hidden="true">{initialsOf(p.name)}</span>
-                      <b className="font-semibold">{p.name}</b>
-                    </span>
-                  </td>
-                  <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-sm:hidden">{p.sku}</td>
-                  <td className="whitespace-nowrap px-3.5 py-1.5 text-right font-semibold">{money2(p.price)}</td>
-                  <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 text-right max-sm:pr-4">
-                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
-                      <span className="h-2 w-2 rounded-full" style={{ background: p.stock === 0 ? "var(--cb-down)" : p.stock < 10 ? "var(--cb-warn)" : "var(--cb-up)" }} aria-hidden="true" />
-                      {p.stock === 0 ? "Out of stock" : `${p.stock} in stock`}
-                    </span>
-                  </td>
-                </motion.tr>
-              ))}
-            </tbody>
-          </table>
-          {!shown.length && (
-            <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
-              <b className="font-semibold text-[var(--cb-text)]">No matching products</b>
-              <span>Clear the search to view the full catalogue.</span>
-            </div>
-          )}
-        </div>
-      </Land>
+
+      {productsState?.error && <ErrorBanner error={productsState.error} onRetry={onRetry} />}
+
+      {productsState?.loading && !products.length ? (
+        <LoadingPane label="Loading product catalogue..." />
+      ) : (
+        <Land i={0} className="cb-pane overflow-hidden" label="Products">
+          <div className="cb-scroll overflow-x-auto">
+            <table className="w-full border-collapse text-[13.5px]">
+              <thead>
+                <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Product</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-sm:hidden">Unit</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 text-right font-semibold">Price (₹)</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 text-right font-semibold max-sm:pr-4">Stock</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((p, i) => {
+                  const stock = Number(p.stock ?? 0);
+                  const lowThresh = Number(p.lowStockThreshold ?? 10);
+                  const dotColor = stock <= 0 ? "var(--cb-down)" : stock <= lowThresh ? "var(--cb-warn)" : "var(--cb-up)";
+                  return (
+                    <motion.tr
+                      key={p.id}
+                      tabIndex={isAdmin ? 0 : undefined}
+                      onClick={() => isAdmin && setActiveProduct(p)}
+                      onKeyDown={(e) => { if (isAdmin && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setActiveProduct(p); } }}
+                      className={`cb-row border-b border-[var(--cb-line)] last:border-b-0 ${isAdmin ? "cursor-pointer focus-visible:outline-offset-[-2px]" : ""}`}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: Math.min(i, 10) * 0.03 }}
+                    >
+                      <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 max-sm:pl-4">
+                        <span className="flex items-center gap-2.5">
+                          <span className="cb-thumb h-8 w-8 rounded-lg text-[11px]" style={{ ["--h"]: String(hueFromStr(p.name)) }} aria-hidden="true">{initialsOf(p.name)}</span>
+                          <b className="font-semibold">{p.name}</b>
+                        </span>
+                      </td>
+                      <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-sm:hidden">{p.unit || "unit"}</td>
+                      <td className="whitespace-nowrap px-3.5 py-1.5 text-right font-semibold">{money2(p.unitPrice)}</td>
+                      <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 text-right max-sm:pr-4">
+                        <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
+                          <span className="h-2 w-2 rounded-full" style={{ background: dotColor }} aria-hidden="true" />
+                          {stock <= 0 ? "Out of stock" : `${num(stock)} in stock`}
+                        </span>
+                      </td>
+                    </motion.tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!shown.length && (
+              <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
+                <b className="font-semibold text-[var(--cb-text)]">No products found</b>
+                <span>{products.length ? "Clear the search to view all items." : "Add a product to populate your catalogue."}</span>
+              </div>
+            )}
+          </div>
+        </Land>
+      )}
+
+      <ProductSheet
+        product={activeProduct}
+        creating={creating}
+        onClose={() => { setActiveProduct(null); setCreating(false); }}
+        onSave={async (payload) => { await onMutate(payload); setActiveProduct(null); setCreating(false); }}
+      />
     </div>
   );
 }
 
-const COMPLAINTS_LIST = [
-  { id: "CMP-204", customer: "Sofia Bianchi", hue: 181, order: "#10482", summary: "Beeswax candle arrived slightly bent", status: "open", ago: 35 },
-  { id: "CMP-203", customer: "Ravi Kapoor", hue: 60, order: "#10481", summary: "Requested glaze photo before dispatch", status: "open", ago: 130 },
-  { id: "CMP-202", customer: "Elena Marsh", hue: 330, order: "#10475", summary: "Tracking link took extra hour to update", status: "resolved", ago: 840 },
-  { id: "CMP-201", customer: "Marcus Hale", hue: 215, order: "#10476", summary: "Missing gift receipt in pickup bag", status: "resolved", ago: 1440 },
-];
+function ProductSheet({ product, creating, onClose, onSave }) {
+  const open = creating || !!product;
+  const keyTag = creating ? "new" : (product?.id || "none");
+  const [prevTag, setPrevTag] = useState(keyTag);
+  const [name, setName] = useState("");
+  const [unit, setUnit] = useState("unit");
+  const [unitPrice, setUnitPrice] = useState("");
+  const [stock, setStock] = useState("0");
+  const [threshold, setThreshold] = useState("10");
+  const [restockQty, setRestockQty] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
 
-function ComplaintsView() {
+  if (keyTag !== prevTag) {
+    setPrevTag(keyTag);
+    setErr(null);
+    setConfirmDelete(false);
+    setRestockQty("");
+    if (creating) {
+      setName("");
+      setUnit("kg");
+      setUnitPrice("");
+      setStock("0");
+      setThreshold("10");
+    } else if (product) {
+      setName(product.name || "");
+      setUnit(product.unit || "unit");
+      setUnitPrice(String(product.unitPrice ?? 0));
+      setStock(String(product.stock ?? 0));
+      setThreshold(String(product.lowStockThreshold ?? 10));
+    }
+  }
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setErr(null);
+    const priceNum = Number(unitPrice);
+    if (!name.trim()) { setErr("Product name is required."); return; }
+    if (!Number.isFinite(priceNum) || priceNum <= 0) { setErr("Unit price must be greater than 0."); return; }
+    setBusy(true);
+    try {
+      if (creating) {
+        await onSave({
+          kind: "create",
+          payload: {
+            name: name.trim(),
+            unit: unit.trim() || "unit",
+            unitPrice: priceNum,
+            currentStock: Math.max(0, Number(stock) || 0),
+            lowStockThreshold: Math.max(0, Number(threshold) || 10),
+          },
+        });
+      } else {
+        await onSave({
+          kind: "update",
+          id: product.id,
+          payload: {
+            name: name.trim(),
+            unit: unit.trim() || "unit",
+            unitPrice: priceNum,
+            lowStockThreshold: Math.max(0, Number(threshold) || 10),
+          },
+        });
+      }
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestock = async () => {
+    const qty = Number(restockQty);
+    if (!Number.isFinite(qty) || qty <= 0) { setErr("Enter a positive restock quantity."); return; }
+    setErr(null);
+    setBusy(true);
+    try {
+      await onSave({ kind: "restock", id: product.id, quantity: qty });
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    setErr(null);
+    setBusy(true);
+    try {
+      await onSave({ kind: "delete", id: product.id, name: product.name });
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onClose={onClose} title={creating ? "Add product" : (product?.name || "Edit product")}>
+      <form onSubmit={handleSave} className="grid gap-3.5">
+        {err && <p className="text-[12.5px] font-semibold text-[var(--cb-down)]">{err}</p>}
+        <Field label="Product name"><input className={INPUT} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Unit"><input className={INPUT} value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="kg / packet / ream" /></Field>
+          <Field label="Price (₹)"><input className={INPUT} type="number" step="0.01" min="0.01" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} required /></Field>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          {creating && <Field label="Opening stock"><input className={INPUT} type="number" min="0" value={stock} onChange={(e) => setStock(e.target.value)} /></Field>}
+          <Field label="Low-stock alert threshold"><input className={INPUT} type="number" min="0" value={threshold} onChange={(e) => setThreshold(e.target.value)} /></Field>
+        </div>
+        <button type="submit" disabled={busy} className="cb-btn cb-btn-ink w-full disabled:opacity-50">
+          {busy ? "Saving..." : creating ? "Create product" : "Save changes"}
+        </button>
+      </form>
+
+      {!creating && product && (
+        <>
+          <div className="grid gap-2.5 border-t border-[var(--cb-line)] pt-4">
+            <h3 className="text-sm font-semibold">Restock inventory (current: {num(product.stock)} {product.unit || "units"})</h3>
+            <div className="flex gap-2">
+              <input className={INPUT} type="number" min="1" placeholder="Quantity to add" value={restockQty} onChange={(e) => setRestockQty(e.target.value)} />
+              <button type="button" disabled={busy} onClick={handleRestock} className="cb-btn flex-none disabled:opacity-50">Restock</button>
+            </div>
+          </div>
+
+          <div className="grid gap-2 border-t border-[var(--cb-line)] pt-4">
+            {!confirmDelete ? (
+              <button type="button" onClick={() => setConfirmDelete(true)} className="cb-btn text-[var(--cb-down)]">
+                <Trash2 size={15} aria-hidden="true" />
+                Remove from catalogue
+              </button>
+            ) : (
+              <div className="cb-well grid gap-2 rounded-[14px] p-3">
+                <p className="text-xs font-semibold">Soft-delete &ldquo;{product.name}&rdquo;? Existing orders keep their locked prices.</p>
+                <div className="flex gap-2">
+                  <button type="button" disabled={busy} onClick={handleDelete} className="cb-btn cb-btn-ink cb-btn-sm disabled:opacity-50">Confirm delete</button>
+                  <button type="button" onClick={() => setConfirmDelete(false)} className="cb-btn cb-btn-ghost cb-btn-sm">Cancel</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+function ComplaintsView({ complaintsState, onRetry, onReply }) {
+  const list = useMemo(() => (Array.isArray(complaintsState?.items) ? complaintsState.items : []), [complaintsState]);
   const [filter, setFilter] = useState("all");
-  const shown = COMPLAINTS_LIST.filter((c) => filter === "all" || c.status === filter);
+  const [active, setActive] = useState(null);
+  const [replyText, setReplyText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+
+  const shown = list.filter((c) => filter === "all" || c.status === filter);
+  const submitReply = async (e) => {
+    e.preventDefault();
+    if (!active || !replyText.trim()) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await onReply(active.id, replyText.trim());
+      setReplyText("");
+      setActive(null);
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2.5">
         <Segmented
           tabs
           label="Complaint status"
-          items={[{ id: "all", label: "All" }, { id: "open", label: "Open" }, { id: "resolved", label: "Resolved" }]}
+          items={[{ id: "all", label: "All" }, { id: "open", label: "Open" }, { id: "replied", label: "Replied" }]}
           value={filter}
           onChange={setFilter}
           counts={{
-            all: COMPLAINTS_LIST.length,
-            open: COMPLAINTS_LIST.filter((c) => c.status === "open").length,
-            resolved: COMPLAINTS_LIST.filter((c) => c.status === "resolved").length,
+            all: list.length,
+            open: list.filter((c) => c.status === "open").length,
+            replied: list.filter((c) => c.status === "replied").length,
           }}
         />
       </div>
-      <Land i={0} className="cb-pane overflow-hidden" label="Complaints">
-        <div className="cb-scroll overflow-x-auto">
-          <table className="w-full border-collapse text-[13.5px]">
-            <thead>
-              <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Ticket</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">Customer</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-md:hidden">Summary</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-sm:hidden">Reported</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 font-semibold max-sm:pr-4">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((c, i) => (
-                <motion.tr
-                  key={c.id}
-                  className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: i * 0.04 }}
-                >
-                  <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">{c.id}</td>
-                  <td className="whitespace-nowrap px-3.5 py-1.5">
-                    <span className="flex items-center gap-2.5">
-                      <Avatar m={{ initials: initialsOf(c.customer), name: c.customer, hue: c.hue }} size={28} />
-                      <span><b className="block font-semibold">{c.customer}</b><small className="cb-faint block text-xs">{c.order}</small></span>
-                    </span>
-                  </td>
-                  <td className="cb-muted px-3.5 py-1.5 max-md:hidden">{c.summary}</td>
-                  <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-sm:hidden">{relTime(c.ago)}</td>
-                  <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 max-sm:pr-4">
-                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
-                      <span className="h-2 w-2 rounded-full" style={{ background: c.status === "open" ? "var(--cb-warn)" : "var(--cb-up)" }} aria-hidden="true" />
-                      {c.status === "open" ? "Open" : "Resolved"}
-                    </span>
-                  </td>
-                </motion.tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Land>
+
+      {complaintsState?.error && <ErrorBanner error={complaintsState.error} onRetry={onRetry} />}
+
+      {complaintsState?.loading && !list.length ? (
+        <LoadingPane label="Loading complaints..." />
+      ) : (
+        <Land i={0} className="cb-pane overflow-hidden" label="Complaints">
+          <div className="cb-scroll overflow-x-auto">
+            <table className="w-full border-collapse text-[13.5px]">
+              <thead>
+                <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Ticket</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">Customer</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-md:hidden">Item &amp; issue</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-sm:hidden">Reported</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 font-semibold max-sm:pr-4">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((c, i) => {
+                  const cust = c.customerName || "Customer";
+                  return (
+                    <motion.tr
+                      key={c.id}
+                      tabIndex={0}
+                      onClick={() => { setActive(c); setReplyText(""); setErr(null); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(c); setReplyText(""); setErr(null); } }}
+                      className="cb-row cursor-pointer border-b border-[var(--cb-line)] last:border-b-0 focus-visible:outline-offset-[-2px]"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: Math.min(i, 10) * 0.04 }}
+                    >
+                      <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 font-mono text-xs font-semibold max-sm:pl-4">{shortOrderId(c.id)}</td>
+                      <td className="whitespace-nowrap px-3.5 py-1.5">
+                        <span className="flex items-center gap-2.5">
+                          <Avatar m={{ initials: initialsOf(cust), name: cust, hue: hueFromStr(cust) }} size={28} />
+                          <span><b className="block font-semibold">{cust}</b><small className="cb-faint block font-mono text-xs">{shortOrderId(c.orderId)}</small></span>
+                        </span>
+                      </td>
+                      <td className="px-3.5 py-1.5 max-md:hidden"><b className="block font-semibold">{c.item || c.item_name}</b><small className="cb-muted block truncate text-xs">{c.issue}</small></td>
+                      <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-sm:hidden">{relTimeIso(c.createdAt)}</td>
+                      <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 max-sm:pr-4">
+                        <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium capitalize">
+                          <span className="h-2 w-2 rounded-full" style={{ background: c.status === "open" ? "var(--cb-warn)" : "var(--cb-up)" }} aria-hidden="true" />
+                          {c.status || "open"}
+                        </span>
+                      </td>
+                    </motion.tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!shown.length && (
+              <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
+                <b className="font-semibold text-[var(--cb-text)]">No complaints</b>
+                <span>{list.length ? "No complaints match this status." : "No complaints recorded in the database."}</span>
+              </div>
+            )}
+          </div>
+        </Land>
+      )}
+
+      <Sheet open={!!active} onClose={() => setActive(null)} title={active ? `Complaint ${shortOrderId(active.id)}` : "Complaint"}>
+        {active && (
+          <>
+            <div className="cb-well grid gap-1 rounded-[14px] p-3.5 text-[13px]">
+              <b className="font-semibold">{active.customerName} · Order {shortOrderId(active.orderId)}</b>
+              <span className="cb-faint text-xs">Item: {active.item || active.item_name}</span>
+              <p className="mt-1">{active.issue}</p>
+            </div>
+            {Array.isArray(active.replies) && active.replies.length > 0 && (
+              <div className="grid gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.05em] cb-faint">Owner replies</h3>
+                {active.replies.map((r, idx) => (
+                  <div key={idx} className="rounded-[12px] bg-[var(--cb-surface)] p-3 text-[13px] shadow-[inset_0_0_0_1px_var(--cb-line)]">
+                    <p>{r.message}</p>
+                    <small className="cb-faint text-xs">{relTimeIso(r.at)}</small>
+                  </div>
+                ))}
+              </div>
+            )}
+            <form onSubmit={submitReply} className="grid gap-2.5 border-t border-[var(--cb-line)] pt-4">
+              {err && <p className="text-xs font-semibold text-[var(--cb-down)]">{err}</p>}
+              <Field label="Reply to customer">
+                <input className={INPUT} placeholder="Write resolution message..." value={replyText} onChange={(e) => setReplyText(e.target.value)} required />
+              </Field>
+              <button type="submit" disabled={busy || !replyText.trim()} className="cb-btn cb-btn-ink disabled:opacity-50">
+                {busy ? "Sending..." : "Send reply"}
+              </button>
+            </form>
+          </>
+        )}
+      </Sheet>
     </div>
   );
 }
 
-const RETURNS_LIST = [
-  { id: "RET-108", customer: "Hana Sato", hue: 350, order: "#10480", item: "Wool Throw, Moss", reason: "Colour exchange", status: "requested", ago: 95 },
-  { id: "RET-107", customer: "Oliver Grant", hue: 45, order: "#10473", item: "Ceramic Planter, Sand", reason: "Size too small", status: "approved", ago: 620 },
-  { id: "RET-106", customer: "Kofi Mensah", hue: 170, order: "#10472", item: "Copper Watering Can", reason: "Ordered duplicate", status: "refunded", ago: 1850 },
-];
+const RETURN_STATUS_LABEL = {
+  pending_approval: "Pending approval",
+  approved: "Approved",
+  rejected: "Rejected",
+  refunded: "Refunded",
+};
 
-function ReturnsView() {
+function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
+  const list = useMemo(() => (Array.isArray(returnsState?.items) ? returnsState.items : []), [returnsState]);
   const [filter, setFilter] = useState("all");
-  const shown = RETURNS_LIST.filter((r) => filter === "all" || r.status === filter);
+  const [active, setActive] = useState(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+
+  const shown = list.filter((r) => filter === "all" || r.status === filter || (filter === "refunded" && r.refundStatus === "processed"));
+  const decide = async (decision) => {
+    if (!active?.approval_id) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await onDecideApproval(active.approval_id, { decision, note: note.trim() });
+      setActive(null);
+      setNote("");
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2.5">
         <Segmented
           tabs
           label="Return status"
-          items={[{ id: "all", label: "All" }, { id: "requested", label: "Requested" }, { id: "approved", label: "Approved" }, { id: "refunded", label: "Refunded" }]}
+          items={[
+            { id: "all", label: "All" },
+            { id: "pending_approval", label: "Pending" },
+            { id: "approved", label: "Approved" },
+            { id: "rejected", label: "Rejected" },
+          ]}
           value={filter}
           onChange={setFilter}
           counts={{
-            all: RETURNS_LIST.length,
-            requested: RETURNS_LIST.filter((r) => r.status === "requested").length,
-            approved: RETURNS_LIST.filter((r) => r.status === "approved").length,
-            refunded: RETURNS_LIST.filter((r) => r.status === "refunded").length,
+            all: list.length,
+            pending_approval: list.filter((r) => r.status === "pending_approval").length,
+            approved: list.filter((r) => r.status === "approved").length,
+            rejected: list.filter((r) => r.status === "rejected").length,
           }}
         />
       </div>
-      <Land i={0} className="cb-pane overflow-hidden" label="Returns">
-        <div className="cb-scroll overflow-x-auto">
-          <table className="w-full border-collapse text-[13.5px]">
-            <thead>
-              <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Return</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">Customer</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-md:hidden">Item &amp; reason</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-sm:hidden">Requested</th>
-                <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 font-semibold max-sm:pr-4">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r, i) => (
-                <motion.tr
-                  key={r.id}
-                  className="cb-row border-b border-[var(--cb-line)] last:border-b-0"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: i * 0.04 }}
-                >
-                  <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">{r.id}</td>
-                  <td className="whitespace-nowrap px-3.5 py-1.5">
-                    <span className="flex items-center gap-2.5">
-                      <Avatar m={{ initials: initialsOf(r.customer), name: r.customer, hue: r.hue }} size={28} />
-                      <span><b className="block font-semibold">{r.customer}</b><small className="cb-faint block text-xs">{r.order}</small></span>
-                    </span>
-                  </td>
-                  <td className="px-3.5 py-1.5 max-md:hidden"><b className="block font-semibold">{r.item}</b><small className="cb-faint block text-xs">{r.reason}</small></td>
-                  <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-sm:hidden">{relTime(r.ago)}</td>
-                  <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 max-sm:pr-4">
-                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
-                      <span className="h-2 w-2 rounded-full" style={{ background: r.status === "requested" ? "var(--cb-warn)" : r.status === "approved" ? "var(--cb-primary)" : "var(--cb-up)" }} aria-hidden="true" />
-                      {r.status.charAt(0).toUpperCase() + r.status.slice(1)}
-                    </span>
-                  </td>
-                </motion.tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Land>
+
+      {returnsState?.error && <ErrorBanner error={returnsState.error} onRetry={onRetry} />}
+
+      {returnsState?.loading && !list.length ? (
+        <LoadingPane label="Loading returns..." />
+      ) : (
+        <Land i={0} className="cb-pane overflow-hidden" label="Returns">
+          <div className="cb-scroll overflow-x-auto">
+            <table className="w-full border-collapse text-[13.5px]">
+              <thead>
+                <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold max-sm:pl-4">Return</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">Customer</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-md:hidden">Item &amp; reason</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold max-sm:hidden">Requested</th>
+                  <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 font-semibold max-sm:pr-4">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r, i) => {
+                  const cust = r.customerName || "Customer";
+                  return (
+                    <motion.tr
+                      key={r.id}
+                      tabIndex={0}
+                      onClick={() => { setActive(r); setNote(""); setErr(null); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(r); setNote(""); setErr(null); } }}
+                      className="cb-row cursor-pointer border-b border-[var(--cb-line)] last:border-b-0 focus-visible:outline-offset-[-2px]"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: Math.min(i, 10) * 0.04 }}
+                    >
+                      <td className="h-[52px] whitespace-nowrap py-1.5 pl-5 pr-3.5 font-mono text-xs font-semibold max-sm:pl-4">{shortOrderId(r.id)}</td>
+                      <td className="whitespace-nowrap px-3.5 py-1.5">
+                        <span className="flex items-center gap-2.5">
+                          <Avatar m={{ initials: initialsOf(cust), name: cust, hue: hueFromStr(cust) }} size={28} />
+                          <span><b className="block font-semibold">{cust}</b><small className="cb-faint block font-mono text-xs">{shortOrderId(r.orderId)}</small></span>
+                        </span>
+                      </td>
+                      <td className="px-3.5 py-1.5 max-md:hidden"><b className="block font-semibold">{r.item}</b><small className="cb-faint block text-xs">{r.reason}</small></td>
+                      <td className="cb-muted whitespace-nowrap px-3.5 py-1.5 max-sm:hidden">{relTimeIso(r.createdAt)}</td>
+                      <td className="whitespace-nowrap py-1.5 pl-3.5 pr-5 max-sm:pr-4">
+                        <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
+                          <span className="h-2 w-2 rounded-full" style={{ background: r.status === "pending_approval" ? "var(--cb-warn)" : r.status === "rejected" ? "var(--cb-down)" : "var(--cb-up)" }} aria-hidden="true" />
+                          {RETURN_STATUS_LABEL[r.status] || r.status}
+                        </span>
+                      </td>
+                    </motion.tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!shown.length && (
+              <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
+                <b className="font-semibold text-[var(--cb-text)]">No returns found</b>
+                <span>{list.length ? "No return records match this filter." : "No return or cancellation records exist in the database."}</span>
+              </div>
+            )}
+          </div>
+        </Land>
+      )}
+
+      <Sheet open={!!active} onClose={() => setActive(null)} title={active ? `Return ${shortOrderId(active.id)}` : "Return"}>
+        {active && (
+          <>
+            <div className="cb-well grid gap-1.5 rounded-[14px] p-3.5 text-[13px]">
+              <b className="font-semibold">{active.item} ({active.kind || "return"})</b>
+              <span>Customer: {active.customerName} · Order {shortOrderId(active.orderId)}</span>
+              <span>Reason: {active.reason}</span>
+              {active.policyOutcome && <small className="cb-faint text-xs">Policy: {active.policyOutcome}</small>}
+              {active.refundAmount !== null && active.refundAmount !== undefined && (
+                <span className="font-semibold">Refund: {money2(active.refundAmount)} ({active.refundStatus || "processed"})</span>
+              )}
+            </div>
+            {active.status === "pending_approval" && active.approval_id && (
+              <div className="grid gap-2.5 border-t border-[var(--cb-line)] pt-4">
+                {err && <p className="text-xs font-semibold text-[var(--cb-down)]">{err}</p>}
+                <Field label="Decision note (optional)">
+                  <input className={INPUT} placeholder="Note for audit log & customer" value={note} onChange={(e) => setNote(e.target.value)} />
+                </Field>
+                <div className="flex gap-2">
+                  <button type="button" disabled={busy} onClick={() => decide("approve")} className="cb-btn cb-btn-ink flex-1 disabled:opacity-50">Approve</button>
+                  <button type="button" disabled={busy} onClick={() => decide("reject")} className="cb-btn flex-1 text-[var(--cb-down)] disabled:opacity-50">Reject</button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </Sheet>
     </div>
   );
 }
 
 /* =========================================================================
-   Chat (AI Operations Copilot — mock mode)
+   Chat (Live backend /api/chat + approval & attachment handling)
    ========================================================================= */
 const CHAT_PROMPTS = [
-  "Summarize monthly performance",
-  "Check open orders",
-  "Any low-stock alerts?",
-  "Review return rate & returns",
+  "Show today's daily summary",
+  "Check low-stock alerts",
+  "List pending approvals",
+  "Check recent orders",
 ];
 
-function copilotReply(prompt, account, displayStore, orders) {
-  const q = prompt.toLowerCase();
-  const isAdmin = account.id === "admin";
-  const rev = (account.rev.cur[MONTH] ?? 0) * 1000;
-  const openN = orders.filter(isOpen).length;
-  const outStock = PRODUCT_ROWS.filter((p) => p.stock === 0).map((p) => p.name);
-  const lowStock = PRODUCT_ROWS.filter((p) => p.stock > 0 && p.stock <= 10).map((p) => `${p.name} (${p.stock})`);
-  const openReturns = RETURNS_LIST.filter((r) => r.status !== "refunded").length;
-  const openComplaints = COMPLAINTS_LIST.filter((c) => c.status !== "resolved").length;
-
-  if (q.includes("order") || q.includes("deliver") || q.includes("pending")) {
-    return `${displayStore} currently has ${openN} open orders across pending, paid, and packed stages.${isAdmin ? ` Active sales total ${money(account.kpi.active)} (${pct(account.kpi.activeD, 1)} vs last month).` : ""} Open the Orders tab to advance fulfilment stages.`;
-  }
-  if (q.includes("stock") || q.includes("product") || q.includes("inventory")) {
-    return `Inventory check for ${displayStore}: ${outStock.length} item out of stock (${outStock.join(", ") || "none"}) and ${lowStock.length} low-stock items (${lowStock.join(", ") || "none"}). Total units sold this month: ${num(account.kpi.units)}.`;
-  }
-  if (q.includes("return") || q.includes("complaint") || q.includes("refund")) {
-    return `${displayStore}'s return rate is ${pct(account.kpi.ret, 1)} (${openReturns} active returns and ${openComplaints} open complaints in queue). Check the Returns and Complaints tabs to review or approve requests.`;
-  }
-  return isAdmin
-    ? `${displayStore} (${account.label}) snapshot for October ${YEAR}: Revenue is ${money(rev)}, Active sales ${money(account.kpi.active)}, Units sold ${num(account.kpi.units)}, Return rate ${pct(account.kpi.ret, 1)}, and Sales score ${account.kpi.score}/100 (${account.kpi.note[0]}).`
-    : `${displayStore} (${account.label}) snapshot for October ${YEAR}: Revenue is ${money(rev)}, Units sold ${num(account.kpi.units)}, and Return rate ${pct(account.kpi.ret, 1)}.`;
-}
-
-function ChatView({ account, storeName, ownerName, orders, onGo }) {
-  const displayStore = account.storeName ?? storeName;
-  const msgSeq = useRef(10);
-  const [threads, setThreads] = useState({});
+function ChatView({ account, storeName, ownerName, isAdmin, onGo, onRefreshAfterChat, toast }) {
+  const displayStore = account?.storeName ?? storeName;
+  const msgSeq = useRef(1);
+  const [sessionId, setSessionId] = useState(null);
+  const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [chatErr, setChatErr] = useState(null);
   const scrollRef = useRef(null);
 
-  const history = threads[account.id] ?? [
-    {
-      id: `init-${account.id}`,
-      role: "assistant",
-      text: `Operations Copilot ready for ${displayStore} (${account.label}). Ask about monthly revenue, open orders, low stock, complaints, or return rate—all using current mock workspace data.`,
-    },
-  ];
-
-  const sendMessage = (raw) => {
+  const sendMessage = async (raw) => {
     const text = raw.trim();
-    if (!text) return;
+    if (!text || sending) return;
     msgSeq.current += 1;
     const uid = `u-${msgSeq.current}`;
-    msgSeq.current += 1;
-    const aid = `a-${msgSeq.current}`;
-    const reply = copilotReply(text, account, displayStore, orders);
-    setThreads((prev) => {
-      const base = prev[account.id] ?? history;
-      return { ...prev, [account.id]: [...base, { id: uid, role: "user", text }, { id: aid, role: "assistant", text: reply }] };
-    });
+    setMessages((prev) => [...prev, { id: uid, role: "user", text }]);
     setDraft("");
-    window.setTimeout(() => {
-      if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }, 20);
+    setChatErr(null);
+    setSending(true);
+    try {
+      const res = await sendChatMessage({ sessionId, message: text });
+      if (res?.sessionId) setSessionId(res.sessionId);
+      msgSeq.current += 1;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${msgSeq.current}`,
+          role: "assistant",
+          text: res?.reply || "No reply returned.",
+          steps: Array.isArray(res?.steps) ? res.steps : [],
+          pendingApproval: res?.pendingApproval || null,
+          paymentRequest: res?.paymentRequest || null,
+          attachments: Array.isArray(res?.attachments) ? res.attachments : [],
+        },
+      ]);
+      onRefreshAfterChat?.();
+    } catch (error) {
+      setChatErr(toErrorInfo(error).message);
+    } finally {
+      setSending(false);
+      window.setTimeout(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }, 30);
+    }
   };
 
-  const onSubmit = (e) => {
-    e.preventDefault();
-    sendMessage(draft);
+  const handleChatApproval = async (approvalId, decision) => {
+    try {
+      await decideApproval(approvalId, { decision, note: "Decided from Copilot chat" });
+      toast(`Approval ${decision === "approve" ? "approved" : "rejected"}`);
+      onRefreshAfterChat?.();
+    } catch (error) {
+      setChatErr(toErrorInfo(error).message);
+    }
   };
 
   return (
@@ -2156,18 +2461,35 @@ function ChatView({ account, storeName, ownerName, orders, onGo }) {
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="cb-btn !h-8 cursor-default bg-[var(--cb-glass-3)] px-3 text-xs font-semibold shadow-[inset_0_0_0_1px_var(--cb-line-2)] [.cb[data-theme=dark]_&]:bg-white/15">
-            {account.label} · {displayStore}
+            {account?.label || "Account"} · {displayStore}
           </span>
-          <span className="cb-faint text-xs">Mock copilot · signed in as {ownerName}</span>
+          <span className="cb-faint text-xs">
+            Live copilot {sessionId ? `· Session ${sessionId.slice(0, 8)}` : ""} · {ownerName}
+          </span>
         </div>
         <button type="button" onClick={() => onGo("dashboard")} className="cb-btn cb-btn-sm">
           Back to Dashboard
         </button>
       </div>
 
+      {chatErr && (
+        <div className="cb-pane flex items-center gap-2 border border-[var(--cb-down)] px-4 py-2.5 text-[13px] text-[var(--cb-down)]" role="alert">
+          <TriangleAlert size={16} aria-hidden="true" />
+          <span>{chatErr}</span>
+        </div>
+      )}
+
       <Land i={0} className="cb-pane flex min-h-[420px] flex-1 flex-col overflow-hidden lg:min-h-0" label="Operations Copilot chat">
         <div ref={scrollRef} className="cb-scroll flex-1 space-y-3 overflow-y-auto p-5 max-sm:p-4">
-          {history.map((m) => {
+          {messages.length === 0 && (
+            <div className="flex justify-start">
+              <div className="max-w-[min(640px,88%)] rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] px-4 py-3 text-[13.5px] leading-relaxed shadow-[inset_0_0_0_1px_var(--cb-line)]">
+                <p className="cb-faint mb-1 text-[11px] font-semibold uppercase tracking-[0.05em]">Operations Copilot</p>
+                <p>Connected to backend agent API for {displayStore}. Ask to check stock, manage orders, inspect returns/complaints, or run daily summaries.</p>
+              </div>
+            </div>
+          )}
+          {messages.map((m) => {
             const isUser = m.role === "user";
             return (
               <div key={m.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
@@ -2179,43 +2501,131 @@ function ChatView({ account, storeName, ownerName, orders, onGo }) {
                   }`}
                 >
                   {!isUser && <p className="cb-faint mb-1 text-[11px] font-semibold uppercase tracking-[0.05em]">Operations Copilot</p>}
-                  <p>{m.text}</p>
+                  <p className="whitespace-pre-wrap">{m.text}</p>
+                  {m.steps?.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {m.steps.map((s, idx) => (
+                        <span key={idx} className="cb-well cb-faint rounded-full px-2 py-0.5 text-[11px] font-semibold">{s.name}: {s.summary}</span>
+                      ))}
+                    </div>
+                  )}
+                  {m.pendingApproval && isAdmin && (
+                    <div className="cb-well mt-2.5 grid gap-2 rounded-[12px] p-2.5 text-xs">
+                      <span className="font-semibold">Approval required: {m.pendingApproval.kind}</span>
+                      <div className="flex gap-2">
+                        <button type="button" onClick={() => handleChatApproval(m.pendingApproval.id, "approve")} className="cb-btn cb-btn-ink cb-btn-sm">Approve</button>
+                        <button type="button" onClick={() => handleChatApproval(m.pendingApproval.id, "reject")} className="cb-btn cb-btn-sm text-[var(--cb-down)]">Reject</button>
+                      </div>
+                    </div>
+                  )}
+                  {m.paymentRequest && (
+                    <div className="cb-well mt-2.5 rounded-[12px] p-2.5 text-xs">
+                      Payment requested: <b>{money2(m.paymentRequest.amount)}</b> ({m.paymentRequest.currency || "INR"}) · Order {shortOrderId(m.paymentRequest.orderId)}
+                    </div>
+                  )}
+                  {m.attachments?.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {m.attachments.map((att, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => att.url?.includes("/invoices/") && downloadAndSaveInvoice(att.url.split("/").pop())}
+                          className="cb-btn cb-btn-sm"
+                        >
+                          <Download size={13} aria-hidden="true" />
+                          {att.label || "Download"}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             );
           })}
+          {sending && (
+            <div className="flex justify-start">
+              <div className="rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] px-4 py-2.5 text-xs cb-muted shadow-[inset_0_0_0_1px_var(--cb-line)]">
+                Running agent workflow...
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="border-t border-[var(--cb-line)] bg-[var(--cb-surface-2)] p-4 max-sm:p-3">
           <div className="mb-2.5 flex flex-wrap gap-1.5">
             {CHAT_PROMPTS.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                onClick={() => sendMessage(chip)}
-                className="cb-btn cb-btn-sm !h-7 !px-2.5 text-xs"
-              >
+              <button key={chip} type="button" disabled={sending} onClick={() => sendMessage(chip)} className="cb-btn cb-btn-sm !h-7 !px-2.5 text-xs disabled:opacity-50">
                 {chip}
               </button>
             ))}
           </div>
-          <form onSubmit={onSubmit} className="flex items-center gap-2">
+          <form onSubmit={(e) => { e.preventDefault(); sendMessage(draft); }} className="flex items-center gap-2">
             <label htmlFor="cb-chat-input" className="sr-only">Message operations copilot</label>
             <input
               id="cb-chat-input"
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={`Ask about ${displayStore} orders, inventory, returns, or revenue...`}
+              disabled={sending}
+              placeholder={`Message operations copilot for ${displayStore}...`}
               className="cb-input flex-1"
             />
-            <button type="submit" className="cb-btn cb-btn-ink flex-none" aria-label="Send message">
+            <button type="submit" disabled={sending || !draft.trim()} className="cb-btn cb-btn-ink flex-none disabled:opacity-50" aria-label="Send message">
               <ArrowUp size={16} aria-hidden="true" />
-              Send
+              {sending ? "Sending" : "Send"}
             </button>
           </form>
         </div>
       </Land>
+    </div>
+  );
+}
+
+function AuthGateCard({ signInWithEmail }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    setErr(null);
+    setBusy(true);
+    try {
+      await signInWithEmail({ email: email.trim(), password });
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid min-h-screen place-items-center p-4">
+      <div className="cb-pane w-full max-w-[420px] p-6">
+        <div className="mb-5 flex items-center gap-2.5">
+          <Logo className="h-6 w-6 flex-none" />
+          <div>
+            <b className="block text-[17px] font-bold tracking-[-0.02em]">Operations Copilot</b>
+            <small className="cb-muted text-xs">Sign in to load live database workspace</small>
+          </div>
+        </div>
+        <form onSubmit={onSubmit} className="grid gap-3.5">
+          {err && <p className="text-[12.5px] font-semibold text-[var(--cb-down)]">{err}</p>}
+          <Field label="Email">
+            <input className={INPUT} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="owner@ashatraders.in" required autoComplete="email" />
+          </Field>
+          <Field label="Password">
+            <input className={INPUT} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required autoComplete="current-password" />
+          </Field>
+          <button type="submit" disabled={busy} className="cb-btn cb-btn-ink mt-1 w-full disabled:opacity-50">
+            {busy ? "Signing in..." : "Sign in"}
+          </button>
+        </form>
+        <p className="cb-faint mt-4 text-center text-xs">
+          Need Google OAuth or customer registration? Use <a href="/login" className="font-semibold underline text-[var(--cb-text)]">/login</a>
+        </p>
+      </div>
     </div>
   );
 }
@@ -2307,55 +2717,223 @@ function MoreSheet({ view, onGo, onClose }) {
    ========================================================================= */
 
 export default function CorbelDashboard({
-  storeName: storeProp = "Corbel Supply Co.",
-  ownerName: ownerProp = "Mara Reyes",
+  storeName: storeProp = "Asha Traders",
+  ownerName: ownerProp = "Owner",
   palette: paletteProp = "mono",
   theme: themeProp = "light",
   className = "",
 }) {
+  const { status: authStatus, user, role, signInWithEmail, signOut } = useAuth();
+  const isAdmin = role === "admin";
   const reduce = useReducedMotion();
   const rootRef = useRef(null);
   const mainRef = useRef(null);
   const [theme, setTheme] = useState(themeProp);
-  /* props set the starting look and names; Settings owns them afterwards */
   const [palette, setPalette] = useState(paletteProp);
-  const [ownerName, setOwnerName] = useState(ownerProp);
-  const [storeName, setStoreName] = useState(storeProp);
-  const [prevProps, setPrevProps] = useState({ themeProp, paletteProp, ownerProp, storeProp });
-  if (
-    prevProps.themeProp !== themeProp ||
-    prevProps.paletteProp !== paletteProp ||
-    prevProps.ownerProp !== ownerProp ||
-    prevProps.storeProp !== storeProp
-  ) {
-    setPrevProps({ themeProp, paletteProp, ownerProp, storeProp });
-    if (prevProps.themeProp !== themeProp) setTheme(themeProp);
-    if (prevProps.paletteProp !== paletteProp) setPalette(paletteProp);
-    if (prevProps.ownerProp !== ownerProp) setOwnerName(ownerProp);
-    if (prevProps.storeProp !== storeProp) setStoreName(storeProp);
-  }
+  const [customOwner, setCustomOwner] = useState(null);
+  const [customStore, setCustomStore] = useState(null);
+  const ownerName = customOwner ?? user?.name ?? ownerProp;
+  const storeName = customStore ?? user?.businessName ?? storeProp;
+
   const [view, setView] = useState("dashboard");
   const [accountId, setAccountId] = useState("admin");
-  const [orders, setOrders] = useState(SEED_ORDERS);
+  const [customers, setCustomers] = useState([]);
+  const [analyticsState, setAnalyticsState] = useState({ loading: true, data: null, error: null });
+  const [ordersState, setOrdersState] = useState({ loading: true, items: [], error: null });
+  const [productsState, setProductsState] = useState({ loading: true, items: [], error: null });
+  const [complaintsState, setComplaintsState] = useState({ loading: true, items: [], error: null });
+  const [returnsState, setReturnsState] = useState({ loading: true, items: [], error: null });
+  const [notices, setNotices] = useState([]);
+  const [readIds, setReadIds] = useState(() => new Set());
+  const [reloadTick, setReloadTick] = useState(0);
+
   const [openOrder, setOpenOrder] = useState(null);
   const [bell, setBell] = useState(false);
-  const [unread, setUnread] = useState(() => new Set(["n1", "n2", "n3"]));
   const [toasts, setToasts] = useState([]);
   const [moreSheet, setMoreSheet] = useState(false);
   const closeSheet = useCallback(() => setMoreSheet(false), []);
-
-  const team = useMemo(() => [
-    { initials: initialsOf(ownerName) || "MR", name: ownerName, hue: 206 },
-    { initials: "JO", name: "Jonah Okafor", hue: 162 },
-    { initials: "AP", name: "Ana Petrova", hue: 12 },
-    { initials: "LT", name: "Leo Tanaka", hue: 181 },
-    { initials: "PS", name: "Priya Shah", hue: 330 },
-  ], [ownerName]);
 
   const toast = useCallback((text) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-2), { id, text }]);
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
+  }, []);
+
+  const team = useMemo(() => [
+    { initials: initialsOf(ownerName), name: ownerName, hue: 206 },
+  ], [ownerName]);
+
+  const accounts = useMemo(() => {
+    if (!isAdmin) {
+      return [{
+        id: user?.id || "customer",
+        label: user?.businessName || user?.name || "Customer",
+        badge: "Customer",
+        storeName: user?.businessName || storeName,
+        subtitle: user?.email || "Customer account",
+        ownerName: user?.name || ownerName,
+      }];
+    }
+    return [
+      {
+        id: "admin",
+        label: "Admin",
+        badge: "Owner",
+        storeName,
+        subtitle: "All businesses · Admin console",
+        ownerName,
+      },
+      ...customers.map((c) => ({
+        id: c.id,
+        label: c.businessName,
+        badge: "Customer",
+        storeName: c.businessName,
+        subtitle: c.email || c.ownerName || "Customer business",
+        ownerName: c.ownerName,
+      })),
+    ];
+  }, [isAdmin, user, storeName, ownerName, customers]);
+
+  const effectiveAccountId = useMemo(() => {
+    if (!isAdmin) return user?.id || "customer";
+    return accounts.some((a) => a.id === accountId) ? accountId : "admin";
+  }, [isAdmin, user, accounts, accountId]);
+
+  const activeAccount = useMemo(
+    () => accounts.find((a) => a.id === effectiveAccountId) ?? accounts[0],
+    [accounts, effectiveAccountId],
+  );
+
+  // Load customer list once for Admin account switcher
+  useEffect(() => {
+    if (authStatus !== "authenticated" || !isAdmin) return undefined;
+    let cancelled = false;
+    getAdminCustomers()
+      .then((list) => { if (!cancelled && Array.isArray(list)) setCustomers(list); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [authStatus, isAdmin]);
+
+  // Fetch scoped business data whenever authenticated user, selected account, or reloadTick changes
+  useEffect(() => {
+    if (authStatus !== "authenticated" || !user?.id) return undefined;
+    let cancelled = false;
+    const scopedUserId = isAdmin && effectiveAccountId !== "admin" ? effectiveAccountId : null;
+
+    const timer = window.setTimeout(async () => {
+      if (cancelled) return;
+      if (isAdmin) {
+        const [anRes, ordRes, prodRes, cmpRes, retRes, alertsRes, appRes, audRes] = await Promise.allSettled([
+          getAdminAnalytics({ userId: scopedUserId }),
+          getOrders({ userId: scopedUserId }),
+          getAdminProducts(),
+          getAdminComplaints({ userId: scopedUserId }),
+          getAdminReturns({ userId: scopedUserId }),
+          getAdminAlerts(),
+          getAdminApprovals(),
+          getAdminAudit(5),
+        ]);
+        if (cancelled) return;
+
+        setAnalyticsState(
+          anRes.status === "fulfilled"
+            ? { loading: false, data: anRes.value, error: null }
+            : { loading: false, data: null, error: anRes.reason },
+        );
+        setOrdersState(
+          ordRes.status === "fulfilled"
+            ? { loading: false, items: Array.isArray(ordRes.value) ? ordRes.value : [], error: null }
+            : { loading: false, items: [], error: ordRes.reason },
+        );
+        setProductsState(
+          prodRes.status === "fulfilled"
+            ? { loading: false, items: Array.isArray(prodRes.value) ? prodRes.value : [], error: null }
+            : { loading: false, items: [], error: prodRes.reason },
+        );
+        setComplaintsState(
+          cmpRes.status === "fulfilled"
+            ? { loading: false, items: Array.isArray(cmpRes.value) ? cmpRes.value : [], error: null }
+            : { loading: false, items: [], error: cmpRes.reason },
+        );
+        setReturnsState(
+          retRes.status === "fulfilled"
+            ? { loading: false, items: Array.isArray(retRes.value) ? retRes.value : [], error: null }
+            : { loading: false, items: [], error: retRes.reason },
+        );
+
+        const nextNotices = [];
+        if (alertsRes.status === "fulfilled" && Array.isArray(alertsRes.value)) {
+          for (const a of alertsRes.value.slice(0, 3)) {
+            nextNotices.push({
+              id: `alert-${a.id}`,
+              icon: TriangleAlert,
+              text: a.stock <= 0 ? `${a.name} is out of stock` : `${a.name} low stock (${a.stock} left)`,
+              at: a.firstAlertedAt,
+            });
+          }
+        }
+        if (appRes.status === "fulfilled" && Array.isArray(appRes.value)) {
+          for (const ap of appRes.value.filter((x) => x.status === "pending").slice(0, 2)) {
+            nextNotices.push({
+              id: `app-${ap.id}`,
+              icon: RotateCcw,
+              text: `Pending ${ap.kind} approval`,
+              at: ap.createdAt,
+            });
+          }
+        }
+        if (audRes.status === "fulfilled" && Array.isArray(audRes.value)) {
+          for (const ev of audRes.value.slice(0, 2)) {
+            nextNotices.push({
+              id: `aud-${ev.timestamp}-${ev.action}`,
+              icon: Package,
+              text: `${ev.action} (${ev.status})`,
+              at: ev.timestamp,
+            });
+          }
+        }
+        setNotices(nextNotices);
+      } else {
+        const [ordRes, prodRes] = await Promise.allSettled([getOrders(), getProducts("")]);
+        if (cancelled) return;
+        const ordersList = ordRes.status === "fulfilled" && Array.isArray(ordRes.value) ? ordRes.value : [];
+        setOrdersState(
+          ordRes.status === "fulfilled"
+            ? { loading: false, items: ordersList, error: null }
+            : { loading: false, items: [], error: ordRes.reason },
+        );
+        setProductsState(
+          prodRes.status === "fulfilled"
+            ? { loading: false, items: Array.isArray(prodRes.value) ? prodRes.value : [], error: null }
+            : { loading: false, items: [], error: prodRes.reason },
+        );
+        setAnalyticsState({
+          loading: false,
+          data: null,
+          error: new Error("Analytics summary endpoint is restricted to admin accounts."),
+        });
+        setComplaintsState({ loading: false, items: [], error: new Error("Admin access required for all-customer complaints.") });
+        setReturnsState({ loading: false, items: [], error: new Error("Admin access required for returns management.") });
+        setNotices([]);
+      }
+    }, 0);
+
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [authStatus, user?.id, isAdmin, effectiveAccountId, reloadTick]);
+
+  const handleAccountChange = useCallback((nextId) => {
+    setAccountId(nextId);
+    setOpenOrder(null);
+    setAnalyticsState((s) => ({ ...s, loading: true, data: null, error: null }));
+    setOrdersState((s) => ({ ...s, loading: true, items: [], error: null }));
+    setComplaintsState((s) => ({ ...s, loading: true, items: [], error: null }));
+    setReturnsState((s) => ({ ...s, loading: true, items: [], error: null }));
+    const nextAcc = accounts.find((a) => a.id === nextId);
+    if (nextAcc) toast(`Switched to ${nextAcc.label}`);
+  }, [accounts, toast]);
+
+  const reloadAll = useCallback(() => {
+    setReloadTick((t) => t + 1);
   }, []);
 
   const go = useCallback((v) => {
@@ -2381,23 +2959,58 @@ export default function CorbelDashboard({
         { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
         { duration: 620, easing: "cubic-bezier(.65,0,.35,1)", pseudoElement: "::view-transition-new(root)" },
       );
-    }).catch(() => { /* the wipe is decoration */ });
+    }).catch(() => {});
   }, [theme, reduce]);
   const toggleTheme = useCallback((btn) => setThemeTo(theme === "dark" ? "light" : "dark", btn), [setThemeTo, theme]);
 
-  const advance = (id) => {
-    let label = "";
-    setOrders((os) => os.map((o) => {
-      if (o.id !== id) return o;
-      const next = FLOW[FLOW.indexOf(o.status) + 1];
-      if (!next) return o;
-      label = STATUS_LABEL[next].toLowerCase();
-      return { ...o, status: next, history: [...o.history, { status: next, ago: 0, by: ownerName }] };
-    }));
-    window.setTimeout(() => { if (label) toast(`Order ${id} marked as ${label}`); }, 0);
+  const handleAdvanceOrderStatus = async (orderId, nextStatus) => {
+    try {
+      await updateAdminOrderStatus(orderId, { status: nextStatus });
+      toast(`Order ${shortOrderId(orderId)} marked as ${ORDER_STATUS_LABEL[nextStatus]?.toLowerCase() || nextStatus}`);
+      reloadAll();
+    } catch (error) {
+      toast(toErrorInfo(error).message);
+    }
   };
 
-  /* close the bell on Esc or an outside click */
+  const handleDownloadInvoice = async (orderId) => {
+    try {
+      await downloadAndSaveInvoice(orderId);
+      toast(`Downloaded invoice for ${shortOrderId(orderId)}`);
+    } catch (error) {
+      toast(toErrorInfo(error).message);
+    }
+  };
+
+  const handleProductMutate = async (action) => {
+    if (action.kind === "create") {
+      await createAdminProduct(action.payload);
+      toast(`Created product "${action.payload.name}"`);
+    } else if (action.kind === "update") {
+      await updateAdminProduct(action.id, action.payload);
+      toast(`Updated product "${action.payload.name}"`);
+    } else if (action.kind === "restock") {
+      const res = await restockProduct({ productId: action.id, quantity: action.quantity });
+      toast(`Restocked ${res.name} (+${action.quantity})`);
+    } else if (action.kind === "delete") {
+      await deleteAdminProduct(action.id);
+      toast(`Removed "${action.name}"`);
+    }
+    reloadAll();
+  };
+
+  const handleReplyComplaint = async (complaintId, message) => {
+    await replyToComplaint(complaintId, { message });
+    toast("Complaint reply saved");
+    reloadAll();
+  };
+
+  const handleDecideApproval = async (approvalId, decisionPayload) => {
+    await decideApproval(approvalId, decisionPayload);
+    toast(`Return ${decisionPayload.decision === "approve" ? "approved" : "rejected"}`);
+    reloadAll();
+  };
+
   useEffect(() => {
     if (!bell) return;
     const onKey = (e) => { if (e.key === "Escape") setBell(false); };
@@ -2407,26 +3020,21 @@ export default function CorbelDashboard({
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown); };
   }, [bell]);
 
-  const activeAccount = accountOf(accountId);
-  const displayStoreName = activeAccount.storeName ?? storeName;
-  const displaySubtitle = activeAccount.subtitle;
-  const displayOwnerName = activeAccount.ownerName ?? ownerName;
-  const openOrders = orders.filter(isOpen).length;
-  const me = activeAccount.id === "admin"
-    ? team[0]
-    : { initials: initialsOf(displayOwnerName) || "SB", name: displayOwnerName, hue: 162 };
-  const unreadN = unread.size;
+  const displayStoreName = activeAccount?.storeName ?? storeName;
+  const displaySubtitle = activeAccount?.subtitle ?? "";
+  const displayOwnerName = activeAccount?.ownerName ?? ownerName;
+  const openOrders = ordersState.items.filter(isOrderOpen).length;
+  const me = { initials: initialsOf(displayOwnerName), name: displayOwnerName, hue: effectiveAccountId === "admin" ? 206 : hueFromStr(displayOwnerName) };
+  const unreadN = notices.filter((n) => !readIds.has(n.id)).length;
 
-  /* the top tabs: all five primary pages */
   const curTab = tabOf(view);
   const tabItems = TABS.map((id) => ({
     id,
     label: PAGES[id].label,
-    count: id === "orders" ? openOrders : undefined,
+    count: id === "orders" && openOrders > 0 ? openOrders : undefined,
   }));
   const fillView = view === "dashboard" || view === "chat";
 
-  /* sidebar order: Dashboard, Chat, Settings | Notifications, Theme */
   const inSheet = view === "products" || view === "complaints" || view === "returns" || view === "settings";
   const dockBtns = [
     { id: "dashboard", label: "Dashboard", icon: LayoutGrid, current: view === "dashboard" || view === "products" || view === "complaints" || view === "returns" },
@@ -2444,6 +3052,26 @@ export default function CorbelDashboard({
     else if (id === "theme") toggleTheme(el);
   };
 
+  if (authStatus === "loading") {
+    return (
+      <div ref={rootRef} data-theme={theme} data-palette={palette} className={`cb relative isolate min-h-screen w-full ${className}`}>
+        <style>{STYLE}</style>
+        <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true"><i /><i /><i /></div>
+        <div className="grid min-h-screen place-items-center p-4"><LoadingPane label="Checking authentication session..." /></div>
+      </div>
+    );
+  }
+
+  if (authStatus !== "authenticated" || !user) {
+    return (
+      <div ref={rootRef} data-theme={theme} data-palette={palette} className={`cb relative isolate min-h-screen w-full ${className}`}>
+        <style>{STYLE}</style>
+        <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true"><i /><i /><i /></div>
+        <AuthGateCard signInWithEmail={signInWithEmail} />
+      </div>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -2456,7 +3084,7 @@ export default function CorbelDashboard({
         <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden lg:absolute" aria-hidden="true"><i /><i /><i /></div>
 
         <div className="relative flex w-full flex-col lg:h-full">
-          {/* the dock: a dark pill at the left edge (lg+), a bar at the bottom below */}
+          {/* dock */}
           <div className="fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 flex justify-center lg:absolute lg:inset-x-auto lg:bottom-0 lg:left-5 lg:top-0 lg:items-center">
             <motion.nav
               aria-label="Workspace and tools"
@@ -2506,15 +3134,17 @@ export default function CorbelDashboard({
                     >
                       <div className="flex items-center justify-between border-b border-[var(--cb-line)] px-4 py-3.5">
                         <b className="text-sm font-bold">Notifications</b>
-                        <button type="button" className="text-[12.5px] font-semibold text-[var(--cb-primary-ink)] hover:underline" onClick={() => setUnread(new Set())}>Mark all read</button>
+                        <button type="button" className="text-[12.5px] font-semibold text-[var(--cb-primary-ink)] hover:underline" onClick={() => setReadIds(new Set(notices.map((n) => n.id)))}>Mark all read</button>
                       </div>
                       <ul className="m-0 list-none p-0">
-                        {NOTICES.map((n, i) => {
-                          const on = unread.has(n.id);
+                        {notices.length === 0 ? (
+                          <li className="cb-muted px-4 py-6 text-center text-xs">No recent alerts or pending notifications.</li>
+                        ) : notices.map((n, i) => {
+                          const on = !readIds.has(n.id);
                           return (
                             <motion.li key={n.id} className={`flex gap-[11px] border-b border-[var(--cb-line)] px-4 py-3 transition-colors last:border-b-0 ${on ? "bg-[color-mix(in_srgb,var(--cb-primary-soft)_55%,transparent)]" : ""}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 + i * 0.04, duration: 0.4 }}>
                               <span className="cb-well grid h-8 w-8 flex-none place-items-center rounded-full text-[var(--cb-primary)]"><n.icon size={16} aria-hidden="true" /></span>
-                              <span className="min-w-0"><p className="text-[13.5px]">{n.text}</p><small className="cb-faint text-xs">{relTime(n.ago)}{on ? " · new" : ""}</small></span>
+                              <span className="min-w-0"><p className="text-[13.5px]">{n.text}</p><small className="cb-faint text-xs">{relTimeIso(n.at)}{on ? " · new" : ""}</small></span>
                             </motion.li>
                           );
                         })}
@@ -2550,16 +3180,14 @@ export default function CorbelDashboard({
               />
             </div>
             <div className="flex items-center gap-2.5 justify-self-end">
-              <div className="flex px-1 max-xl:hidden" aria-label="Team online: 4 people" role="img">
-                {team.slice(0, 3).map((m, i) => <span key={m.initials} className="relative -ml-1.5 first:ml-0" style={{ zIndex: 4 - i }}><Avatar m={m} size={28} ring /></span>)}
-                <span className="relative -ml-1.5 grid h-7 w-7 place-items-center rounded-full bg-[var(--cb-glass-3)] text-[11px] font-bold shadow-[0_0_0_2px_var(--cb-bg)] cb-muted">+2</span>
-              </div>
-              {me && <span className="grid h-11 w-11 place-items-center rounded-full bg-[var(--cb-glass-2)] p-0.5 shadow-[inset_0_0_0_1px_var(--cb-rim)]" title={me.name}><Avatar m={me} size={38} /><span className="sr-only">Signed in as {me.name}</span></span>}
+              <span className="grid h-11 w-11 place-items-center rounded-full bg-[var(--cb-glass-2)] p-0.5 shadow-[inset_0_0_0_1px_var(--cb-rim)]" title={`${me.name} (${role})`}><Avatar m={me} size={38} /><span className="sr-only">Signed in as {me.name}</span></span>
+              <button type="button" onClick={() => signOut()} aria-label="Sign out" title="Sign out" className="cb-btn cb-btn-sm !h-9 !px-2.5">
+                <LogOut size={15} aria-hidden="true" />
+              </button>
             </div>
           </motion.header>
 
           <main ref={mainRef} className={`cb-scroll min-w-0 flex-1 px-4 pb-[120px] sm:px-6 lg:overflow-y-auto lg:pb-7 lg:pl-[104px] lg:pr-7 ${fillView ? "lg:flex lg:flex-col" : ""}`}>
-            {/* page head: the title */}
             <div className="mb-5 flex min-h-12 flex-wrap items-center gap-x-[clamp(20px,2.4vw,36px)] gap-y-3 max-md:mb-4">
               <RiseTitle key={view} text={TITLES[view]} />
             </div>
@@ -2569,11 +3197,11 @@ export default function CorbelDashboard({
                 {view === "dashboard" && (
                   <DashboardView
                     storeName={storeName}
-                    accountId={accountId}
-                    onAccountChange={(nextId) => {
-                      setAccountId(nextId);
-                      toast(`Switched to ${accountOf(nextId).label}`);
-                    }}
+                    accounts={accounts}
+                    activeAccount={activeAccount}
+                    onAccountChange={handleAccountChange}
+                    analyticsState={analyticsState}
+                    onRetryAnalytics={reloadAll}
                     onGo={go}
                     toast={toast}
                   />
@@ -2583,14 +3211,41 @@ export default function CorbelDashboard({
                     account={activeAccount}
                     storeName={storeName}
                     ownerName={displayOwnerName}
-                    orders={orders}
+                    isAdmin={isAdmin}
                     onGo={go}
+                    onRefreshAfterChat={reloadAll}
+                    toast={toast}
                   />
                 )}
-                {view === "orders" && <OrdersView orders={orders} onOpen={setOpenOrder} />}
-                {view === "products" && <ProductsView />}
-                {view === "complaints" && <ComplaintsView />}
-                {view === "returns" && <ReturnsView />}
+                {view === "orders" && (
+                  <OrdersView
+                    ordersState={ordersState}
+                    onOpen={setOpenOrder}
+                    onRetry={reloadAll}
+                  />
+                )}
+                {view === "products" && (
+                  <ProductsView
+                    productsState={productsState}
+                    isAdmin={isAdmin}
+                    onRetry={reloadAll}
+                    onMutate={handleProductMutate}
+                  />
+                )}
+                {view === "complaints" && (
+                  <ComplaintsView
+                    complaintsState={complaintsState}
+                    onRetry={reloadAll}
+                    onReply={handleReplyComplaint}
+                  />
+                )}
+                {view === "returns" && (
+                  <ReturnsView
+                    returnsState={returnsState}
+                    onRetry={reloadAll}
+                    onDecideApproval={handleDecideApproval}
+                  />
+                )}
                 {view === "settings" && (
                   <SettingsView
                     theme={theme}
@@ -2599,7 +3254,7 @@ export default function CorbelDashboard({
                     onPalette={setPalette}
                     owner={ownerName}
                     store={storeName}
-                    onSave={({ name, store }) => { setOwnerName(name); setStoreName(store); }}
+                    onSave={({ name, store }) => { setCustomOwner(name); setCustomStore(store); }}
                     toast={toast}
                     team={team}
                   />
@@ -2613,7 +3268,13 @@ export default function CorbelDashboard({
           {moreSheet && <MoreSheet view={view} onGo={go} onClose={closeSheet} />}
         </AnimatePresence>
 
-        <OrderSheet order={orders.find((o) => o.id === openOrder) ?? null} onClose={() => setOpenOrder(null)} onAdvance={advance} />
+        <OrderSheet
+          order={ordersState.items.find((o) => o.id === openOrder) ?? null}
+          isAdmin={isAdmin}
+          onClose={() => setOpenOrder(null)}
+          onAdvanceStatus={handleAdvanceOrderStatus}
+          onDownloadInvoice={handleDownloadInvoice}
+        />
 
         {/* toasts */}
         <div className="pointer-events-none fixed inset-x-3 bottom-[92px] z-[90] grid justify-items-center gap-2 lg:bottom-[18px]" role="status" aria-live="polite">

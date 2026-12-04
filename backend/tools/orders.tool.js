@@ -57,9 +57,11 @@ export const listOrdersTool = createTool({
   name: "list_orders",
   inputSchema: z.object({
     limit: z.number().int().min(1).max(100).optional().default(50),
+    userId: z.string().uuid().optional(),
   }),
   outputSchema: z.array(OrderSchema),
-  run: async ({ limit }, context) => listOrdersScoped(context, limit),
+  run: async ({ limit, userId }, context) =>
+    listOrdersScoped(context, limit, { userId }),
 });
 
 export const getOrderTool = createTool({

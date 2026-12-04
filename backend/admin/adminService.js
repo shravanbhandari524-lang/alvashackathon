@@ -6,7 +6,11 @@ import { runExternal } from "../db/query.js";
 import { logEvent } from "../audit/logger.js";
 import { AppError } from "../middleware/error.middleware.js";
 import { refreshIndex } from "../tools/match.js";
-import { getOrderByIdScoped, isOrdersTableMissing } from "../orders/orderService.js";
+import {
+  getOrderByIdScoped,
+  isOrdersTableMissing,
+  mapOrderRow,
+} from "../orders/orderService.js";
 import { refundPaidOrder } from "../payments/razorpayService.js";
 import {
   getRowById,
@@ -431,10 +435,29 @@ export function mapComplaintRow(row, userMap = new Map()) {
   };
 }
 
-export function mapReturnRow(row) {
+async function loadCustomerNameMap(rows = []) {
+  const userIds = [...new Set(rows.map((r) => r.user_id).filter(Boolean))];
+  const userMap = new Map();
+  if (userIds.length === 0) return userMap;
+  const { data: users } = await runExternal(
+    () =>
+      supabase
+        .from("users")
+        .select("id, owner_name, business_name")
+        .in("id", userIds),
+    { label: "supabase:ops_users" },
+  );
+  for (const u of users || []) {
+    userMap.set(u.id, u.business_name || u.owner_name || "Customer");
+  }
+  return userMap;
+}
+
+export function mapReturnRow(row, userMap = new Map()) {
   return {
     ...row,
     orderId: row.order_id,
+    customerName: userMap.get(row.user_id) || "Customer",
     item: row.item_name || "Order cancellation",
     quantity: 1,
     policyOutcome: row.policy_citation || null,
@@ -454,23 +477,12 @@ export async function listApprovals({ status } = {}) {
   return rows.map(mapApprovalRow);
 }
 
-export async function listComplaints({ status } = {}) {
-  const rows = await listRows("complaints", { eq: status ? { status } : {}, limit: 100 });
-  const userIds = [...new Set(rows.map((r) => r.user_id).filter(Boolean))];
-  const userMap = new Map();
-  if (userIds.length > 0) {
-    const { data: users } = await runExternal(
-      () =>
-        supabase
-          .from("users")
-          .select("id, owner_name, business_name")
-          .in("id", userIds),
-      { label: "supabase:complaint_users" },
-    );
-    for (const u of users || []) {
-      userMap.set(u.id, u.business_name || u.owner_name || "Customer");
-    }
-  }
+export async function listComplaints({ status, userId } = {}) {
+  const eq = {};
+  if (status) eq.status = status;
+  if (userId) eq.user_id = userId;
+  const rows = await listRows("complaints", { eq, limit: 100 });
+  const userMap = await loadCustomerNameMap(rows);
   return rows.map((r) => mapComplaintRow(r, userMap));
 }
 
@@ -495,12 +507,17 @@ export async function replyComplaint({ complaintId, message, actor = "admin" }) 
     status: "ok",
   });
 
-  return mapComplaintRow(updated);
+  const userMap = await loadCustomerNameMap([updated]);
+  return mapComplaintRow(updated, userMap);
 }
 
-export async function listReturns({ status } = {}) {
-  const rows = await listRows("returns", { eq: status ? { status } : {}, limit: 100 });
-  return rows.map(mapReturnRow);
+export async function listReturns({ status, userId } = {}) {
+  const eq = {};
+  if (status) eq.status = status;
+  if (userId) eq.user_id = userId;
+  const rows = await listRows("returns", { eq, limit: 100 });
+  const userMap = await loadCustomerNameMap(rows);
+  return rows.map((r) => mapReturnRow(r, userMap));
 }
 
 export async function decideApproval({
@@ -702,4 +719,338 @@ export async function getDailySummary({ date } = {}) {
     lowStockCount: allLowStock.length,
     lowStockItems: allLowStock.slice(0, 25),
   };
+}
+
+export async function listCustomers() {
+  const { data, error } = await runExternal(
+    () =>
+      supabase
+        .from("users")
+        .select("id, business_name, owner_name, email, phone, role")
+        .eq("role", "customer")
+        .order("business_name", { ascending: true }),
+    { label: "supabase:admin_list_customers" },
+  );
+  if (error) throw new AppError(502, "DB_ERROR", error.message);
+
+  return (data || []).map((u) => ({
+    id: u.id,
+    businessName: u.business_name || u.owner_name || "Customer",
+    ownerName: u.owner_name || u.business_name || "Customer",
+    email: u.email ?? null,
+    phone: u.phone ?? null,
+    role: u.role || "customer",
+  }));
+}
+
+const ORDER_FULFILMENT_STATUSES = new Set(["packed", "shipped", "delivered"]);
+
+export async function updateAdminOrderStatus({
+  orderId,
+  status,
+  actor = "admin",
+}) {
+  if (!ORDER_FULFILMENT_STATUSES.has(status)) {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      "status must be one of: packed, shipped, delivered",
+    );
+  }
+
+  const { data: existing, error: fetchErr } = await runExternal(
+    () => supabase.from("orders").select("*").eq("id", orderId).maybeSingle(),
+    { label: "supabase:admin_order_fetch" },
+  );
+  if (fetchErr) throw new AppError(502, "DB_ERROR", fetchErr.message);
+  if (!existing) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+
+  if (existing.payment_status !== "paid") {
+    throw new AppError(
+      409,
+      "PAYMENT_REQUIRED",
+      "Only paid orders can advance fulfilment status (payments must complete through Razorpay)",
+    );
+  }
+
+  const { data: updated, error: updErr } = await runExternal(
+    () =>
+      supabase
+        .from("orders")
+        .update({ status })
+        .eq("id", orderId)
+        .select("*")
+        .single(),
+    { label: "supabase:admin_order_status_update" },
+  );
+  if (updErr) throw new AppError(502, "DB_ERROR", updErr.message);
+
+  await logEvent({
+    actor,
+    role: "admin",
+    action: "admin:update_order_status",
+    source: "adminService",
+    input: { orderId, status },
+    output: { status: updated.status },
+    status: "ok",
+  });
+
+  return mapOrderRow(updated);
+}
+
+const IST_YM_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+});
+
+function getIstYearMonth(dateInput) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = IST_YM_FMT.format(d).split("-");
+  return { year: Number(parts[0]), monthIdx: Number(parts[1]) - 1 };
+}
+
+function pctDeltaOrNull(cur, prev) {
+  if (!Number.isFinite(cur) || !Number.isFinite(prev) || prev <= 0) return null;
+  return Number(((cur - prev) / prev).toFixed(4));
+}
+
+function sumOrderUnits(order) {
+  if (Array.isArray(order.items) && order.items.length > 0) {
+    return order.items.reduce((acc, it) => acc + Number(it?.quantity ?? 0), 0);
+  }
+  return Number(order.qty ?? 0);
+}
+
+/**
+ * Pure aggregation computing real INR metrics & historical comparisons from DB rows.
+ * Never fabricates Sales Performance score or MoM/YoY deltas when prior history is missing.
+ */
+export function computeDashboardAnalytics({
+  orders = [],
+  returns = [],
+  userId = null,
+  now = new Date(),
+} = {}) {
+  const ymNow = getIstYearMonth(now) || { year: 2026, monthIdx: 11 };
+  const curYear = ymNow.year;
+  const curMonth = ymNow.monthIdx;
+  const prevYear = curYear - 1;
+  const prevMonthYear = curMonth === 0 ? prevYear : curYear;
+  const prevMonth = curMonth === 0 ? 11 : curMonth - 1;
+
+  const monthlyRevenue = Array(12).fill(0);
+  const prevYearMonthlyRevenue = Array(12).fill(0);
+  const monthlyOrders = Array(12).fill(0);
+
+  let activeSalesTotal = 0;
+  let curMonthActiveSales = 0;
+  let prevMonthActiveSales = 0;
+  let curMonthUnits = 0;
+  let prevMonthUnits = 0;
+  let curMonthOrderCount = 0;
+  let prevMonthOrderCount = 0;
+
+  for (const row of orders) {
+    const ym = getIstYearMonth(row.created_at);
+    if (!ym) continue;
+
+    const status = String(row.status || "");
+    const payStatus = String(row.payment_status || "");
+    const isCancelledOrExpired =
+      status === "cancelled" || status === "expired" || payStatus === "expired";
+    const isPaid = payStatus === "paid";
+    const amount = Number(row.total_amount ?? Number(row.qty ?? 0) * Number(row.rate ?? 0)) || 0;
+    const units = sumOrderUnits(row);
+
+    const isActive =
+      !isCancelledOrExpired && status !== "delivered" && payStatus !== "refunded";
+    if (isActive) {
+      activeSalesTotal += amount;
+      if (ym.year === curYear && ym.monthIdx === curMonth) {
+        curMonthActiveSales += amount;
+      } else if (ym.year === prevMonthYear && ym.monthIdx === prevMonth) {
+        prevMonthActiveSales += amount;
+      }
+    }
+
+    if (!isCancelledOrExpired && ym.year === curYear) {
+      monthlyOrders[ym.monthIdx] += 1;
+    }
+
+    if (isPaid) {
+      if (ym.year === curYear) {
+        monthlyRevenue[ym.monthIdx] += amount;
+      } else if (ym.year === prevYear) {
+        prevYearMonthlyRevenue[ym.monthIdx] += amount;
+      }
+    }
+
+    if (!isCancelledOrExpired && payStatus !== "refunded") {
+      if (ym.year === curYear && ym.monthIdx === curMonth) {
+        curMonthUnits += units;
+      } else if (ym.year === prevMonthYear && ym.monthIdx === prevMonth) {
+        prevMonthUnits += units;
+      }
+    }
+
+    if (!isCancelledOrExpired) {
+      if (ym.year === curYear && ym.monthIdx === curMonth) {
+        curMonthOrderCount += 1;
+      } else if (ym.year === prevMonthYear && ym.monthIdx === prevMonth) {
+        prevMonthOrderCount += 1;
+      }
+    }
+  }
+
+  let curMonthReturns = 0;
+  let prevMonthReturns = 0;
+  for (const ret of returns) {
+    const ym = getIstYearMonth(ret.created_at);
+    if (!ym) continue;
+    if (ym.year === curYear && ym.monthIdx === curMonth) {
+      curMonthReturns += 1;
+    } else if (ym.year === prevMonthYear && ym.monthIdx === prevMonth) {
+      prevMonthReturns += 1;
+    }
+  }
+
+  const curRev = Number((monthlyRevenue[curMonth] || 0).toFixed(2));
+  const prevRev =
+    prevMonthYear === curYear
+      ? Number((monthlyRevenue[prevMonth] || 0).toFixed(2))
+      : Number((prevYearMonthlyRevenue[prevMonth] || 0).toFixed(2));
+
+  const roundedMonthly = monthlyRevenue.map((v) => Number(v.toFixed(2)));
+  const roundedPrevYear = prevYearMonthlyRevenue.map((v) => Number(v.toFixed(2)));
+  const monthlyYoy = roundedMonthly.map((v, idx) =>
+    pctDeltaOrNull(v, roundedPrevYear[idx]),
+  );
+
+  const elapsed = roundedMonthly.slice(0, curMonth + 1);
+  const yearTotalRevenue = Number(elapsed.reduce((a, b) => a + b, 0).toFixed(2));
+  const nonZeroMonths = elapsed.filter((v) => v > 0);
+  const averageMonthlyRevenue =
+    nonZeroMonths.length > 0
+      ? Number((yearTotalRevenue / elapsed.length).toFixed(2))
+      : 0;
+
+  const curReturnRate =
+    curMonthOrderCount > 0
+      ? Number((curMonthReturns / curMonthOrderCount).toFixed(4))
+      : null;
+  const prevReturnRate =
+    prevMonthOrderCount > 0
+      ? Number((prevMonthReturns / prevMonthOrderCount).toFixed(4))
+      : null;
+  const returnRateDelta =
+    curReturnRate !== null && prevReturnRate !== null
+      ? Number((curReturnRate - prevReturnRate).toFixed(4))
+      : null;
+
+  return {
+    currency: "INR",
+    scope: userId ? "customer" : "admin",
+    userId: userId || null,
+    year: curYear,
+    currentMonthIndex: curMonth,
+    activeSales: {
+      value: Number(activeSalesTotal.toFixed(2)),
+      delta: pctDeltaOrNull(curMonthActiveSales, prevMonthActiveSales),
+      lastThreeMonths: [curMonth - 2, curMonth - 1, curMonth].map((m) =>
+        m >= 0 ? roundedMonthly[m] : 0,
+      ),
+    },
+    revenue: {
+      value: curRev,
+      delta: pctDeltaOrNull(curRev, prevRev),
+      previous: prevRev,
+      sparkPoints: Array.from({ length: 8 }, (_, i) => {
+        const idx = curMonth - 7 + i;
+        if (idx >= 0) return roundedMonthly[idx] ?? 0;
+        return roundedPrevYear[12 + idx] ?? 0;
+      }),
+    },
+    unitsSold: {
+      value: Number(curMonthUnits.toFixed(2)),
+      delta: pctDeltaOrNull(curMonthUnits, prevMonthUnits),
+      target: null,
+    },
+    returnRate: {
+      value: curReturnRate,
+      delta: returnRateDelta,
+      returnsCount: curMonthReturns,
+      ordersCount: curMonthOrderCount,
+    },
+    salesPerformance: {
+      score: null,
+      delta: null,
+      note: null,
+    },
+    chart: {
+      year: curYear,
+      currentMonthIndex: curMonth,
+      monthlyRevenue: roundedMonthly,
+      prevYearMonthlyRevenue: roundedPrevYear,
+      monthlyOrders,
+      monthlyYoy,
+      yearTotalRevenue,
+      averageMonthlyRevenue,
+    },
+  };
+}
+
+export async function getAdminAnalytics({ userId = null, now = new Date() } = {}) {
+  const ymNow = getIstYearMonth(now) || { year: 2026, monthIdx: 11 };
+  const startIso = new Date(`${ymNow.year - 1}-01-01T00:00:00.000+05:30`).toISOString();
+
+  const [ordersRes, txRes, returnsList] = await Promise.all([
+    runExternal(() => {
+      let q = supabase
+        .from("orders")
+        .select("id, user_id, status, payment_status, total_amount, items, created_at")
+        .gte("created_at", startIso);
+      if (userId) q = q.eq("user_id", userId);
+      return q;
+    }, { label: "supabase:analytics_orders" }),
+    runExternal(() => {
+      let q = supabase
+        .from("transactions")
+        .select("id, user_id, order_id, qty, rate, status, payment_status, created_at")
+        .gte("created_at", startIso);
+      if (userId) q = q.eq("user_id", userId);
+      return q;
+    }, { label: "supabase:analytics_transactions" }),
+    listRows("returns", {
+      eq: userId ? { user_id: userId } : {},
+      limit: 1000,
+    }),
+  ]);
+
+  const combinedOrders = [];
+  if (ordersRes.error) {
+    if (!isOrdersTableMissing(ordersRes.error)) {
+      throw new AppError(502, "DB_ERROR", ordersRes.error.message);
+    }
+  } else {
+    combinedOrders.push(...(ordersRes.data || []));
+  }
+
+  if (!txRes.error) {
+    for (const tx of txRes.data || []) {
+      if (!tx.order_id) combinedOrders.push(tx);
+    }
+  }
+
+  const filteredReturns = (returnsList || []).filter(
+    (r) => !r.created_at || r.created_at >= startIso,
+  );
+
+  return computeDashboardAnalytics({
+    orders: combinedOrders,
+    returns: filteredReturns,
+    userId,
+    now,
+  });
 }
