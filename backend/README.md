@@ -24,13 +24,18 @@ Express + Supabase + Zod backend for the Operations Copilot (B1 + B2 complete).
 - `GET /api/orders/:id` — get one order (scoped to `x-user-id` for customers; all for `admin`)
 - Legacy CRUD routes: `/api/user`, `/api/product`, `/api/trans`, `/api/alias`
 
-## Tests
+## Tests & Scripts
 
 ```bash
 npm run test:b2
+npm run rag:ingest   # chunk, embed, and upsert backend/data/policies/*.md
+npm run test:b3
+npm run test:b4
 ```
 
 ## Pending SQL Proposals (apply in Supabase after review)
 
 - `sql/proposed/audit_events.sql`
 - `sql/proposed/b2_products_search_and_soft_delete.sql`
+- `sql/proposed/policy_chunks.sql`
+- `sql/proposed/b4_orders_and_atomic_stock.sql`

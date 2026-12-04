@@ -1,6 +1,9 @@
 import { z } from "zod";
-import supabase from "../db/db.js";
-import { runExternal } from "../db/query.js";
+import {
+  createOrder,
+  getOrderByIdScoped,
+  listOrdersScoped,
+} from "../orders/orderService.js";
 import { AppError } from "../middleware/error.middleware.js";
 import { createTool } from "./toolWrapper.js";
 
@@ -19,7 +22,14 @@ const OrderSchema = z.object({
   customerName: z.string().nullable(),
   status: z.string(),
   paymentStatus: z.string(),
+  subtotal: z.number().optional(),
+  gstAmount: z.number().optional(),
   totalAmount: z.number(),
+  currency: z.string().optional(),
+  razorpayOrderId: z.string().nullable().optional(),
+  razorpayPaymentId: z.string().nullable().optional(),
+  invoiceNumber: z.string().nullable().optional(),
+  paidAt: z.string().nullable().optional(),
   items: z.array(OrderItemSchema),
   createdAt: z.string(),
 });
@@ -33,105 +43,14 @@ const PaymentStatusSchema = z.object({
   createdAt: z.string(),
 });
 
-function assertScope(context) {
-  if (context.role === "customer") {
-    if (!context.userId || !z.string().uuid().safeParse(context.userId).success) {
-      throw new AppError(
-        401,
-        "UNAUTHORIZED",
-        "Customer requests require a valid userId",
-      );
-    }
-  } else if (context.role !== "admin") {
-    throw new AppError(403, "FORBIDDEN", "Invalid role for order access");
-  }
-}
-
-function mapTransactionToOrder(row) {
-  const qty = Number(row.qty ?? 0);
-  const unitPrice = Number(row.rate ?? 0);
-  const lineTotal = Number((qty * unitPrice).toFixed(2));
-  const product = row.products || null;
-
-  return {
-    id: row.id,
-    userId: row.user_id ?? null,
-    customerName: row.customer_name ?? null,
-    status: row.status ?? "recorded",
-    paymentStatus: row.payment_status ?? "pending",
-    totalAmount: lineTotal,
-    items: [
-      {
-        productId: row.product_id ?? null,
-        productName: product?.name || "Unknown item",
-        unit: product?.unit ?? null,
-        quantity: qty,
-        unitPrice,
-        lineTotal,
-      },
-    ],
-    createdAt: String(row.created_at),
-  };
-}
-
 export const listOrdersTool = createTool({
   name: "list_orders",
   inputSchema: z.object({
     limit: z.number().int().min(1).max(100).optional().default(50),
   }),
   outputSchema: z.array(OrderSchema),
-  run: async ({ limit }, context) => {
-    assertScope(context);
-
-    const { data, error } = await runExternal(() => {
-      let q = supabase
-        .from("transactions")
-        .select("*, products(id, name, unit)")
-        .order("created_at", { ascending: false })
-        .limit(limit);
-
-      if (context.role === "customer") {
-        q = q.eq("user_id", context.userId);
-      }
-      return q;
-    }, { label: "supabase:list_orders" });
-
-    if (error) {
-      throw new AppError(502, "DB_ERROR", `Failed to list orders: ${error.message}`);
-    }
-
-    return (data || []).map(mapTransactionToOrder);
-  },
+  run: async ({ limit }, context) => listOrdersScoped(context, limit),
 });
-
-async function fetchScopedOrder(orderId, context) {
-  assertScope(context);
-
-  const { data, error } = await runExternal(
-    () =>
-      supabase
-        .from("transactions")
-        .select("*, products(id, name, unit)")
-        .eq("id", orderId)
-        .maybeSingle(),
-    { label: "supabase:get_order" },
-  );
-
-  if (error) {
-    throw new AppError(502, "DB_ERROR", `Failed to fetch order: ${error.message}`);
-  }
-  if (!data) {
-    throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
-  }
-  if (context.role === "customer" && data.user_id !== context.userId) {
-    throw new AppError(
-      403,
-      "FORBIDDEN",
-      "You do not have permission to view this order",
-    );
-  }
-  return mapTransactionToOrder(data);
-}
 
 export const getOrderTool = createTool({
   name: "get_order",
@@ -139,7 +58,7 @@ export const getOrderTool = createTool({
     orderId: z.string().uuid("orderId must be a valid UUID"),
   }),
   outputSchema: OrderSchema,
-  run: async ({ orderId }, context) => fetchScopedOrder(orderId, context),
+  run: async ({ orderId }, context) => getOrderByIdScoped(orderId, context),
 });
 
 export const getPaymentStatusTool = createTool({
@@ -149,7 +68,7 @@ export const getPaymentStatusTool = createTool({
   }),
   outputSchema: PaymentStatusSchema,
   run: async ({ orderId }, context) => {
-    const order = await fetchScopedOrder(orderId, context);
+    const order = await getOrderByIdScoped(orderId, context);
     return {
       orderId: order.id,
       userId: order.userId,
@@ -158,5 +77,37 @@ export const getPaymentStatusTool = createTool({
       orderStatus: order.status,
       createdAt: order.createdAt,
     };
+  },
+});
+
+export const createOrderTool = createTool({
+  name: "create_order",
+  inputSchema: z.object({
+    items: z
+      .array(
+        z.object({
+          productId: z.string().uuid("productId must be a valid UUID"),
+          quantity: z.number().positive("quantity must be greater than 0"),
+        }),
+      )
+      .min(1, "At least one item is required"),
+    customerName: z.string().trim().optional(),
+    gstRate: z.number().min(0).max(0.28).optional().default(0.05),
+  }),
+  outputSchema: OrderSchema,
+  run: async ({ items, customerName, gstRate }, context) => {
+    if (!context.userId || !z.string().uuid().safeParse(context.userId).success) {
+      throw new AppError(
+        401,
+        "UNAUTHORIZED",
+        "A valid userId is required to create an order",
+      );
+    }
+    return createOrder({
+      userId: context.userId,
+      customerName,
+      items,
+      gstRate,
+    });
   },
 });

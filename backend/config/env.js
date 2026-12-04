@@ -59,9 +59,14 @@ export const env = {
   dbTimeoutMs: raw.DB_TIMEOUT_MS,
   supabaseUrl: raw.SUPABASE_URL,
   supabaseKey: raw.SUPABASE_SERVICE_ROLE_KEY || raw.SUPABASE_SECRET_KEY,
+  embeddingApiKey: raw.EMBEDDING_API_KEY || "",
+  embeddingModel: raw.EMBEDDING_MODEL || "embed-v5.0-fast",
   langsmithApiKey: raw.LANGSMITH_API_KEY || "",
   langsmithProject: raw.LANGSMITH_PROJECT || "ops-copilot",
   langsmithTracing: raw.LANGSMITH_TRACING === "true",
+  razorpayKeyId: raw.RAZORPAY_KEY_ID || "",
+  razorpayKeySecret: raw.RAZORPAY_KEY_SECRET || "",
+  razorpayWebhookSecret: raw.RAZORPAY_WEBHOOK_SECRET || "",
   auditLogFile:
     raw.AUDIT_LOG_FILE || path.resolve(__dirname, "../logs/audit.jsonl"),
 };
