@@ -137,7 +137,7 @@ try {
     assert.equal(oosRes.error.code, "INSUFFICIENT_STOCK");
 
     const unkRes = await createOrderTool.execute(
-      { items: [{ productId: "00000000-0000-0000-0000-000000000099", quantity: 1 }] },
+      { items: [{ productId: crypto.randomUUID(), quantity: 1 }] },
       { role: "customer", userId: customerA.id },
     );
     assert.equal(unkRes.ok, false);

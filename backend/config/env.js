@@ -11,6 +11,7 @@ dotenv.config({ path: envPath });
 const EnvSchema = z
   .object({
     PORT: z.coerce.number().int().positive().default(8080),
+    CORS_ORIGINS: z.string().optional(),
     REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
     DB_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
     SUPABASE_URL: z.string().url("SUPABASE_URL must be a valid URL"),
@@ -55,6 +56,10 @@ const raw = parsed.data;
 /** Validated, secret-safe runtime configuration. */
 export const env = {
   port: raw.PORT,
+  corsOrigins: (raw.CORS_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
   requestTimeoutMs: raw.REQUEST_TIMEOUT_MS,
   dbTimeoutMs: raw.DB_TIMEOUT_MS,
   supabaseUrl: raw.SUPABASE_URL,

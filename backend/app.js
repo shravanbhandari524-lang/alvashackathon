@@ -1,4 +1,5 @@
 import express from "express";
+import { corsMiddleware } from "./middleware/cors.middleware.js";
 import { requestTimeout } from "./middleware/timeout.middleware.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware.js";
 import healthRouter from "./routes/health.route.js";
@@ -13,6 +14,7 @@ import aliasRouter from "./routes/aliase.route.js";
 
 const app = express();
 
+app.use(corsMiddleware);
 app.use(
   express.json({
     verify: (req, _res, buf) => {
