@@ -7,7 +7,7 @@ export default function DatePicker({
   disabled = false,
 }) {
   return (
-    <div className="flex flex-col justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-3 sm:flex-row sm:items-center">
+    <div className="flex flex-col justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-3 sm:flex-row sm:items-center sm:px-5 sm:py-3.5">
       <div className="flex items-center gap-2 text-on-surface">
         <svg
           aria-hidden="true"

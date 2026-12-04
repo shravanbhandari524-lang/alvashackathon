@@ -77,7 +77,7 @@ export default function AuditList({
                 key={pill.id}
                 type="button"
                 onClick={() => setStatusFilter(pill.id)}
-                className={`rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
+                className={`min-h-8 rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
                   active
                     ? "border-primary-container bg-primary-container text-on-primary"
                     : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low"

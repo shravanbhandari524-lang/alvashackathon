@@ -49,11 +49,11 @@ export default function ApprovalCard({ approval, onApprove, onReject }) {
   const currency = approval.details?.currency || "INR";
 
   return (
-    <article className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5">
+    <article className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5 transition-colors hover:border-outline">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-outline-variant/65 pb-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-base font-semibold tabular-nums text-on-surface">
+            <span className="text-base font-semibold tracking-tight tabular-nums text-on-surface">
               {approval.id}
             </span>
             <span className="inline-flex items-center rounded-lg border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-xs text-on-surface-variant">
@@ -94,7 +94,7 @@ export default function ApprovalCard({ approval, onApprove, onReject }) {
               <dt className="text-xs font-medium text-on-surface-variant">
                 {formatDetailLabel(key)}
               </dt>
-              <dd className="mt-0.5 text-sm text-on-surface tabular-nums">
+              <dd className="mt-0.5 text-sm leading-relaxed text-on-surface tabular-nums">
                 {formatDetailValue(key, value, currency)}
               </dd>
             </div>

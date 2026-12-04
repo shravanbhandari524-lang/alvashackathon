@@ -33,10 +33,10 @@ export default function AuditEventRow({ event }) {
       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium text-primary">
         {event.action || "—"}
       </td>
-      <td className="max-w-xs px-4 py-3 text-sm text-on-surface break-words">
+      <td className="max-w-xs px-4 py-3 text-sm leading-relaxed text-on-surface break-words">
         {event.inputSummary || "—"}
       </td>
-      <td className="max-w-xs px-4 py-3 text-sm text-on-surface-variant break-words">
+      <td className="max-w-xs px-4 py-3 text-sm leading-relaxed text-on-surface-variant break-words">
         {event.outputSummary || "—"}
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-right">

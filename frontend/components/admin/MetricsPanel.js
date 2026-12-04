@@ -64,7 +64,7 @@ export default function MetricsPanel({ metrics }) {
         >
           Copilot Efficiency
         </h2>
-        <p className="text-xs text-on-surface-variant">
+        <p className="mt-0.5 text-xs text-on-surface-variant">
           Measured agent handling time compared against manual baseline
         </p>
       </div>
@@ -74,7 +74,7 @@ export default function MetricsPanel({ metrics }) {
           <p className="text-xs font-medium text-on-surface-variant">
             Tasks Handled
           </p>
-          <p className="text-2xl font-semibold tabular-nums text-on-surface">
+          <p className="text-2xl font-semibold tracking-tight tabular-nums text-on-surface">
             {tasksHandled !== null ? tasksHandled : "—"}
           </p>
         </div>
@@ -83,7 +83,7 @@ export default function MetricsPanel({ metrics }) {
           <p className="text-xs font-medium text-on-surface-variant">
             Average Agent Time vs Manual Baseline
           </p>
-          <p className="text-2xl font-semibold tabular-nums">
+          <p className="text-2xl font-semibold tracking-tight tabular-nums">
             <span className="text-primary">
               {Number.isFinite(agentSeconds) ? `${agentSeconds}s` : "—"}
             </span>
@@ -100,7 +100,7 @@ export default function MetricsPanel({ metrics }) {
           <p className="text-xs font-medium text-on-surface-variant">
             Time Saved
           </p>
-          <p className="text-2xl font-semibold tabular-nums text-primary">
+          <p className="text-2xl font-semibold tracking-tight tabular-nums text-primary">
             {timeSavedDisplay}
           </p>
         </div>
@@ -116,7 +116,7 @@ export default function MetricsPanel({ metrics }) {
               Manual Baseline: {baselineSeconds}s (100%)
             </span>
           </div>
-          <div className="flex h-3 w-full overflow-hidden rounded-lg bg-surface-container-high">
+          <div className="flex h-3 w-full overflow-hidden rounded-lg bg-surface-container">
             <div
               className="h-full rounded-lg bg-primary-container"
               style={{ width: `${barPercent}%` }}

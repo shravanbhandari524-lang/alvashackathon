@@ -66,7 +66,7 @@ export default function SummaryCards({ summary }) {
       {cards.map((card) => (
         <article
           key={card.label}
-          className="flex flex-col justify-between gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest p-4"
+          className="flex flex-col justify-between gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 transition-colors hover:border-outline sm:p-5"
         >
           <span className="text-xs font-medium text-on-surface-variant">
             {card.label}
@@ -75,7 +75,7 @@ export default function SummaryCards({ summary }) {
             {card.value}
           </div>
           {card.sub ? (
-            <span className="text-xs text-on-surface-variant">{card.sub}</span>
+            <span className="text-xs tabular-nums text-on-surface-variant">{card.sub}</span>
           ) : null}
         </article>
       ))}
