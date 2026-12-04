@@ -5,6 +5,7 @@ import ErrorState from "@/components/ErrorState";
 import InvoiceButton from "@/components/orders/InvoiceButton";
 import MockCheckoutDialog from "@/components/orders/MockCheckoutDialog";
 import PayButton from "@/components/orders/PayButton";
+import { formatOrderId } from "@/lib/formatId";
 import { formatPaymentRequestAmount } from "@/lib/money";
 import { useCheckout } from "@/lib/useCheckout";
 
@@ -46,9 +47,10 @@ export default function PaymentRequestCard({
               Payment Request ·{" "}
               <Link
                 href={`/orders/${encodeURIComponent(paymentRequest.orderId)}`}
+                title={paymentRequest.orderId}
                 className="text-primary hover:underline"
               >
-                {paymentRequest.orderId}
+                {formatOrderId(paymentRequest.orderId)}
               </Link>
             </span>
             {isPaid ? (

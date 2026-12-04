@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import AttachmentLink from "@/components/chat/AttachmentLink";
+import MarkdownContent from "@/components/chat/MarkdownContent";
 import PaymentRequestCard from "@/components/chat/PaymentRequestCard";
 import StepsPanel from "@/components/chat/StepsPanel";
 
@@ -35,9 +36,9 @@ export default function MessageBubble({
       <div className="flex w-full flex-col gap-3.5 rounded-xl rounded-bl-sm border border-outline-variant bg-surface-container-lowest p-4 text-on-surface sm:p-5">
         <StepsPanel steps={message.steps || []} />
 
-        <p className="max-w-[68ch] font-body text-sm leading-[1.6] text-on-surface whitespace-pre-wrap break-words">
-          {message.text}
-        </p>
+        <div className="w-full min-w-0">
+          <MarkdownContent content={message.text} />
+        </div>
 
         <PaymentRequestCard
           paymentRequest={message.paymentRequest}

@@ -1,16 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import DateRangeFilter from "@/components/DateRangeFilter";
 import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
 import ApprovalsList from "@/components/admin/ApprovalsList";
 import DecisionDialog from "@/components/admin/DecisionDialog";
 import { decideApproval, getAdminApprovals } from "@/lib/api";
+import { formatApprovalId } from "@/lib/formatId";
 import { useRole } from "@/lib/role-context";
 
 export default function ApprovalsPage() {
   const { role, userId } = useRole();
   const identityKey = `${role}:${userId}`;
+  const [dateRange, setDateRange] = useState({ from: "", to: "" });
   const [refreshTick, setRefreshTick] = useState(0);
   const [state, setState] = useState({
     key: identityKey,
@@ -32,7 +35,7 @@ export default function ApprovalsPage() {
     if (role !== "admin") return undefined;
 
     let active = true;
-    getAdminApprovals()
+    getAdminApprovals({ from: dateRange.from, to: dateRange.to })
       .then((data) => {
         if (!active) return;
         setState({
@@ -55,7 +58,7 @@ export default function ApprovalsPage() {
     return () => {
       active = false;
     };
-  }, [role, identityKey, refreshTick]);
+  }, [role, identityKey, refreshTick, dateRange.from, dateRange.to]);
 
   function reloadApprovals() {
     setState({ key: identityKey, loading: true, approvals: [], error: null });
@@ -70,7 +73,7 @@ export default function ApprovalsPage() {
     try {
       const updated = await decideApproval(id, { decision, note });
       setDialogState(null);
-      setBannerNotice(`Approval ${updated.id} marked ${updated.status}.`);
+      setBannerNotice(`Approval ${formatApprovalId(updated.id)} marked ${updated.status}.`);
       reloadApprovals();
     } catch (err) {
       setSubmitError(err);
@@ -144,6 +147,12 @@ export default function ApprovalsPage() {
       {viewError ? (
         <ErrorState error={viewError} onRetry={reloadApprovals} />
       ) : null}
+
+      <DateRangeFilter
+        from={dateRange.from}
+        to={dateRange.to}
+        onChange={setDateRange}
+      />
 
       <ApprovalsList
         approvals={viewApprovals}

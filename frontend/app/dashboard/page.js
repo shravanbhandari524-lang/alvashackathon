@@ -1,10 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import DateRangeFilter from "@/components/DateRangeFilter";
 import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
 import Loading from "@/components/Loading";
+import AdminOrdersList from "@/components/admin/AdminOrdersList";
 import AlertsList from "@/components/admin/AlertsList";
+import AnalyticsPanel from "@/components/admin/AnalyticsPanel";
+import CleanupPanel from "@/components/admin/CleanupPanel";
 import ComplaintsList from "@/components/admin/ComplaintsList";
 import ConfirmDialog from "@/components/admin/ConfirmDialog";
 import DatePicker from "@/components/admin/DatePicker";
@@ -14,6 +18,7 @@ import ProductsTable from "@/components/admin/ProductsTable";
 import RestockDialog from "@/components/admin/RestockDialog";
 import ReturnsList from "@/components/admin/ReturnsList";
 import SummaryCards from "@/components/admin/SummaryCards";
+import { formatComplaintId, formatItemName } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 import { useRole } from "@/lib/role-context";
 import { useAdminDashboard } from "@/lib/useAdminDashboard";
@@ -23,8 +28,12 @@ export default function DashboardPage() {
   const {
     selectedDate,
     changeSummaryDate,
+    dateRange,
+    changeDateRange,
     overviewState,
+    ordersState,
     productsState,
+    deletedProductsState,
     alertsState,
     complaintsState,
     returnsState,
@@ -32,21 +41,26 @@ export default function DashboardPage() {
     addProduct,
     editProduct,
     softDeleteProduct,
+    restoreDeletedProduct,
+    runBulkProducts,
     restockItem,
     sendComplaintReply,
+    generateSummaryNow,
+    setOrderFulfillmentStatus,
+    simulateDeliveryFlow,
   } = useAdminDashboard({ role, userId });
 
   const [activeTab, setActiveTab] = useState("overview");
-  const [productModal, setProductModal] = useState(null); // null | { mode: "add" } | { mode: "edit", product }
+  const [productModal, setProductModal] = useState(null); // null | { mode: 'add' | 'edit', product? }
   const [restockTarget, setRestockTarget] = useState(null);
   const [confirmState, setConfirmState] = useState(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [modalError, setModalError] = useState(null);
   const [bannerNotice, setBannerNotice] = useState("");
   const [bannerError, setBannerError] = useState(null);
+  const [generatingSummary, setGeneratingSummary] = useState(false);
 
   function closeAllModals() {
-    if (modalLoading) return;
     setProductModal(null);
     setRestockTarget(null);
     setConfirmState(null);
@@ -54,16 +68,23 @@ export default function DashboardPage() {
   }
 
   async function handleProductFormSubmit(values) {
-    if (!productModal || modalLoading) return;
     setModalError(null);
     setBannerError(null);
 
-    if (productModal.mode === "add") {
+    if (productModal?.mode === "add") {
       setModalLoading(true);
       try {
-        const created = await addProduct(values);
+        const created = await addProduct({
+          name: values.name,
+          category: values.category,
+          unit: values.unit,
+          unitPrice: values.unitPrice,
+          currentStock: values.stock,
+          lowStockThreshold: values.lowStockThreshold,
+          aliases: values.aliases,
+        });
         setProductModal(null);
-        setBannerNotice(`Added product "${created.name}".`);
+        setBannerNotice(`Added product "${formatItemName(created.name)}".`);
       } catch (err) {
         setModalError(err);
       } finally {
@@ -80,12 +101,12 @@ export default function DashboardPage() {
       setConfirmState({
         kind: "edit_price",
         title: "Confirm Price Change",
-        message: `Change price of ${original.name} from ${formatINR(
-          original.unitPrice
+        message: `Change price of ${formatItemName(original.name)} from ${formatINR(
+          original.unitPrice,
         )} to ${formatINR(values.unitPrice)}. Existing orders are not affected.`,
         confirmLabel: "Update Price",
         variant: "default",
-        payload: { id: original.id, patch: values },
+        payload: { id: original.id, patch: { ...values, confirmed: true } },
       });
       return;
     }
@@ -94,7 +115,7 @@ export default function DashboardPage() {
     try {
       const updated = await editProduct(original.id, values);
       setProductModal(null);
-      setBannerNotice(`Updated "${updated.name}".`);
+      setBannerNotice(`Updated "${formatItemName(updated.name)}".`);
     } catch (err) {
       setModalError(err);
     } finally {
@@ -106,14 +127,14 @@ export default function DashboardPage() {
     setModalError(null);
     setBannerError(null);
     const matchedProduct = productsState.items.find(
-      (p) => p.id === (item.id || item.productId)
+      (p) => p.id === (item.id || item.productId),
     );
     setRestockTarget(
       matchedProduct || {
         id: item.productId || item.id,
         name: item.name,
         stock: item.stock ?? 0,
-      }
+      },
     );
   }
 
@@ -123,7 +144,7 @@ export default function DashboardPage() {
     setConfirmState({
       kind: "restock",
       title: "Confirm Restock",
-      message: `Restock ${productName} by +${quantity} (stock ${currentStock} → ${
+      message: `Restock ${formatItemName(productName)} by +${quantity} (stock ${currentStock} → ${
         currentStock + quantity
       }).`,
       confirmLabel: "Confirm Restock",
@@ -138,10 +159,29 @@ export default function DashboardPage() {
     setConfirmState({
       kind: "soft_delete",
       title: "Confirm Soft Delete",
-      message: `Soft delete "${product.name}"? This is a soft delete that hides the item from active catalog and ordering; existing orders are not affected.`,
+      message: `Soft delete "${formatItemName(product.name)}"? This is a soft delete that hides the item from active catalog and ordering; existing orders are not affected.`,
       confirmLabel: "Soft Delete",
       variant: "danger",
       payload: { product },
+    });
+  }
+
+  function handleOpenBulkAction({ ids, action, value }) {
+    setModalError(null);
+    setBannerError(null);
+    const actionText =
+      action === "restock"
+        ? `restock ${ids.length} product(s) by +${value}`
+        : action === "set_threshold"
+        ? `set low-stock threshold to ${value} on ${ids.length} product(s)`
+        : `soft delete ${ids.length} product(s)`;
+    setConfirmState({
+      kind: "bulk_products",
+      title: "Confirm Bulk Product Action",
+      message: `Are you sure you want to ${actionText}? Existing orders keep their locked prices.`,
+      confirmLabel: "Confirm Bulk Action",
+      variant: action === "soft_delete" ? "danger" : "default",
+      payload: { ids, action, value },
     });
   }
 
@@ -155,24 +195,46 @@ export default function DashboardPage() {
         const { id, patch } = confirmState.payload;
         const updated = await editProduct(id, patch);
         setBannerNotice(
-          `Updated price of "${updated.name}" to ${formatINR(updated.unitPrice)}.`
+          `Updated "${formatItemName(updated.name)}" to ${formatINR(updated.unitPrice)}.`,
         );
       } else if (confirmState.kind === "restock") {
         const { productId, quantity, productName } = confirmState.payload;
         const updated = await restockItem({ productId, quantity });
         setBannerNotice(
-          `Restocked "${productName}" (+${quantity}). Current stock: ${updated.stock}.`
+          `Restocked "${formatItemName(productName)}" (+${quantity}). Current stock: ${updated.stock}.`,
         );
       } else if (confirmState.kind === "soft_delete") {
         const { product } = confirmState.payload;
         await softDeleteProduct(product.id);
-        setBannerNotice(`Soft deleted "${product.name}".`);
+        setBannerNotice(`Soft deleted "${formatItemName(product.name)}".`);
+      } else if (confirmState.kind === "bulk_products") {
+        const { ids, action, value } = confirmState.payload;
+        const res = await runBulkProducts({ ids, action, value, confirmed: true });
+        setBannerNotice(
+          `Bulk ${action}: ${res.updatedCount} updated${
+            res.failedCount ? `, ${res.failedCount} failed` : ""
+          }.`,
+        );
       }
       setConfirmState(null);
     } catch (err) {
       setModalError(err);
     } finally {
       setModalLoading(false);
+    }
+  }
+
+  async function handleGenerateSummaryNow() {
+    if (generatingSummary) return;
+    setGeneratingSummary(true);
+    setBannerError(null);
+    try {
+      const res = await generateSummaryNow();
+      setBannerNotice(`Saved IST daily summary for ${res.date}.`);
+    } catch (err) {
+      setBannerError(err);
+    } finally {
+      setGeneratingSummary(false);
     }
   }
 
@@ -184,24 +246,25 @@ export default function DashboardPage() {
             Operations Dashboard
           </h1>
           <p className="mt-1 text-sm text-on-surface-variant">
-            Admin only — inventory, low-stock alerts, complaints, and returns.
+            Admin only — inventory, low-stock alerts, analytics, complaints, and returns.
           </p>
         </div>
 
         <Empty
           title="Admin only"
-          description="Sign in with an owner/admin account to manage stock, prices, alerts, complaints, and returns."
+          description="Sign in with an owner/admin account to manage stock, prices, alerts, analytics, complaints, and returns."
         />
       </div>
     );
   }
 
   const tabs = [
+    { id: "overview", label: "Overview", count: null, badgeClass: "" },
     {
-      id: "overview",
-      label: "Overview",
-      count: null,
-      badgeClass: "",
+      id: "orders",
+      label: "Orders",
+      count: ordersState.items.length,
+      badgeClass: "bg-secondary-container text-on-secondary-container",
     },
     {
       id: "products",
@@ -230,6 +293,7 @@ export default function DashboardPage() {
       count: returnsState.items.length,
       badgeClass: "bg-surface-container text-on-surface-variant",
     },
+    { id: "cleanup", label: "Data Cleanup", count: null, badgeClass: "" },
   ];
 
   return (
@@ -240,12 +304,12 @@ export default function DashboardPage() {
             Operations Dashboard
           </h1>
           <p className="mt-1 text-sm text-on-surface-variant">
-            Manual inventory, low-stock alerts, customer complaints, and returns
+            Sales analytics, inventory management, low-stock alerts, complaints, returns &amp; data cleanup
           </p>
         </div>
         <button
           type="button"
-          onClick={() => reloadSection(activeTab)}
+          onClick={() => reloadSection(activeTab === "cleanup" ? "overview" : activeTab)}
           className="inline-flex min-h-9 items-center justify-center self-start rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low sm:self-auto"
         >
           Refresh Tab
@@ -269,10 +333,7 @@ export default function DashboardPage() {
       ) : null}
 
       {bannerError ? (
-        <ErrorState
-          error={bannerError}
-          onRetry={() => setBannerError(null)}
-        />
+        <ErrorState error={bannerError} onRetry={() => setBannerError(null)} />
       ) : null}
 
       <div className="border-b border-outline-variant">
@@ -306,15 +367,25 @@ export default function DashboardPage() {
 
       {activeTab === "overview" ? (
         <section aria-label="Overview" className="space-y-6">
-          <DatePicker
-            date={selectedDate || overviewState.summary?.date || ""}
-            onChange={changeSummaryDate}
-            onRefresh={() => reloadSection("overview")}
-            disabled={overviewState.loading}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <DatePicker
+              date={selectedDate || overviewState.summary?.date || ""}
+              onChange={changeSummaryDate}
+              onRefresh={() => reloadSection("overview")}
+              disabled={overviewState.loading}
+            />
+            <button
+              type="button"
+              disabled={generatingSummary}
+              onClick={handleGenerateSummaryNow}
+              className="min-h-9 rounded-lg bg-primary-container px-3.5 py-1.5 text-xs font-medium text-on-primary transition-colors hover:bg-primary disabled:opacity-50"
+            >
+              {generatingSummary ? "Generating..." : "Generate Summary Now"}
+            </button>
+          </div>
 
           {overviewState.loading ? (
-            <Loading label="Loading daily summary and copilot metrics..." />
+            <Loading label="Loading daily summary, sales analytics, and copilot metrics..." />
           ) : (
             <>
               {overviewState.error ? (
@@ -324,18 +395,64 @@ export default function DashboardPage() {
                 />
               ) : null}
               <SummaryCards summary={overviewState.summary} />
+
+              <div className="space-y-4">
+                <DateRangeFilter
+                  from={dateRange.from}
+                  to={dateRange.to}
+                  onChange={changeDateRange}
+                  allowClear={false}
+                />
+                <AnalyticsPanel
+                  analytics={overviewState.analytics}
+                  loading={overviewState.loading}
+                  error={null}
+                  onRetry={() => reloadSection("overview")}
+                />
+              </div>
+
               <MetricsPanel metrics={overviewState.metrics} />
             </>
           )}
         </section>
       ) : null}
 
+      {activeTab === "orders" ? (
+        <div className="space-y-4">
+          <DateRangeFilter
+            from={dateRange.from}
+            to={dateRange.to}
+            onChange={changeDateRange}
+          />
+          <AdminOrdersList
+            orders={ordersState.items}
+            loading={ordersState.loading}
+            error={ordersState.error}
+            onRetry={() => reloadSection("orders")}
+            onUpdateStatus={async (orderId, nextStatus) => {
+              const updated = await setOrderFulfillmentStatus(orderId, nextStatus);
+              setBannerNotice(`Order updated to "${updated.status}".`);
+            }}
+            onSimulateDelivery={async (order) => {
+              const finalOrder = await simulateDeliveryFlow(order);
+              setBannerNotice(
+                `Simulated delivery complete — order is now "${finalOrder.status}".`,
+              );
+            }}
+          />
+        </div>
+      ) : null}
+
       {activeTab === "products" ? (
         <ProductsTable
           products={productsState.items}
+          deletedProducts={deletedProductsState.items}
+          deletedLoading={deletedProductsState.loading}
+          deletedError={deletedProductsState.error}
           loading={productsState.loading}
           error={productsState.error}
           onRetry={() => reloadSection("products")}
+          onRetryDeleted={() => reloadSection("deletedProducts")}
           onAddClick={() => {
             setModalError(null);
             setProductModal({ mode: "add" });
@@ -346,6 +463,15 @@ export default function DashboardPage() {
           }}
           onRestockClick={handleOpenRestock}
           onDeleteClick={handleOpenSoftDelete}
+          onRestoreClick={async (product) => {
+            try {
+              await restoreDeletedProduct(product.id);
+              setBannerNotice(`Restored "${formatItemName(product.name)}".`);
+            } catch (err) {
+              setBannerError(err);
+            }
+          }}
+          onBulkAction={handleOpenBulkAction}
         />
       ) : null}
 
@@ -360,26 +486,42 @@ export default function DashboardPage() {
       ) : null}
 
       {activeTab === "complaints" ? (
-        <ComplaintsList
-          complaints={complaintsState.items}
-          loading={complaintsState.loading}
-          error={complaintsState.error}
-          onRetry={() => reloadSection("complaints")}
-          onSendReply={async (complaintId, message) => {
-            const updated = await sendComplaintReply(complaintId, message);
-            setBannerNotice(`Sent reply to complaint ${updated.id}.`);
-          }}
-        />
+        <div className="space-y-4">
+          <DateRangeFilter
+            from={dateRange.from}
+            to={dateRange.to}
+            onChange={changeDateRange}
+          />
+          <ComplaintsList
+            complaints={complaintsState.items}
+            loading={complaintsState.loading}
+            error={complaintsState.error}
+            onRetry={() => reloadSection("complaints")}
+            onSendReply={async (complaintId, message) => {
+              const updated = await sendComplaintReply(complaintId, message);
+              setBannerNotice(`Sent reply to complaint ${formatComplaintId(updated.id)}.`);
+            }}
+          />
+        </div>
       ) : null}
 
       {activeTab === "returns" ? (
-        <ReturnsList
-          returns={returnsState.items}
-          loading={returnsState.loading}
-          error={returnsState.error}
-          onRetry={() => reloadSection("returns")}
-        />
+        <div className="space-y-4">
+          <DateRangeFilter
+            from={dateRange.from}
+            to={dateRange.to}
+            onChange={changeDateRange}
+          />
+          <ReturnsList
+            returns={returnsState.items}
+            loading={returnsState.loading}
+            error={returnsState.error}
+            onRetry={() => reloadSection("returns")}
+          />
+        </div>
       ) : null}
+
+      {activeTab === "cleanup" ? <CleanupPanel /> : null}
 
       {productModal ? (
         <ProductForm

@@ -6,6 +6,7 @@ import { getOrderByIdScoped } from "../orders/orderService.js";
 import { retrieve } from "../rag/retrieve.js";
 import supabase from "../db/db.js";
 import { runExternal } from "../db/query.js";
+import { notifyAdmin } from "../notifications/notify.js";
 import { createTool } from "./toolWrapper.js";
 
 const NON_RETURNABLE_RE = /\b(loose|grain|pulse|gram|rice|wheat|oil|sugar|salt|flour|atta|besan|clearance)\b/i;
@@ -120,6 +121,12 @@ export const requestCancellationTool = createTool({
 
     await updateRowById("returns", returnRow.id, { approval_id: approval.id });
 
+    await notifyAdmin("new_pending_approval", {
+      title: "Cancellation Approval Needed",
+      body: `Order ${order.id.slice(0, 6).toUpperCase()} cancellation awaiting owner decision.`,
+      link: "/approvals",
+    });
+
     return {
       status: "pending_approval",
       orderId: order.id,
@@ -140,6 +147,7 @@ export const requestReturnTool = createTool({
     orderId: z.string().uuid("orderId must be a valid UUID"),
     itemName: z.string().trim().min(1, "itemName is required"),
     reason: z.string().trim().min(3, "Please provide a clear reason for return"),
+    quantity: z.number().positive().optional(),
     hoursSinceDelivery: z.number().min(0).optional().default(72),
     isOpened: z.boolean().optional().default(true),
   }),
@@ -158,7 +166,7 @@ export const requestReturnTool = createTool({
       .nullable(),
   }),
   run: async (
-    { orderId, itemName, reason, hoursSinceDelivery, isOpened },
+    { orderId, itemName, reason, quantity, hoursSinceDelivery, isOpened },
     context,
   ) => {
     requireCustomerUser(context);
@@ -172,6 +180,11 @@ export const requestReturnTool = createTool({
         `Item '${itemName}' was not found in order ${order.id}`,
       );
     }
+
+    const returnQty =
+      quantity !== undefined
+        ? Math.min(Number(quantity), Number(matchedItem.quantity || quantity))
+        : Number(matchedItem.quantity || 1);
 
     const policyChunks = await retrieve(`return refund ${matchedItem.productName} ${reason}`, {
       matchCount: 2,
@@ -193,6 +206,7 @@ export const requestReturnTool = createTool({
         order_id: order.id,
         kind: "return",
         item_name: matchedItem.productName,
+        quantity: returnQty,
         reason,
         policy_citation: citation,
         status: "auto_approved",
@@ -214,6 +228,7 @@ export const requestReturnTool = createTool({
       order_id: order.id,
       kind: "return",
       item_name: matchedItem.productName,
+      quantity: returnQty,
       reason,
       policy_citation: citation,
       status: "pending_approval",
@@ -224,6 +239,7 @@ export const requestReturnTool = createTool({
       orderId: order.id,
       returnId: returnRow.id,
       itemName: matchedItem.productName,
+      quantity: returnQty,
       reason,
       hoursSinceDelivery,
       isOpened,
@@ -238,6 +254,12 @@ export const requestReturnTool = createTool({
     });
 
     await updateRowById("returns", returnRow.id, { approval_id: approval.id });
+
+    await notifyAdmin("new_pending_approval", {
+      title: "Return Approval Needed",
+      body: `${matchedItem.productName} (${returnQty}) return awaiting owner review.`,
+      link: "/approvals",
+    });
 
     return {
       status: "pending_approval",
@@ -297,6 +319,12 @@ export const createComplaintTool = createTool({
       input: { orderId: order.id, itemName: matchedItem.productName },
       output: { complaintId: row.id, status: row.status },
       status: "ok",
+    });
+
+    await notifyAdmin("new_complaint", {
+      title: "New Customer Complaint",
+      body: `${matchedItem.productName}: ${issue}`,
+      link: "/dashboard?tab=complaints",
     });
 
     return {

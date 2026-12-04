@@ -58,7 +58,7 @@ import {
   deleteAdminProduct,
   downloadAndSaveInvoice,
   getAdminAlerts,
-  getAdminAnalytics,
+  getCorbelAnalytics,
   getAdminApprovals,
   getAdminAudit,
   getAdminComplaints,
@@ -129,10 +129,18 @@ function computeChartMax(series = []) {
 const fillY = (v, max) => (1 - Math.min(1, max > 0 ? v / max : 0)) * 100;
 
 /* ── order status helpers matching backend schema ──────────────────────── */
-const FULFILMENT_NEXT = { paid: "packed", packed: "shipped", shipped: "delivered" };
+const FULFILMENT_NEXT = {
+  paid: "processing",
+  processing: "dispatched",
+  dispatched: "delivered",
+  packed: "dispatched",
+  shipped: "delivered",
+};
 const ORDER_STATUS_LABEL = {
   pending_payment: "Pending",
   paid: "Paid",
+  processing: "Processing",
+  dispatched: "Dispatched",
   packed: "Packed",
   shipped: "Shipped",
   delivered: "Delivered",
@@ -143,6 +151,8 @@ const ORDER_STATUS_LABEL = {
 const ORDER_STATUS_DOT = {
   pending_payment: "var(--cb-warn)",
   paid: "var(--cb-primary)",
+  processing: "var(--cb-sea)",
+  dispatched: "var(--cb-primary)",
   packed: "var(--cb-sea)",
   shipped: "var(--cb-primary)",
   delivered: "var(--cb-up)",
@@ -152,7 +162,14 @@ const ORDER_STATUS_DOT = {
 };
 const isOrderOpen = (o) => {
   const s = String(o?.status || "");
-  return s === "pending_payment" || s === "paid" || s === "packed" || s === "shipped";
+  return (
+    s === "pending_payment" ||
+    s === "paid" ||
+    s === "processing" ||
+    s === "dispatched" ||
+    s === "packed" ||
+    s === "shipped"
+  );
 };
 const orderItemsCount = (o) => (Array.isArray(o?.items) ? o.items.reduce((s, it) => s + Number(it?.quantity ?? 0), 0) : 0);
 const shortOrderId = (id) => (id ? `#${String(id).slice(0, 8)}` : "—");
@@ -1152,8 +1169,8 @@ const ORDER_TABS = [
   { id: "all", label: "All" },
   { id: "pending_payment", label: "Pending" },
   { id: "paid", label: "Paid" },
-  { id: "packed", label: "Packed" },
-  { id: "shipped", label: "Shipped" },
+  { id: "processing", label: "Processing" },
+  { id: "dispatched", label: "Dispatched" },
   { id: "delivered", label: "Delivered" },
   { id: "cancelled", label: "Cancelled" },
 ];
@@ -1190,7 +1207,7 @@ function OrdersView({ ordersState, onOpen, onRetry }) {
   const avgOrder = week.length > 0 ? weekRev / week.length : null;
   const stats = [
     { label: "Open orders", value: open.length, f: num, meta: `${money(open.reduce((s, o) => s + Number(o.totalAmount ?? 0), 0))} waiting fulfilment` },
-    { label: "Ready to ship", value: orders.filter((o) => o.status === "packed").length, f: num, meta: "Packed for dispatch" },
+    { label: "Processing", value: orders.filter((o) => o.status === "processing" || o.status === "packed").length, f: num, meta: "Being packed for dispatch" },
     { label: "Orders, last 7 days", value: weekRev, f: money, meta: `${week.length} orders` },
     { label: "Average order", value: avgOrder, f: money2, meta: week.length > 0 ? "Last 7 days" : "No recent orders" },
   ];
@@ -1333,7 +1350,7 @@ function Sheet({ open, onClose, title, children, footer }) {
   );
 }
 
-const ORDER_STEPS = ["pending_payment", "paid", "packed", "shipped", "delivered"];
+const ORDER_STEPS = ["pending_payment", "paid", "processing", "dispatched", "delivered"];
 
 function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoice }) {
   const [held, setHeld] = useState(order);
@@ -2824,7 +2841,7 @@ export default function CorbelDashboard({
       if (cancelled) return;
       if (isAdmin) {
         const [anRes, ordRes, prodRes, cmpRes, retRes, alertsRes, appRes, audRes] = await Promise.allSettled([
-          getAdminAnalytics({ userId: scopedUserId }),
+          getCorbelAnalytics({ userId: scopedUserId }),
           getOrders({ userId: scopedUserId }),
           getAdminProducts(),
           getAdminComplaints({ userId: scopedUserId }),

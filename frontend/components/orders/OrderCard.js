@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import InvoiceButton from "@/components/orders/InvoiceButton";
+import OrderProgressTracker from "@/components/orders/OrderProgressTracker";
 import PayButton from "@/components/orders/PayButton";
 import PaymentStatusBadge from "@/components/orders/PaymentStatusBadge";
+import { formatItemName, formatOrderId } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 function formatOrderDate(iso) {
@@ -21,7 +23,7 @@ function formatOrderDate(iso) {
 
 function summarizeItems(items = []) {
   if (!items.length) return "No items listed";
-  return items.map((i) => `${i.quantity}x ${i.name}`).join(", ");
+  return items.map((i) => `${i.quantity}x ${formatItemName(i.name)}`).join(", ");
 }
 
 export default function OrderCard({
@@ -31,7 +33,7 @@ export default function OrderCard({
   checkoutDisabled = false,
   onInvoiceError = null,
 }) {
-  const isPaid = order.paymentStatus === "paid";
+  const isPaid = order.paymentStatus === "paid" || order.paymentStatus === "refunded";
 
   return (
     <article className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 transition-colors hover:border-outline sm:p-5">
@@ -39,9 +41,10 @@ export default function OrderCard({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Link
             href={`/orders/${encodeURIComponent(order.id)}`}
+            title={order.id}
             className="text-base font-semibold tracking-tight tabular-nums text-on-surface hover:text-primary"
           >
-            {order.id}
+            {formatOrderId(order.id)}
           </Link>
           {order.createdAt ? (
             <span className="text-xs tabular-nums text-on-surface-variant">
@@ -72,6 +75,10 @@ export default function OrderCard({
             {formatINR(order.totalAmount, { currency: order.currency })}
           </p>
         </div>
+      </div>
+
+      <div className="pb-3.5">
+        <OrderProgressTracker order={order} compact />
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-outline-variant/65 pt-3.5">

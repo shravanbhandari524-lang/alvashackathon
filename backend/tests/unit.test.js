@@ -22,6 +22,9 @@ import {
 import { buildToolsForRole } from "../agents/langchainTools.js";
 import { CUSTOMER_SYSTEM_PROMPT } from "../agents/prompts/customer.prompt.js";
 import { createTool } from "../tools/toolWrapper.js";
+import { aggregateSales } from "../analytics/analyticsService.js";
+import { CleanupRequestSchema } from "../admin/cleanupService.js";
+import { getIstDateRange } from "../utils/istDate.js";
 
 test("redactSecrets masks sensitive keys and token prefixes", () => {
   const safe = redactSecrets({
@@ -355,4 +358,81 @@ test("computeDashboardAnalytics computes real MoM, YoY, active sales, units, and
   assert.equal(res.returnRate.value, 0.5); // 1 return / 2 non-cancelled Dec orders
   assert.equal(res.returnRate.delta, 0.5); // 0.5 - 0.0 (Nov had 0 returns / 2 orders = 0)
   assert.equal(res.salesPerformance.score, null);
+});
+
+test("V1 analytics: date range, single-day from===to, refund reduces netRevenue, and zero-sale returnRate is 0", () => {
+  const single = getIstDateRange("2026-12-04", "2026-12-04");
+  assert.equal(single.days, 1);
+  assert.deepEqual(single.dates, ["2026-12-04"]);
+  assert.throws(() => getIstDateRange("2026-12-05", "2026-12-04"));
+
+  // Zero-sale day -> returnRate and ordersWithReturnRate must be 0, never NaN
+  const zeroSales = aggregateSales({
+    orders: [],
+    legacyTransactions: [],
+    returns: [{ order_id: "ord-1", kind: "return", item_name: "Notebook", quantity: 2, status: "approved" }],
+    allDates: single.dates,
+  });
+  assert.equal(zeroSales.returnRate, 0);
+  assert.equal(Number.isNaN(zeroSales.returnRate), false);
+  assert.equal(zeroSales.ordersWithReturnRate, 0);
+  assert.equal(zeroSales.averageOrderValue, 0);
+
+  // Known sales + refund lowers netRevenue
+  const withSales = aggregateSales({
+    orders: [
+      {
+        id: "ord-paid-1",
+        paymentStatus: "paid",
+        status: "paid",
+        totalAmount: 500,
+        items: [{ productId: "p-1", name: "Rice", quantity: 5, unitPrice: 100, lineTotal: 500 }],
+        createdAt: "2026-12-04T06:00:00.000Z",
+      },
+      {
+        id: "ord-ref-1",
+        paymentStatus: "refunded",
+        status: "refunded",
+        totalAmount: 200,
+        refundAmount: 200,
+        items: [{ productId: "p-2", name: "Oil", quantity: 2, unitPrice: 100, lineTotal: 200 }],
+        createdAt: "2026-12-04T08:00:00.000Z",
+      },
+    ],
+    legacyTransactions: [],
+    returns: [
+      { order_id: "ord-ref-1", kind: "return", item_name: "Oil", quantity: 2, status: "approved" },
+    ],
+    allDates: single.dates,
+  });
+  assert.equal(withSales.ordersCount, 2);
+  assert.equal(withSales.grossRevenue, 700);
+  assert.equal(withSales.refunds, 200);
+  assert.equal(withSales.netRevenue, 500);
+  assert.equal(withSales.unitsSold, 7);
+  assert.equal(withSales.averageOrderValue, 350);
+  assert.equal(withSales.returnRate, Number((2 / 7).toFixed(4)));
+  assert.equal(withSales.series.length, 1);
+  assert.equal(withSales.series[0].revenue, 500);
+});
+
+test("V1 security & cleanup schema: no cleanup chat tool, get_analytics is admin-only, cleanup enforces min 7 days & whitelist", () => {
+  const custTools = new Set(
+    buildToolsForRole({ role: "customer", userId: "00000000-0000-4000-8000-000000000001" }).map((t) => t.name),
+  );
+  const adminTools = new Set(
+    buildToolsForRole({ role: "admin", userId: "00000000-0000-4000-8000-000000000002" }).map((t) => t.name),
+  );
+
+  assert.equal(custTools.has("get_analytics"), false);
+  assert.equal(adminTools.has("get_analytics"), true);
+  assert.equal(custTools.has("update_order_status"), false);
+  assert.equal(adminTools.has("update_order_status"), true);
+  assert.equal(custTools.has("cleanup"), false);
+  assert.equal(adminTools.has("cleanup"), false);
+
+  assert.throws(() => CleanupRequestSchema.parse({ target: "paid_orders", olderThanDays: 30 }));
+  assert.throws(() => CleanupRequestSchema.parse({ target: "audit_events", olderThanDays: 6 }));
+  const ok = CleanupRequestSchema.parse({ target: "audit_events", olderThanDays: 7 });
+  assert.equal(ok.olderThanDays, 7);
 });

@@ -1,9 +1,9 @@
-# Asha Traders — AI Operations Copilot
+# Vendora Assistant (Demo Store: Asha Traders)
 
-An AI operations copilot for Indian micro and small businesses (wholesale grocery & stationery demo). Built with **Next.js (App Router, JavaScript)**, **Tailwind CSS**, **Express + LangGraph.js**, **Supabase Postgres (`pg_trgm` + `pgvector`)**, **Razorpay (Test Mode)**, and **PDFKit**.
+An AI operations copilot for Indian micro and small businesses (wholesale grocery & stationery demo store: **Asha Traders**). Built with **Next.js (App Router, JavaScript)**, **Tailwind CSS**, **Express + LangGraph.js**, **Supabase Postgres (`pg_trgm` + `pgvector`)**, **Razorpay (Test Mode)**, **Web Push (`web-push`)**, **`node-cron`**, and **PDFKit**.
 
 > Detailed docs:
-> - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — System design, LangGraph diagram, RAG/payment flows, schema & API contract
+> - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — System design, LangGraph diagram, notifications, analytics, schema & API contract
 > - [`SUMMARY.md`](./SUMMARY.md) — Feature inventory, demo walkthroughs, and hackathon evaluation summary
 > - [`AGENTS.md`](./AGENTS.md) — Engineering rules, security constraints, and Section 7 API contract
 
@@ -13,7 +13,9 @@ An AI operations copilot for Indian micro and small businesses (wholesale grocer
 
 - **Multilingual Customer Copilot (`/chat`):** Supports English, Hinglish, Hindi, and Kannada/Kanglish product aliases with fuzzy trigram matching, live SQL price/stock checks, clarifying questions, order confirmation, Razorpay test payment, and downloadable PDF tax invoices.
 - **Policy-Backed Support:** Hybrid RAG (`pgvector` + Postgres FTS + RRF) over company policies handles cancellation/return eligibility, auto-approving only policy-clear cases and escalating everything else to the owner.
-- **Owner Control Center (`/dashboard`, `/approvals`, `/audit`):** Inventory & price updates (with explicit confirmation), low-stock alerts, soft deletes, complaint replies, approval decisions, IST daily summaries, efficiency metrics, and a real-time Server-Sent Events (SSE) audit stream.
+- **Notifications & Web Push (`AppShell`, `/account`, `public/sw.js`):** In-app notification bell (polling + live SSE for admin) and optional browser Web Push alerts (`VAPID_*`) for low stock, out of stock, paid orders, complaints, approvals, refunds, and IST daily summaries.
+- **Sales Analytics, Daily Summaries & IST Date Filters (`/dashboard`):** Gross vs. net revenue (after refunds), units sold, average order value, return rates, daily revenue trend, top/most-returned products, `node-cron` automated IST daily summary generation, and shared URL-persisted IST date range filters across Orders, Returns, Complaints, Approvals, and Audit.
+- **Catalog Bulk Ops, Restore & Data Cleanup (`/dashboard`):** Edit product name/category/threshold/aliases/price, bulk restock/threshold/soft-delete (up to 50 items), restore soft-deleted items, and preview-before-confirm retention cleanup (strictly protecting paid/refunded orders and invoices).
 - **Resilient by Design:** Multi-key / fallback-model LLM failover, Zod-validated tools with timeouts & retries, atomic & idempotent Postgres payment completion (`complete_order_payment`), and a frontend Mock Mode (`NEXT_PUBLIC_USE_MOCKS=true`).
 
 ---
@@ -52,6 +54,7 @@ Copy the example files and fill in your credentials locally (never commit `.env`
   - LLM & Embeddings: `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `FALLBACK_LLM_PROVIDER`, `FALLBACK_LLM_API_KEY`, `FALLBACK_LLM_MODEL`, `FALLBACK1_API_KEY`, `FALLBACK2_API_KEY`, `FALLBACK3_API_KEY`, `RATE_LIMIT_FALLBACK_MODEL`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL`
   - Observability & Metrics: `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_TRACING`, `AUDIT_LOG_FILE`, `MANUAL_BASELINE_SECONDS`
   - Razorpay: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
+  - Web Push & Daily Summary Cron (V1): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `DAILY_SUMMARY_CRON` (default `0 21 * * *`)
 - **Frontend (`frontend/.env.local` from `frontend/.env.example`):**
   - `NEXT_PUBLIC_API_BASE_URL` (e.g., `http://localhost:8080`)
   - `NEXT_PUBLIC_USE_MOCKS` (`false` for live backend, `true` for offline mock mode)
@@ -70,6 +73,8 @@ Ensure base tables (`backend/db/schema.sql`) and `product_alias` exist, then app
 4. `backend/sql/proposed/b4_orders_and_atomic_stock.sql`
 5. `backend/sql/proposed/b5_complaints_returns_approvals.sql`
 6. `backend/sql/proposed/auth_users_and_roles.sql` (adds `role`, `email`, `auth_user_id` to `public.users` + owner admin promotion SQL)
+7. `backend/sql/proposed/isolation_and_rls.sql` & `backend/sql/proposed/refunds_and_order_expiry.sql`
+8. `backend/sql/proposed/notifications_and_analytics.sql` (`notifications`, `push_subscriptions`, `daily_summaries`, `archived_at`, `products.category`, `returns.quantity`)
 
 ### 2. Backend Setup (`http://localhost:8080`)
 
@@ -125,7 +130,8 @@ npm run test:b2      # Product & alias fuzzy search tests
 npm run test:b3      # Agent graph & hybrid RAG tests
 npm run test:b4      # Order creation, Razorpay signature, atomic stock & PDF invoice tests
 npm run test:b5      # Admin dashboard, approvals, complaints, IST summary & metrics tests
-npm run e2e          # End-to-end demo scenarios (happy path, OOS, complaint/return, admin, isolation)
+npm run test:v1      # V1 notifications, analytics, IST summary idempotency, bulk/restore & cleanup tests
+npm run e2e          # End-to-end demo scenarios (happy path, OOS, complaint/return, admin, isolation, V1)
 ```
 
 ### Frontend (`cd frontend`)

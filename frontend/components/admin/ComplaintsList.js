@@ -5,6 +5,7 @@ import ErrorState from "@/components/ErrorState";
 import Loading from "@/components/Loading";
 import ComplaintReplyForm from "@/components/admin/ComplaintReplyForm";
 import StatusBadge from "@/components/admin/StatusBadge";
+import { formatComplaintId, formatItemName, formatOrderId } from "@/lib/formatId";
 
 function formatDate(iso) {
   if (!iso) return "";
@@ -53,8 +54,13 @@ export default function ComplaintsList({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-semibold tabular-nums text-on-surface">
-                  {complaint.orderId || complaint.id}
+                <span
+                  title={complaint.orderId || complaint.id}
+                  className="font-semibold tabular-nums text-on-surface"
+                >
+                  {complaint.orderId
+                    ? formatOrderId(complaint.orderId)
+                    : formatComplaintId(complaint.id)}
                 </span>
                 {complaint.customerName ? (
                   <>
@@ -77,8 +83,11 @@ export default function ComplaintsList({
             </div>
 
             {complaint.item ? (
-              <p className="text-xs font-medium text-on-surface">
-                Item: {complaint.item}
+              <p
+                title={complaint.item}
+                className="text-xs font-medium text-on-surface"
+              >
+                Item: {formatItemName(complaint.item)}
               </p>
             ) : null}
 

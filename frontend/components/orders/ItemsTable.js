@@ -1,6 +1,7 @@
 "use client";
 
 import Empty from "@/components/Empty";
+import { formatItemName } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 export default function ItemsTable({ items = [], totalAmount, currency = "INR" }) {
@@ -51,8 +52,8 @@ export default function ItemsTable({ items = [], totalAmount, currency = "INR" }
                 key={`${item.productId || item.name}-${idx}`}
                 className="transition-colors hover:bg-surface-container-low/50"
               >
-                <td className="px-5 py-3.5 font-medium text-on-surface">
-                  {item.name}
+                <td title={item.name || undefined} className="px-5 py-3.5 font-medium text-on-surface">
+                  {formatItemName(item.name)}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-on-surface">
                   {item.quantity}

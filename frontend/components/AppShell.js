@@ -4,6 +4,7 @@ import { Suspense, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import Loading from "@/components/Loading";
+import NotificationBell from "@/components/NotificationBell";
 import { getApiBaseUrl, isMockMode } from "@/lib/api";
 import { useAuth } from "@/lib/role-context";
 
@@ -12,9 +13,10 @@ const ADMIN_ROUTES = ["/dashboard", "/approvals", "/audit"];
 
 const NAV_BY_ROLE = {
   customer: [
-    { href: "/", label: "Catalog" },
-    { href: "/chat", label: "Chat" },
+    { href: "/chat", label: "Copilot Chat" },
+    { href: "/", label: "Catalog & Order" },
     { href: "/orders", label: "Orders" },
+    { href: "/support", label: "Complaints & Returns" },
   ],
   admin: [
     { href: "/dashboard", label: "Dashboard" },
@@ -167,7 +169,7 @@ function AppShellInner({ children }) {
               href={status === "authenticated" ? (role === "admin" ? "/dashboard" : "/") : "/login"}
               className="text-base font-semibold text-slate-900"
             >
-              Asha Traders — Ops Copilot
+              Vendora Assistant · Asha Traders
             </Link>
 
             {status === "authenticated" ? (
@@ -194,6 +196,7 @@ function AppShellInner({ children }) {
           <div className="flex flex-wrap items-center gap-3">
             {status === "authenticated" && user ? (
               <>
+                <NotificationBell role={role} userId={user.id} />
                 <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs text-slate-700">
                   <span className="font-medium text-slate-900">
                     {user.name || user.email}

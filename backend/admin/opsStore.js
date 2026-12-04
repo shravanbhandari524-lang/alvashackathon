@@ -56,10 +56,25 @@ async function trySupabase(table, fn) {
   return { fallback: false, data: res.data };
 }
 
+function stripOptionalV1Columns(obj) {
+  if (!obj || typeof obj !== "object") return obj;
+  const copy = { ...obj };
+  delete copy.quantity;
+  delete copy.archived_at;
+  return copy;
+}
+
 export async function insertRow(table, row) {
-  const res = await trySupabase(table, () =>
+  let res = await trySupabase(table, () =>
     supabase.from(table).insert(row).select().single(),
-  );
+  ).catch(async (err) => {
+    if (/quantity|archived_at/i.test(err?.message || "")) {
+      return trySupabase(table, () =>
+        supabase.from(table).insert(stripOptionalV1Columns(row)).select().single(),
+      );
+    }
+    throw err;
+  });
   if (!res.fallback) return res.data;
 
   const state = await readFallback();
@@ -108,7 +123,16 @@ export async function getRowById(table, id) {
 export async function updateRowById(table, id, patch) {
   const res = await trySupabase(table, () =>
     supabase.from(table).update(patch).eq("id", id).select().maybeSingle(),
-  );
+  ).catch(async (err) => {
+    if (/quantity|archived_at/i.test(err?.message || "")) {
+      const cleaned = stripOptionalV1Columns(patch);
+      if (Object.keys(cleaned).length === 0) return { fallback: false, data: null };
+      return trySupabase(table, () =>
+        supabase.from(table).update(cleaned).eq("id", id).select().maybeSingle(),
+      );
+    }
+    throw err;
+  });
   if (!res.fallback) return res.data || null;
 
   const state = await readFallback();

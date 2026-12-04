@@ -4,8 +4,10 @@ import Link from "next/link";
 import ErrorState from "@/components/ErrorState";
 import InvoiceButton from "@/components/orders/InvoiceButton";
 import ItemsTable from "@/components/orders/ItemsTable";
+import OrderProgressTracker from "@/components/orders/OrderProgressTracker";
 import PayButton from "@/components/orders/PayButton";
 import PaymentStatusBadge from "@/components/orders/PaymentStatusBadge";
+import { formatOrderId } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 function formatOrderDate(iso) {
@@ -52,7 +54,9 @@ export default function OrderDetail({
             </Link>
           </li>
           <li aria-hidden="true">/</li>
-          <li className="font-medium text-on-surface">{order.id}</li>
+          <li title={order.id} className="font-medium text-on-surface">
+            {formatOrderId(order.id)}
+          </li>
         </ol>
       </nav>
 
@@ -65,9 +69,10 @@ export default function OrderDetail({
             <div className="flex flex-wrap items-center gap-3">
               <h1
                 id="order-summary-heading"
+                title={order.id}
                 className="text-2xl font-semibold tracking-tight tabular-nums text-on-surface"
               >
-                {order.id}
+                {formatOrderId(order.id)}
               </h1>
               <span className="text-sm font-medium text-on-surface-variant">
                 {order.customerName}
@@ -91,6 +96,8 @@ export default function OrderDetail({
           </div>
         </div>
       </section>
+
+      <OrderProgressTracker order={order} />
 
       <ItemsTable
         items={order.items || []}
@@ -152,6 +159,24 @@ export default function OrderDetail({
                 {isPaid ? "Ready for download" : "Available once paid"}
               </span>
             </div>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/60 pt-3 text-xs text-on-surface-variant">
+          <span>Issue with delivery, damaged item, or need cancellation?</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href={`/support?orderId=${encodeURIComponent(order.id)}`}
+              className="font-medium text-primary hover:underline"
+            >
+              Complaint / Return / Cancel Form →
+            </Link>
+            <Link
+              href="/chat"
+              className="font-medium text-on-surface hover:underline"
+            >
+              Ask Copilot Chat
+            </Link>
           </div>
         </div>
 

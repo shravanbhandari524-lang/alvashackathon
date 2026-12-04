@@ -4,6 +4,14 @@ import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
 import Loading from "@/components/Loading";
 import StatusBadge from "@/components/admin/StatusBadge";
+import {
+  formatItemName,
+  formatLabel,
+  formatOrderId,
+  formatPolicyCitation,
+  formatReturnId,
+  replaceInlineUuids,
+} from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 export default function ReturnsList({
@@ -78,20 +86,34 @@ export default function ReturnsList({
                   key={ret.id}
                   className="transition-colors hover:bg-surface-container-low/50"
                 >
-                  <td className="whitespace-nowrap px-4 py-3.5 font-medium tabular-nums text-on-surface">
-                    {ret.id}
+                  <td
+                    title={ret.id}
+                    className="whitespace-nowrap px-4 py-3.5 font-medium tabular-nums text-on-surface"
+                  >
+                    {formatReturnId(ret.id)}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3.5 tabular-nums text-on-surface-variant">
-                    {ret.orderId}
+                  <td
+                    title={ret.orderId}
+                    className="whitespace-nowrap px-4 py-3.5 tabular-nums text-on-surface-variant"
+                  >
+                    {formatOrderId(ret.orderId)}
                   </td>
-                  <td className="px-4 py-3.5 text-on-surface">{ret.item}</td>
+                  <td
+                    title={ret.item || undefined}
+                    className="px-4 py-3.5 text-on-surface"
+                  >
+                    {formatItemName(ret.item)}
+                  </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-on-surface">
                     {ret.quantity}
                   </td>
                   <td className="px-4 py-3.5 text-on-surface-variant">{ret.reason}</td>
                   {hasAnyPolicyOutcome ? (
-                    <td className="px-4 py-3.5 text-on-surface-variant">
-                      {policyOutcome || "—"}
+                    <td
+                      title={policyOutcome || undefined}
+                      className="px-4 py-3.5 text-on-surface-variant"
+                    >
+                      {policyOutcome ? formatPolicyCitation(policyOutcome) : "—"}
                     </td>
                   ) : null}
                   <td className="whitespace-nowrap px-4 py-3.5 text-right font-medium tabular-nums text-on-surface">
@@ -99,9 +121,12 @@ export default function ReturnsList({
                       ? formatINR(ret.refundAmount)
                       : "—"}
                     {ret.refundStatus ? (
-                      <div className="text-[11px] font-normal text-on-surface-variant">
-                        {ret.refundStatus}
-                        {ret.refundId ? ` · ${ret.refundId}` : ""}
+                      <div
+                        title={ret.refundId || undefined}
+                        className="text-[11px] font-normal text-on-surface-variant"
+                      >
+                        {formatLabel(ret.refundStatus)}
+                        {ret.refundId ? ` · ${replaceInlineUuids(ret.refundId, "RFD")}` : ""}
                       </div>
                     ) : null}
                   </td>

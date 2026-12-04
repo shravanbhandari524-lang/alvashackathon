@@ -5,6 +5,12 @@ import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
 import Loading from "@/components/Loading";
 import AuditEventRow from "@/components/admin/AuditEventRow";
+import {
+  formatAuditAction,
+  formatAuditActor,
+  formatAuditRole,
+  formatAuditSummary,
+} from "@/lib/formatAudit";
 
 const STATUS_FILTERS = [
   { id: "all", label: "All" },
@@ -26,20 +32,28 @@ export default function AuditList({
   const filteredEvents = useMemo(() => {
     const q = search.trim().toLowerCase();
     return events.filter((ev) => {
-      if (
-        statusFilter !== "all" &&
-        String(ev.status || "").toLowerCase() !== statusFilter
-      ) {
-        return false;
+      const evStatus = String(ev.status || "").toLowerCase();
+      if (statusFilter !== "all") {
+        if (statusFilter === "success") {
+          if (evStatus !== "success" && evStatus !== "ok") return false;
+        } else if (evStatus !== statusFilter) {
+          return false;
+        }
       }
       if (!q) return true;
-      return (
-        String(ev.actor || "").toLowerCase().includes(q) ||
-        String(ev.role || "").toLowerCase().includes(q) ||
-        String(ev.action || "").toLowerCase().includes(q) ||
-        String(ev.inputSummary || "").toLowerCase().includes(q) ||
-        String(ev.outputSummary || "").toLowerCase().includes(q)
-      );
+      const haystacks = [
+        ev.actor,
+        formatAuditActor(ev.actor, ev.role),
+        ev.role,
+        formatAuditRole(ev.role),
+        ev.action,
+        formatAuditAction(ev.action),
+        ev.inputSummary,
+        formatAuditSummary(ev.inputSummary, ev.input_summary),
+        ev.outputSummary,
+        formatAuditSummary(ev.outputSummary, ev.output_summary),
+      ];
+      return haystacks.some((h) => String(h || "").toLowerCase().includes(q));
     });
   }, [events, search, statusFilter]);
 
@@ -64,7 +78,7 @@ export default function AuditList({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search audit events"
-            placeholder="Search by actor, action, input, or output..."
+            placeholder="Search by person, activity, item, or order (e.g. ORD-...)"
             className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest py-1.5 pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary-container focus:outline-none focus:ring-1 focus:ring-primary-container"
           />
         </div>
@@ -99,7 +113,7 @@ export default function AuditList({
           title="No matching audit events"
           description={
             events.length === 0
-              ? "Actions performed by agents and owners will appear here."
+              ? "Actions performed by customers, the copilot, and the owner will appear here."
               : "Try adjusting your search query or status filter."
           }
         />
@@ -110,22 +124,22 @@ export default function AuditList({
               <thead>
                 <tr className="border-b border-outline-variant/75 bg-surface-container-low text-xs font-medium uppercase tracking-wide text-on-surface-variant">
                   <th scope="col" className="whitespace-nowrap px-4 py-2.5">
-                    Timestamp (IST)
+                    Time (IST)
                   </th>
                   <th scope="col" className="whitespace-nowrap px-4 py-2.5">
-                    Actor
+                    Who
                   </th>
                   <th scope="col" className="whitespace-nowrap px-4 py-2.5">
                     Role
                   </th>
                   <th scope="col" className="whitespace-nowrap px-4 py-2.5">
-                    Action
+                    Activity
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    Input Summary
+                    Request Details
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    Output Summary
+                    Result
                   </th>
                   <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-right">
                     Status

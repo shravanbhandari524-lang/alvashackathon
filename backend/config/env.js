@@ -54,6 +54,10 @@ const EnvSchema = z
     RAZORPAY_KEY_ID: z.string().optional(),
     RAZORPAY_KEY_SECRET: z.string().optional(),
     RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+    VAPID_PUBLIC_KEY: z.string().optional(),
+    VAPID_PRIVATE_KEY: z.string().optional(),
+    VAPID_SUBJECT: z.string().optional(),
+    DAILY_SUMMARY_CRON: z.string().optional().default("0 21 * * *"),
   })
   .superRefine((data, ctx) => {
     if (!data.SUPABASE_SERVICE_ROLE_KEY && !data.SUPABASE_SECRET_KEY) {
@@ -165,6 +169,10 @@ export const env = {
   razorpayKeyId: raw.RAZORPAY_KEY_ID || "",
   razorpayKeySecret: raw.RAZORPAY_KEY_SECRET || "",
   razorpayWebhookSecret: raw.RAZORPAY_WEBHOOK_SECRET || "",
+  vapidPublicKey: (raw.VAPID_PUBLIC_KEY || "").trim(),
+  vapidPrivateKey: (raw.VAPID_PRIVATE_KEY || "").trim(),
+  vapidSubject: (raw.VAPID_SUBJECT || "mailto:owner@ashatraders.in").trim(),
+  dailySummaryCron: (raw.DAILY_SUMMARY_CRON || "0 21 * * *").trim(),
   auditLogFile:
     raw.AUDIT_LOG_FILE || path.resolve(__dirname, "../logs/audit.jsonl"),
   manualBaselineSeconds: raw.MANUAL_BASELINE_SECONDS,

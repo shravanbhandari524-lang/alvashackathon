@@ -28,7 +28,7 @@ function mergeDedupedEvents(incoming, existing, cap = MAX_AUDIT_EVENTS) {
   return merged;
 }
 
-export function useLiveAudit({ role, userId, limit = 50 }) {
+export function useLiveAudit({ role, userId, limit = 50, from = "", to = "" }) {
   const identityKey = `${role}:${userId}`;
   const [historyState, setHistoryState] = useState({
     key: identityKey,
@@ -69,7 +69,7 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
   }, []);
 
   const fetchHistory = useCallback(async () => {
-    const data = await getAdminAudit(limit);
+    const data = await getAdminAudit(limit, { from, to });
     const list = Array.isArray(data) ? data : [];
     setHistoryState((prev) => ({
       key: identityKey,
@@ -78,7 +78,7 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
       error: null,
     }));
     return list;
-  }, [identityKey, limit]);
+  }, [identityKey, limit, from, to]);
 
   const reload = useCallback(async () => {
     if (role !== "admin") return;
@@ -89,7 +89,7 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
       error: null,
     }));
     try {
-      const data = await getAdminAudit(limit);
+      const data = await getAdminAudit(limit, { from, to });
       const list = Array.isArray(data) ? data : [];
       setHistoryState({
         key: identityKey,
@@ -105,7 +105,7 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
         error: err,
       });
     }
-  }, [identityKey, limit, role]);
+  }, [identityKey, limit, role, from, to]);
 
   const reconnectStream = useCallback(() => {
     clearTimersAndStream();
@@ -125,7 +125,7 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
     let cancelled = false;
 
     // Initial history fetch
-    getAdminAudit(limit)
+    getAdminAudit(limit, { from, to })
       .then((data) => {
         if (cancelled) return;
         const list = Array.isArray(data) ? data : [];
@@ -218,7 +218,7 @@ export function useLiveAudit({ role, userId, limit = 50 }) {
       cancelled = true;
       clearTimersAndStream();
     };
-  }, [clearTimersAndStream, fetchHistory, identityKey, limit, reconnectTick, role, userId]);
+  }, [clearTimersAndStream, fetchHistory, from, identityKey, limit, reconnectTick, role, to, userId]);
 
   const effectiveStatus = role === "admin" ? connectionStatus : "offline";
 

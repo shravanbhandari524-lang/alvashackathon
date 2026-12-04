@@ -21,11 +21,13 @@ import {
   addProductTool,
   dailySummaryTool,
   decideApprovalTool,
+  getAnalyticsTool,
   listComplaintsTool,
   listReturnsTool,
   replyComplaintTool,
   restockTool,
   softDeleteProductTool,
+  updateOrderStatusTool,
   updatePriceTool,
 } from "../tools/admin.tool.js";
 
@@ -269,6 +271,27 @@ export function buildToolsForRole(auth) {
       schema: z.object({
         approvalId: z.string().uuid(),
         decision: z.enum(["approve", "reject"]),
+        note: z.string().optional().default(""),
+      }),
+      auth,
+    }),
+    wrapForLangChain({
+      wrapper: getAnalyticsTool,
+      description:
+        "Get IST sales analytics for a date range (from/to YYYY-MM-DD, defaults to last 7 days): grossRevenue, refunds, netRevenue, unitsSold, averageOrderValue, returnRate, topProducts, mostReturnedProducts, and daily series.",
+      schema: z.object({
+        from: z.string().nullish(),
+        to: z.string().nullish(),
+      }),
+      auth,
+    }),
+    wrapForLangChain({
+      wrapper: updateOrderStatusTool,
+      description:
+        "Mark a paid customer order as processing, dispatched, or delivered.",
+      schema: z.object({
+        orderId: z.string().uuid(),
+        status: z.enum(["processing", "dispatched", "delivered"]),
         note: z.string().optional().default(""),
       }),
       auth,

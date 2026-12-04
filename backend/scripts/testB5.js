@@ -80,6 +80,7 @@ try {
       "reply_complaint",
       "daily_summary",
       "decide_approval",
+      "get_analytics",
     ]) {
       assert.equal(custNames.has(forbidden), false, `Customer must not have ${forbidden}`);
     }
@@ -389,10 +390,21 @@ try {
   });
 } finally {
   if (tempOrderIds.length > 0) {
+    const { data: rets } = await supabase
+      .from("returns")
+      .select("approval_id")
+      .in("order_id", tempOrderIds);
+    const appIds = (rets || []).map((r) => r.approval_id).filter(Boolean);
+    await supabase.from("returns").delete().in("order_id", tempOrderIds);
+    await supabase.from("complaints").delete().in("order_id", tempOrderIds);
+    if (appIds.length > 0) {
+      await supabase.from("approvals").delete().in("id", appIds);
+    }
     await supabase.from("transactions").delete().in("order_id", tempOrderIds);
     await supabase.from("orders").delete().in("id", tempOrderIds);
   }
   if (tempProductIds.length > 0) {
+    await supabase.from("product_alias").delete().in("product_id", tempProductIds);
     await supabase.from("products").delete().in("id", tempProductIds);
   }
   await Promise.all([customerA?.cleanup(), customerB?.cleanup()]);

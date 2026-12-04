@@ -1,17 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { computePresetRange } from "@/components/DateRangeFilter";
 import {
+  bulkAdminProducts,
   createAdminProduct,
   deleteAdminProduct,
+  generateAdminSummary,
   getAdminAlerts,
+  getAdminAnalytics,
   getAdminComplaints,
   getAdminMetrics,
+  getAdminOrders,
   getAdminProducts,
   getAdminReturns,
   getAdminSummary,
   replyToComplaint,
+  restoreAdminProduct,
   restockProduct,
+  updateAdminOrderStatus,
   updateAdminProduct,
 } from "@/lib/api";
 
@@ -29,19 +36,25 @@ const INITIAL_OVERVIEW = {
   loading: true,
   summary: null,
   metrics: null,
+  analytics: null,
   error: null,
 };
 
 export function useAdminDashboard({ role, userId }) {
   const [selectedDate, setSelectedDate] = useState("");
+  const [dateRange, setDateRange] = useState(() => computePresetRange("last7"));
   const [overviewState, setOverviewState] = useState(INITIAL_OVERVIEW);
   const [productsState, setProductsState] = useState(INITIAL_SECTION);
+  const [deletedProductsState, setDeletedProductsState] = useState(INITIAL_SECTION);
+  const [ordersState, setOrdersState] = useState(INITIAL_SECTION);
   const [alertsState, setAlertsState] = useState(INITIAL_SECTION);
   const [complaintsState, setComplaintsState] = useState(INITIAL_SECTION);
   const [returnsState, setReturnsState] = useState(INITIAL_SECTION);
   const [ticks, setTicks] = useState({
     overview: 0,
+    orders: 0,
     products: 0,
+    deletedProducts: 0,
     alerts: 0,
     complaints: 0,
     returns: 0,
@@ -51,36 +64,43 @@ export function useAdminDashboard({ role, userId }) {
     if (role !== "admin") return undefined;
     let active = true;
     const queryDate = selectedDate || getTodayIST();
-    Promise.allSettled([getAdminSummary(queryDate), getAdminMetrics()]).then(
-      ([summaryRes, metricsRes]) => {
-        if (!active) return;
-        const summary =
-          summaryRes.status === "fulfilled" ? summaryRes.value || null : null;
-        const metrics =
-          metricsRes.status === "fulfilled" ? metricsRes.value || null : null;
-        const error =
-          summaryRes.status === "rejected"
-            ? summaryRes.reason
-            : metricsRes.status === "rejected"
-            ? metricsRes.reason
-            : null;
-        setOverviewState({
-          loading: false,
-          summary,
-          metrics,
-          error,
-        });
-      }
-    );
+    Promise.allSettled([
+      getAdminSummary(queryDate),
+      getAdminMetrics(),
+      getAdminAnalytics({ from: dateRange.from, to: dateRange.to, groupBy: "day" }),
+    ]).then(([summaryRes, metricsRes, analyticsRes]) => {
+      if (!active) return;
+      const summary =
+        summaryRes.status === "fulfilled" ? summaryRes.value || null : null;
+      const metrics =
+        metricsRes.status === "fulfilled" ? metricsRes.value || null : null;
+      const analytics =
+        analyticsRes.status === "fulfilled" ? analyticsRes.value || null : null;
+      const error =
+        summaryRes.status === "rejected"
+          ? summaryRes.reason
+          : metricsRes.status === "rejected"
+          ? metricsRes.reason
+          : analyticsRes.status === "rejected"
+          ? analyticsRes.reason
+          : null;
+      setOverviewState({
+        loading: false,
+        summary,
+        metrics,
+        analytics,
+        error,
+      });
+    });
     return () => {
       active = false;
     };
-  }, [role, userId, selectedDate, ticks.overview]);
+  }, [role, userId, selectedDate, dateRange.from, dateRange.to, ticks.overview]);
 
   useEffect(() => {
     if (role !== "admin") return undefined;
     let active = true;
-    getAdminProducts()
+    getAdminProducts({ deleted: false })
       .then((data) => {
         if (!active) return;
         setProductsState({
@@ -97,6 +117,27 @@ export function useAdminDashboard({ role, userId }) {
       active = false;
     };
   }, [role, userId, ticks.products]);
+
+  useEffect(() => {
+    if (role !== "admin") return undefined;
+    let active = true;
+    getAdminProducts({ deleted: true })
+      .then((data) => {
+        if (!active) return;
+        setDeletedProductsState({
+          loading: false,
+          items: Array.isArray(data) ? data : [],
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setDeletedProductsState({ loading: false, items: [], error: err });
+      });
+    return () => {
+      active = false;
+    };
+  }, [role, userId, ticks.deletedProducts]);
 
   useEffect(() => {
     if (role !== "admin") return undefined;
@@ -122,7 +163,28 @@ export function useAdminDashboard({ role, userId }) {
   useEffect(() => {
     if (role !== "admin") return undefined;
     let active = true;
-    getAdminComplaints()
+    getAdminOrders({ from: dateRange.from, to: dateRange.to })
+      .then((data) => {
+        if (!active) return;
+        setOrdersState({
+          loading: false,
+          items: Array.isArray(data) ? data : [],
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setOrdersState({ loading: false, items: [], error: err });
+      });
+    return () => {
+      active = false;
+    };
+  }, [role, userId, dateRange.from, dateRange.to, ticks.orders]);
+
+  useEffect(() => {
+    if (role !== "admin") return undefined;
+    let active = true;
+    getAdminComplaints({ from: dateRange.from, to: dateRange.to })
       .then((data) => {
         if (!active) return;
         setComplaintsState({
@@ -138,12 +200,12 @@ export function useAdminDashboard({ role, userId }) {
     return () => {
       active = false;
     };
-  }, [role, userId, ticks.complaints]);
+  }, [role, userId, dateRange.from, dateRange.to, ticks.complaints]);
 
   useEffect(() => {
     if (role !== "admin") return undefined;
     let active = true;
-    getAdminReturns()
+    getAdminReturns({ from: dateRange.from, to: dateRange.to })
       .then((data) => {
         if (!active) return;
         setReturnsState({
@@ -159,11 +221,18 @@ export function useAdminDashboard({ role, userId }) {
     return () => {
       active = false;
     };
-  }, [role, userId, ticks.returns]);
+  }, [role, userId, dateRange.from, dateRange.to, ticks.returns]);
 
   const changeSummaryDate = useCallback((nextDate) => {
     setOverviewState((prev) => ({ ...prev, loading: true, error: null }));
     setSelectedDate(nextDate || getTodayIST());
+  }, []);
+
+  const changeDateRange = useCallback((nextRange) => {
+    setDateRange({
+      from: nextRange?.from || "",
+      to: nextRange?.to || "",
+    });
   }, []);
 
   const reloadSection = useCallback((section) => {
@@ -173,7 +242,9 @@ export function useAdminDashboard({ role, userId }) {
       return;
     }
     const setters = {
+      orders: setOrdersState,
       products: setProductsState,
+      deletedProducts: setDeletedProductsState,
       alerts: setAlertsState,
       complaints: setComplaintsState,
       returns: setReturnsState,
@@ -186,13 +257,19 @@ export function useAdminDashboard({ role, userId }) {
   }, []);
 
   const refreshInventoryAndAlerts = useCallback(async () => {
-    const [products, alerts] = await Promise.all([
-      getAdminProducts(),
+    const [products, deletedProducts, alerts] = await Promise.all([
+      getAdminProducts({ deleted: false }),
+      getAdminProducts({ deleted: true }),
       getAdminAlerts(),
     ]);
     setProductsState({
       loading: false,
       items: Array.isArray(products) ? products : [],
+      error: null,
+    });
+    setDeletedProductsState({
+      loading: false,
+      items: Array.isArray(deletedProducts) ? deletedProducts : [],
       error: null,
     });
     setAlertsState({
@@ -208,7 +285,7 @@ export function useAdminDashboard({ role, userId }) {
       await refreshInventoryAndAlerts();
       return created;
     },
-    [refreshInventoryAndAlerts]
+    [refreshInventoryAndAlerts],
   );
 
   const editProduct = useCallback(
@@ -217,7 +294,7 @@ export function useAdminDashboard({ role, userId }) {
       await refreshInventoryAndAlerts();
       return updated;
     },
-    [refreshInventoryAndAlerts]
+    [refreshInventoryAndAlerts],
   );
 
   const softDeleteProduct = useCallback(
@@ -226,7 +303,25 @@ export function useAdminDashboard({ role, userId }) {
       await refreshInventoryAndAlerts();
       return result;
     },
-    [refreshInventoryAndAlerts]
+    [refreshInventoryAndAlerts],
+  );
+
+  const restoreDeletedProduct = useCallback(
+    async (id) => {
+      const result = await restoreAdminProduct(id);
+      await refreshInventoryAndAlerts();
+      return result;
+    },
+    [refreshInventoryAndAlerts],
+  );
+
+  const runBulkProducts = useCallback(
+    async ({ ids, action, value, confirmed = true }) => {
+      const result = await bulkAdminProducts({ ids, action, value, confirmed });
+      await refreshInventoryAndAlerts();
+      return result;
+    },
+    [refreshInventoryAndAlerts],
   );
 
   const restockItem = useCallback(
@@ -235,7 +330,7 @@ export function useAdminDashboard({ role, userId }) {
       await refreshInventoryAndAlerts();
       return updated;
     },
-    [refreshInventoryAndAlerts]
+    [refreshInventoryAndAlerts],
   );
 
   const sendComplaintReply = useCallback(async (complaintId, message) => {
@@ -247,11 +342,52 @@ export function useAdminDashboard({ role, userId }) {
     return updated;
   }, []);
 
+  const generateSummaryNow = useCallback(async () => {
+    const generated = await generateAdminSummary(selectedDate || getTodayIST());
+    setOverviewState((prev) => ({ ...prev, summary: generated }));
+    return generated;
+  }, [selectedDate]);
+
+  const setOrderFulfillmentStatus = useCallback(async (orderId, nextStatus, note = "") => {
+    const updated = await updateAdminOrderStatus(orderId, { status: nextStatus, note });
+    setOrdersState((prev) => ({
+      ...prev,
+      items: prev.items.map((o) => (o.id === orderId ? updated : o)),
+    }));
+    return updated;
+  }, []);
+
+  const simulateDeliveryFlow = useCallback(
+    async (order) => {
+      const stages = ["processing", "dispatched", "delivered"];
+      const currentIdx = stages.indexOf(String(order.status || "").toLowerCase());
+      const remaining = stages.slice(currentIdx + 1);
+      let latest = order;
+      for (let i = 0; i < remaining.length; i++) {
+        const nextStatus = remaining[i];
+        latest = await setOrderFulfillmentStatus(
+          order.id,
+          nextStatus,
+          `Simulated ${nextStatus} step`,
+        );
+        if (i < remaining.length - 1) {
+          await new Promise((r) => setTimeout(r, 850));
+        }
+      }
+      return latest;
+    },
+    [setOrderFulfillmentStatus],
+  );
+
   return {
     selectedDate,
     changeSummaryDate,
+    dateRange,
+    changeDateRange,
     overviewState,
+    ordersState,
     productsState,
+    deletedProductsState,
     alertsState,
     complaintsState,
     returnsState,
@@ -259,7 +395,12 @@ export function useAdminDashboard({ role, userId }) {
     addProduct,
     editProduct,
     softDeleteProduct,
+    restoreDeletedProduct,
+    runBulkProducts,
     restockItem,
     sendComplaintReply,
+    generateSummaryNow,
+    setOrderFulfillmentStatus,
+    simulateDeliveryFlow,
   };
 }

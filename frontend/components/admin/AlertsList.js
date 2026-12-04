@@ -4,6 +4,7 @@ import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
 import Loading from "@/components/Loading";
 import StatusBadge from "@/components/admin/StatusBadge";
+import { formatItemName, formatProductId } from "@/lib/formatId";
 
 export default function AlertsList({
   alerts = [],
@@ -39,12 +40,18 @@ export default function AlertsList({
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <StatusBadge status={alert.severity || "low_stock"} />
-              <span className="font-mono text-xs text-on-surface-variant">
-                {alert.productId}
+              <span
+                title={alert.productId}
+                className="font-mono text-xs text-on-surface-variant"
+              >
+                {formatProductId(alert.productId)}
               </span>
             </div>
-            <h3 className="text-base font-semibold leading-snug tracking-tight text-on-surface">
-              {alert.name}
+            <h3
+              title={alert.name || undefined}
+              className="text-base font-semibold leading-snug tracking-tight text-on-surface"
+            >
+              {formatItemName(alert.name)}
             </h3>
             <p className="text-sm tabular-nums text-on-surface-variant">
               {alert.stock} remaining · Threshold: {alert.threshold}

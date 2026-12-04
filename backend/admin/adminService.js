@@ -1,25 +1,25 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { computeDailySummary } from "../analytics/analyticsService.js";
+import { logEvent } from "../audit/logger.js";
 import supabase from "../db/db.js";
 import { runExternal } from "../db/query.js";
-import { logEvent } from "../audit/logger.js";
 import { AppError } from "../middleware/error.middleware.js";
-import { refreshIndex } from "../tools/match.js";
+import { notify, notifyAdmin } from "../notifications/notify.js";
 import {
   getOrderByIdScoped,
   isOrdersTableMissing,
-  mapOrderRow,
 } from "../orders/orderService.js";
 import { refundPaidOrder } from "../payments/razorpayService.js";
-import {
-  getRowById,
-  listRows,
-  updateRowById,
-} from "./opsStore.js";
+import { refreshIndex } from "../tools/match.js";
+import { parseOptionalIstRange } from "../utils/istDate.js";
+import { getRowById, listRows, updateRowById } from "./opsStore.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ALERTS_STATE_FILE = path.resolve(__dirname, "../logs/alerts_state.json");
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function readAlertState() {
   try {
@@ -35,20 +35,91 @@ async function writeAlertState(state) {
   await fs.writeFile(ALERTS_STATE_FILE, JSON.stringify(state, null, 2), "utf8");
 }
 
-function getTodayIstDate() {
-  const now = new Date();
-  const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
-  return ist.toISOString().slice(0, 10);
+function isMissingCategoryColumn(error) {
+  if (!error) return false;
+  return (
+    error.code === "42703" ||
+    error.code === "PGRST204" ||
+    /category/i.test(error.message || "")
+  );
 }
 
-function getIstDayRange(dateStr) {
-  const target = dateStr || getTodayIstDate();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(target)) {
-    throw new AppError(400, "VALIDATION_ERROR", "date must be YYYY-MM-DD");
+function mapAdminProduct(row, aliasMap = new Map()) {
+  const aliases = aliasMap.get(row.id) || [];
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category ?? null,
+    unit: row.unit ?? null,
+    unitPrice:
+      row.unit_price !== null && row.unit_price !== undefined
+        ? Number(row.unit_price)
+        : 0,
+    stock: Number(row.current_stock ?? 0),
+    lowStockThreshold: Number(row.low_stock_threshold ?? 10),
+    inStock: Number(row.current_stock ?? 0) > 0,
+    isDeleted: Boolean(row.is_deleted),
+    deletedAt: row.deleted_at ?? null,
+    aliases,
+  };
+}
+
+async function fetchAliasesForProductIds(productIds) {
+  const aliasMap = new Map();
+  if (!Array.isArray(productIds) || productIds.length === 0) return aliasMap;
+  const { data, error } = await runExternal(
+    () =>
+      supabase
+        .from("product_alias")
+        .select("product_id, alias, source")
+        .in("product_id", productIds),
+    { label: "supabase:fetch_product_aliases" },
+  );
+  if (error || !Array.isArray(data)) return aliasMap;
+  for (const row of data) {
+    if (!aliasMap.has(row.product_id)) aliasMap.set(row.product_id, []);
+    aliasMap.get(row.product_id).push(row.alias);
   }
-  const start = new Date(`${target}T00:00:00.000+05:30`).toISOString();
-  const end = new Date(`${target}T23:59:59.999+05:30`).toISOString();
-  return { date: target, start, end };
+  return aliasMap;
+}
+
+async function syncProductAliases(productId, productName, aliases) {
+  if (!Array.isArray(aliases)) return [];
+  const cleaned = [
+    ...new Set(
+      aliases
+        .map((a) => String(a || "").trim())
+        .filter((a) => a.length > 0 && a.toLowerCase() !== String(productName || "").trim().toLowerCase()),
+    ),
+  ].slice(0, 30);
+
+  await runExternal(
+    () =>
+      supabase
+        .from("product_alias")
+        .delete()
+        .eq("product_id", productId)
+        .eq("source", "manual"),
+    { label: "supabase:clear_manual_aliases" },
+  );
+
+  if (cleaned.length > 0) {
+    const rows = cleaned.map((alias) => ({
+      product_id: productId,
+      alias,
+      alias_norm: alias.toLowerCase().replace(/\s+/g, " ").trim(),
+      lang: "en",
+      source: "manual",
+    }));
+    await runExternal(
+      () =>
+        supabase
+          .from("product_alias")
+          .upsert(rows, { onConflict: "product_id,alias_norm", ignoreDuplicates: true }),
+      { label: "supabase:upsert_manual_aliases" },
+    );
+  }
+  return cleaned;
 }
 
 export async function updateProductPrice({
@@ -64,6 +135,18 @@ export async function updateProductPrice({
       "Changing a product price requires explicit confirmation (confirmed: true)",
     );
   }
+  const { data: before } = await runExternal(
+    () =>
+      supabase
+        .from("products")
+        .select("id, name, unit_price")
+        .eq("id", productId)
+        .eq("is_deleted", false)
+        .maybeSingle(),
+    { label: "supabase:admin_update_price_before" },
+  );
+  if (!before) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
+
   const { data, error } = await runExternal(
     () =>
       supabase
@@ -84,7 +167,12 @@ export async function updateProductPrice({
     action: "admin:update_price",
     source: "adminService",
     input: { productId, unitPrice },
-    output: { name: data.name, unitPrice: Number(data.unit_price) },
+    output: {
+      name: data.name,
+      oldPrice: Number(before.unit_price ?? 0),
+      newPrice: Number(data.unit_price),
+      unitPrice: Number(data.unit_price),
+    },
     status: "ok",
   });
 
@@ -100,10 +188,12 @@ export async function updateProductPrice({
 
 export async function addProduct({
   name,
+  category = null,
   unit = "unit",
   unitPrice,
   currentStock = 0,
   lowStockThreshold = 10,
+  aliases = [],
   userId = null,
   actor = "admin",
 }) {
@@ -116,24 +206,35 @@ export async function addProduct({
     ownerId = users?.[0]?.id || null;
   }
 
-  const { data, error } = await runExternal(
-    () =>
-      supabase
-        .from("products")
-        .insert({
-          user_id: ownerId,
-          name,
-          unit,
-          unit_price: unitPrice,
-          current_stock: currentStock,
-          low_stock_threshold: lowStockThreshold,
-          is_deleted: false,
-        })
-        .select("*")
-        .single(),
+  const insertPayload = {
+    user_id: ownerId,
+    name,
+    unit,
+    unit_price: unitPrice,
+    current_stock: currentStock,
+    low_stock_threshold: lowStockThreshold,
+    is_deleted: false,
+    ...(category ? { category } : {}),
+  };
+
+  let { data, error } = await runExternal(
+    () => supabase.from("products").insert(insertPayload).select("*").single(),
     { label: "supabase:admin_add_product" },
   );
+  if (error && isMissingCategoryColumn(error)) {
+    delete insertPayload.category;
+    const retry = await runExternal(
+      () => supabase.from("products").insert(insertPayload).select("*").single(),
+      { label: "supabase:admin_add_product_no_cat" },
+    );
+    data = retry.data;
+    error = retry.error;
+  }
   if (error) throw new AppError(502, "DB_ERROR", error.message);
+
+  if (Array.isArray(aliases) && aliases.length > 0) {
+    await syncProductAliases(data.id, data.name, aliases);
+  }
   refreshIndex();
 
   await logEvent({
@@ -141,19 +242,12 @@ export async function addProduct({
     role: "admin",
     action: "admin:add_product",
     source: "adminService",
-    input: { name, unit, unitPrice, currentStock },
+    input: { name, category, unit, unitPrice, currentStock },
     output: { id: data.id },
     status: "ok",
   });
 
-  return {
-    id: data.id,
-    name: data.name,
-    unit: data.unit ?? null,
-    unitPrice: Number(data.unit_price ?? 0),
-    stock: Number(data.current_stock ?? 0),
-    inStock: Number(data.current_stock ?? 0) > 0,
-  };
+  return mapAdminProduct(data);
 }
 
 export async function softDeleteProduct({
@@ -188,11 +282,62 @@ export async function softDeleteProduct({
     action: "admin:soft_delete_product",
     source: "adminService",
     input: { productId },
-    output: { id: data.id, name: data.name, isDeleted: true },
+    output: {
+      id: data.id,
+      name: data.name,
+      old: { isDeleted: false },
+      new: { isDeleted: true },
+      isDeleted: true,
+    },
     status: "ok",
   });
 
   return { id: data.id, name: data.name, isDeleted: true };
+}
+
+export async function restoreProduct({ productId, actor = "admin" }) {
+  const { data: before, error: fetchErr } = await runExternal(
+    () =>
+      supabase
+        .from("products")
+        .select("*")
+        .eq("id", productId)
+        .maybeSingle(),
+    { label: "supabase:admin_restore_fetch" },
+  );
+  if (fetchErr) throw new AppError(502, "DB_ERROR", fetchErr.message);
+  if (!before) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
+
+  const { data: restored, error } = await runExternal(
+    () =>
+      supabase
+        .from("products")
+        .update({ is_deleted: false, deleted_at: null })
+        .eq("id", productId)
+        .select("*")
+        .single(),
+    { label: "supabase:admin_restore_product" },
+  );
+  if (error) throw new AppError(502, "DB_ERROR", error.message);
+  refreshIndex();
+
+  await logEvent({
+    actor,
+    role: "admin",
+    action: "admin:restore_product",
+    source: "adminService",
+    input: { productId },
+    output: {
+      id: restored.id,
+      name: restored.name,
+      old: { isDeleted: Boolean(before.is_deleted) },
+      new: { isDeleted: false },
+    },
+    status: "ok",
+  });
+
+  const aliasMap = await fetchAliasesForProductIds([restored.id]);
+  return mapAdminProduct(restored, aliasMap);
 }
 
 export async function restockProduct({
@@ -221,7 +366,8 @@ export async function restockProduct({
   if (fetchErr) throw new AppError(502, "DB_ERROR", fetchErr.message);
   if (!existing) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
 
-  const nextStock = Number(existing.current_stock ?? 0) + Number(quantity);
+  const prevStock = Number(existing.current_stock ?? 0);
+  const nextStock = prevStock + Number(quantity);
   const { data: updated, error: updErr } = await runExternal(
     () =>
       supabase
@@ -240,11 +386,16 @@ export async function restockProduct({
     action: "admin:restock",
     source: "adminService",
     input: { productId, addedQuantity: quantity },
-    output: { name: updated.name, newStock: Number(updated.current_stock) },
+    output: {
+      name: updated.name,
+      old: { stock: prevStock },
+      new: { stock: Number(updated.current_stock) },
+      newStock: Number(updated.current_stock),
+    },
     status: "ok",
   });
 
-  // Clear low-stock alert tracking once restocked above threshold
+  // Clear low-stock alert tracking once restocked strictly above threshold
   const threshold = Number(updated.low_stock_threshold ?? 10);
   if (Number(updated.current_stock) > threshold) {
     const alertState = await readAlertState();
@@ -257,87 +408,238 @@ export async function restockProduct({
   return {
     id: updated.id,
     name: updated.name,
-    previousStock: Number(existing.current_stock ?? 0),
+    previousStock: prevStock,
     addedQuantity: quantity,
     stock: Number(updated.current_stock),
   };
 }
 
-export async function listAdminProducts({ includeDeleted = false } = {}) {
+export async function listAdminProducts({
+  deleted = false,
+  includeDeleted = false,
+} = {}) {
   const { data, error } = await runExternal(() => {
     let q = supabase
       .from("products")
       .select("*")
       .order("name", { ascending: true });
-    if (!includeDeleted) q = q.eq("is_deleted", false);
+    if (deleted) {
+      q = q.eq("is_deleted", true);
+    } else if (!includeDeleted) {
+      q = q.eq("is_deleted", false);
+    }
     return q;
   }, { label: "supabase:admin_list_products" });
 
   if (error) throw new AppError(502, "DB_ERROR", error.message);
 
-  return (data || []).map((p) => ({
-    id: p.id,
-    name: p.name,
-    unit: p.unit ?? null,
-    unitPrice: p.unit_price !== null && p.unit_price !== undefined ? Number(p.unit_price) : 0,
-    stock: Number(p.current_stock ?? 0),
-    lowStockThreshold: Number(p.low_stock_threshold ?? 10),
-    inStock: Number(p.current_stock ?? 0) > 0,
-    isDeleted: Boolean(p.is_deleted),
-  }));
+  const rows = data || [];
+  const aliasMap = await fetchAliasesForProductIds(rows.map((r) => r.id));
+  return rows.map((p) => mapAdminProduct(p, aliasMap));
 }
 
-export async function updateAdminProduct({ productId, patch, actor = "admin" }) {
+export async function updateAdminProduct({
+  productId,
+  patch,
+  confirmed = false,
+  actor = "admin",
+}) {
+  const { data: before, error: fetchErr } = await runExternal(
+    () =>
+      supabase
+        .from("products")
+        .select("*")
+        .eq("id", productId)
+        .eq("is_deleted", false)
+        .maybeSingle(),
+    { label: "supabase:admin_patch_product_before" },
+  );
+  if (fetchErr) throw new AppError(502, "DB_ERROR", fetchErr.message);
+  if (!before) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
+
+  const priceActuallyChanged =
+    patch.unitPrice !== undefined &&
+    Number(patch.unitPrice) !== Number(before.unit_price ?? 0);
+
+  if (priceActuallyChanged && confirmed !== true) {
+    throw new AppError(
+      400,
+      "CONFIRMATION_REQUIRED",
+      "Changing a product price requires explicit confirmation (confirmed: true)",
+    );
+  }
+
   const updates = {};
   if (patch.name !== undefined) updates.name = patch.name;
+  if (patch.category !== undefined) updates.category = patch.category;
   if (patch.unit !== undefined) updates.unit = patch.unit;
   if (patch.unitPrice !== undefined) updates.unit_price = patch.unitPrice;
   if (patch.lowStockThreshold !== undefined) {
     updates.low_stock_threshold = patch.lowStockThreshold;
   }
-  if (Object.keys(updates).length === 0) {
+
+  if (Object.keys(updates).length === 0 && patch.aliases === undefined) {
     throw new AppError(400, "VALIDATION_ERROR", "No valid product fields to update");
   }
 
-  const { data, error } = await runExternal(
-    () =>
-      supabase
-        .from("products")
-        .update(updates)
-        .eq("id", productId)
-        .eq("is_deleted", false)
-        .select("*")
-        .maybeSingle(),
-    { label: "supabase:admin_patch_product" },
-  );
-  if (error) throw new AppError(502, "DB_ERROR", error.message);
-  if (!data) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
+  const oldAliasesMap = await fetchAliasesForProductIds([productId]);
+  const oldValues = {
+    name: before.name,
+    category: before.category ?? null,
+    unit: before.unit ?? null,
+    unitPrice: Number(before.unit_price ?? 0),
+    lowStockThreshold: Number(before.low_stock_threshold ?? 10),
+    aliases: oldAliasesMap.get(productId) || [],
+  };
+
+  let data = before;
+  if (Object.keys(updates).length > 0) {
+    let res = await runExternal(
+      () =>
+        supabase
+          .from("products")
+          .update(updates)
+          .eq("id", productId)
+          .eq("is_deleted", false)
+          .select("*")
+          .maybeSingle(),
+      { label: "supabase:admin_patch_product" },
+    );
+    if (res.error && isMissingCategoryColumn(res.error)) {
+      const retryUpdates = { ...updates };
+      delete retryUpdates.category;
+      if (Object.keys(retryUpdates).length > 0) {
+        res = await runExternal(
+          () =>
+            supabase
+              .from("products")
+              .update(retryUpdates)
+              .eq("id", productId)
+              .eq("is_deleted", false)
+              .select("*")
+              .maybeSingle(),
+          { label: "supabase:admin_patch_product_no_cat" },
+        );
+      } else {
+        res = { data: before, error: null };
+      }
+    }
+    if (res.error) throw new AppError(502, "DB_ERROR", res.error.message);
+    if (!res.data) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product not found");
+    data = res.data;
+  }
+
+  if (Array.isArray(patch.aliases)) {
+    await syncProductAliases(productId, data.name, patch.aliases);
+  }
   refreshIndex();
+
+  const newAliasMap = await fetchAliasesForProductIds([productId]);
+  const mapped = mapAdminProduct(data, newAliasMap);
 
   await logEvent({
     actor,
     role: "admin",
     action: "admin:update_product",
     source: "adminService",
-    input: { productId, updates },
-    output: { name: data.name, unitPrice: Number(data.unit_price ?? 0) },
+    input: { productId, updates, aliases: patch.aliases },
+    output: {
+      name: mapped.name,
+      old: oldValues,
+      new: {
+        name: mapped.name,
+        category: mapped.category,
+        unit: mapped.unit,
+        unitPrice: mapped.unitPrice,
+        lowStockThreshold: mapped.lowStockThreshold,
+        aliases: mapped.aliases,
+      },
+    },
     status: "ok",
   });
 
+  return mapped;
+}
+
+export async function bulkProducts({
+  ids,
+  action,
+  value = null,
+  confirmed,
+  actor = "admin",
+}) {
+  if (confirmed !== true) {
+    throw new AppError(
+      400,
+      "CONFIRMATION_REQUIRED",
+      "Bulk product modification requires explicit confirmation (confirmed: true)",
+    );
+  }
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 50) {
+    throw new AppError(400, "VALIDATION_ERROR", "ids must contain between 1 and 50 items");
+  }
+
+  const updatedIds = [];
+  const failures = [];
+
+  for (const id of ids) {
+    try {
+      if (action === "restock") {
+        const qty = Number(value);
+        if (!Number.isFinite(qty) || qty <= 0) {
+          throw new AppError(400, "VALIDATION_ERROR", "Restock quantity must be > 0");
+        }
+        await restockProduct({ productId: id, quantity: qty, confirmed: true, actor });
+        updatedIds.push(id);
+      } else if (action === "set_threshold") {
+        const threshold = Number(value);
+        if (!Number.isFinite(threshold) || threshold < 0) {
+          throw new AppError(400, "VALIDATION_ERROR", "Threshold must be >= 0");
+        }
+        await updateAdminProduct({
+          productId: id,
+          patch: { lowStockThreshold: threshold },
+          confirmed: true,
+          actor,
+        });
+        updatedIds.push(id);
+      } else if (action === "soft_delete") {
+        await softDeleteProduct({ productId: id, confirmed: true, actor });
+        updatedIds.push(id);
+      } else {
+        throw new AppError(400, "VALIDATION_ERROR", `Unsupported bulk action: ${action}`);
+      }
+    } catch (err) {
+      failures.push({
+        id,
+        code: err?.code || "UPDATE_FAILED",
+        message: err?.message || "Failed to update item",
+      });
+    }
+  }
+
+  await logEvent({
+    actor,
+    role: "admin",
+    action: "admin:bulk_products",
+    source: "adminService",
+    input: { action, count: ids.length, value },
+    output: { updatedCount: updatedIds.length, failedCount: failures.length },
+    status: failures.length > 0 && updatedIds.length === 0 ? "error" : "ok",
+  });
+
   return {
-    id: data.id,
-    name: data.name,
-    unit: data.unit ?? null,
-    unitPrice: Number(data.unit_price ?? 0),
-    stock: Number(data.current_stock ?? 0),
-    lowStockThreshold: Number(data.low_stock_threshold ?? 10),
-    inStock: Number(data.current_stock ?? 0) > 0,
+    action,
+    updatedCount: updatedIds.length,
+    failedCount: failures.length,
+    updatedIds,
+    failures,
   };
 }
 
 /**
- * Return low-stock items (per-item threshold) and suppress repeat audit/SSE
- * alert notifications until the product is restocked above threshold.
+ * Return low-stock items (per-item threshold) and suppress repeat audit/SSE/push
+ * alert notifications until the product is restocked strictly above threshold.
  */
 export async function getLowStockAlerts({ actor = "admin" } = {}) {
   const { data, error } = await runExternal(
@@ -362,14 +664,17 @@ export async function getLowStockAlerts({ actor = "admin" } = {}) {
     const threshold = Number(p.low_stock_threshold ?? 10);
     if (stock <= threshold) {
       activeIds.add(p.id);
+      const severity = stock <= 0 ? "out_of_stock" : "low_stock";
       const existing = alertState[p.id];
       const isNew = !existing;
+      const escalatedOutOfStock =
+        existing && existing.severity !== "out_of_stock" && severity === "out_of_stock";
       const firstAlertedAt = existing?.firstAlertedAt || new Date().toISOString();
 
-      if (isNew) {
-        alertState[p.id] = { firstAlertedAt, stock, threshold };
+      if (isNew || escalatedOutOfStock) {
+        alertState[p.id] = { firstAlertedAt, stock, threshold, severity };
         stateChanged = true;
-        newlyTriggered.push({ id: p.id, name: p.name, stock, threshold });
+        newlyTriggered.push({ id: p.id, name: p.name, stock, threshold, severity });
       }
 
       alerts.push({
@@ -379,7 +684,7 @@ export async function getLowStockAlerts({ actor = "admin" } = {}) {
         unit: p.unit ?? null,
         stock,
         threshold,
-        severity: stock <= 0 ? "out_of_stock" : "low_stock",
+        severity,
         firstAlertedAt,
         isNew,
       });
@@ -396,6 +701,17 @@ export async function getLowStockAlerts({ actor = "admin" } = {}) {
       output: { items: newlyTriggered.slice(0, 10) },
       status: "ok",
     });
+
+    for (const item of newlyTriggered) {
+      const isOos = item.severity === "out_of_stock";
+      await notifyAdmin(item.severity, {
+        title: isOos ? `Out of Stock: ${item.name}` : `Low Stock: ${item.name}`,
+        body: isOos
+          ? `${item.name} has 0 stock left. Restock recommended.`
+          : `${item.name} is down to ${item.stock} (threshold: ${item.threshold}).`,
+        link: "/dashboard?tab=alerts",
+      });
+    }
   }
 
   for (const trackedId of Object.keys(alertState)) {
@@ -430,6 +746,7 @@ export function mapComplaintRow(row, userMap = new Map()) {
     orderId: row.order_id,
     customerName: userMap.get(row.user_id) || "Customer",
     createdAt: row.created_at,
+    archivedAt: row.archived_at ?? null,
     item: row.item_name,
     replies,
   };
@@ -459,7 +776,7 @@ export function mapReturnRow(row, userMap = new Map()) {
     orderId: row.order_id,
     customerName: userMap.get(row.user_id) || "Customer",
     item: row.item_name || "Order cancellation",
-    quantity: 1,
+    quantity: Number(row.quantity ?? 1),
     policyOutcome: row.policy_citation || null,
     refundId: row.refund_id ?? null,
     refundStatus: row.refund_status ?? null,
@@ -468,22 +785,38 @@ export function mapReturnRow(row, userMap = new Map()) {
         ? Number(row.refund_amount)
         : null,
     refundedAt: row.refunded_at ?? null,
+    archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
   };
 }
 
-export async function listApprovals({ status } = {}) {
-  const rows = await listRows("approvals", { eq: status ? { status } : {}, limit: 100 });
-  return rows.map(mapApprovalRow);
+function filterByRange(rows, { from = null, to = null, excludeArchived = false } = {}) {
+  const range = parseOptionalIstRange(from, to);
+  return rows.filter((r) => {
+    if (excludeArchived && r.archived_at) return false;
+    if (range) {
+      return r.created_at && r.created_at >= range.start && r.created_at <= range.end;
+    }
+    return true;
+  });
 }
 
-export async function listComplaints({ status, userId } = {}) {
+export async function listApprovals({ status, from = null, to = null } = {}) {
+  const rows = await listRows("approvals", {
+    eq: status ? { status } : {},
+    limit: 200,
+  });
+  return filterByRange(rows, { from, to }).map(mapApprovalRow);
+}
+
+export async function listComplaints({ status, userId = null, from = null, to = null } = {}) {
   const eq = {};
   if (status) eq.status = status;
   if (userId) eq.user_id = userId;
-  const rows = await listRows("complaints", { eq, limit: 100 });
-  const userMap = await loadCustomerNameMap(rows);
-  return rows.map((r) => mapComplaintRow(r, userMap));
+  const rows = await listRows("complaints", { eq, limit: 200 });
+  const filtered = filterByRange(rows, { from, to, excludeArchived: true });
+  const userMap = await loadCustomerNameMap(filtered);
+  return filtered.map((r) => mapComplaintRow(r, userMap));
 }
 
 export async function replyComplaint({ complaintId, message, actor = "admin" }) {
@@ -507,17 +840,26 @@ export async function replyComplaint({ complaintId, message, actor = "admin" }) 
     status: "ok",
   });
 
+  if (existing.user_id && UUID_RE.test(String(existing.user_id))) {
+    await notify(existing.user_id, "complaint_reply", {
+      title: `Owner Replied to Your Complaint`,
+      body: `${existing.item_name}: "${message.slice(0, 120)}"`,
+      link: existing.order_id ? `/orders/${existing.order_id}` : "/chat",
+    });
+  }
+
   const userMap = await loadCustomerNameMap([updated]);
   return mapComplaintRow(updated, userMap);
 }
 
-export async function listReturns({ status, userId } = {}) {
+export async function listReturns({ status, userId = null, from = null, to = null } = {}) {
   const eq = {};
   if (status) eq.status = status;
   if (userId) eq.user_id = userId;
-  const rows = await listRows("returns", { eq, limit: 100 });
-  const userMap = await loadCustomerNameMap(rows);
-  return rows.map((r) => mapReturnRow(r, userMap));
+  const rows = await listRows("returns", { eq, limit: 200 });
+  const filtered = filterByRange(rows, { from, to, excludeArchived: true });
+  const userMap = await loadCustomerNameMap(filtered);
+  return filtered.map((r) => mapReturnRow(r, userMap));
 }
 
 export async function decideApproval({
@@ -547,13 +889,13 @@ export async function decideApproval({
     decided_at: new Date().toISOString(),
   });
 
-  // Sync linked return / cancellation order status and process Razorpay refund when paid
   const returnId = approval.details?.returnId || null;
   const orderId = approval.details?.orderId || null;
   let refund = null;
-  let updatedDetails = approval.details && typeof approval.details === "object"
-    ? { ...approval.details }
-    : {};
+  let updatedDetails =
+    approval.details && typeof approval.details === "object"
+      ? { ...approval.details }
+      : {};
 
   if (returnId) {
     await updateRowById("returns", returnId, { status: nextStatus });
@@ -571,7 +913,11 @@ export async function decideApproval({
       order = null;
     }
 
-    if (order && (order.paymentStatus === "paid" || order.paymentStatus === "refunded") && order.razorpayPaymentId) {
+    if (
+      order &&
+      (order.paymentStatus === "paid" || order.paymentStatus === "refunded") &&
+      order.razorpayPaymentId
+    ) {
       const shouldRestoreStock =
         approval.kind === "cancellation" || approval.details?.isOpened === false;
       try {
@@ -634,91 +980,21 @@ export async function decideApproval({
     status: "ok",
   });
 
+  if (approval.requested_by && UUID_RE.test(String(approval.requested_by))) {
+    await notify(approval.requested_by, "approval_decision", {
+      title: `Request ${nextStatus === "approved" ? "Approved" : "Rejected"}`,
+      body: `Your ${approval.kind} request was ${nextStatus}${note ? `: ${note}` : "."}`,
+      link: orderId ? `/orders/${orderId}` : "/orders",
+    });
+  }
+
   const mapped = mapApprovalRow(updated);
   if (refund) mapped.refund = refund;
   return mapped;
 }
 
 export async function getDailySummary({ date } = {}) {
-  const { date: istDate, start, end } = getIstDayRange(date);
-
-  const [ordersRes, productsRes, complaints, returnsList, approvals] =
-    await Promise.all([
-      runExternal(
-        () =>
-          supabase
-            .from("orders")
-            .select("id, total_amount, status, payment_status, created_at")
-            .gte("created_at", start)
-            .lte("created_at", end),
-        { label: "supabase:summary_orders" },
-      ),
-      runExternal(
-        () =>
-          supabase
-            .from("products")
-            .select("id, name, current_stock, low_stock_threshold, is_deleted")
-            .eq("is_deleted", false),
-        { label: "supabase:summary_products" },
-      ),
-      listRows("complaints", { limit: 200 }),
-      listRows("returns", { limit: 200 }),
-      listRows("approvals", { eq: { status: "pending" }, limit: 100 }),
-    ]);
-
-  let orders = [];
-  if (ordersRes.error) {
-    if (!isOrdersTableMissing(ordersRes.error)) {
-      throw new AppError(502, "DB_ERROR", ordersRes.error.message);
-    }
-  } else {
-    orders = ordersRes.data || [];
-  }
-
-  const paidOrders = orders.filter((o) => o.payment_status === "paid");
-  const pendingPayments = orders.filter((o) => o.payment_status !== "paid" && o.status !== "cancelled");
-  const revenue = Number(
-    paidOrders
-      .reduce((acc, o) => acc + Number(o.total_amount || 0), 0)
-      .toFixed(2),
-  );
-
-  const inDay = (iso) => iso && iso >= start && iso <= end;
-  const dayComplaints = complaints.filter((c) => inDay(c.created_at));
-  const dayReturns = returnsList.filter((r) => inDay(r.created_at));
-
-  const allLowStock = (productsRes.data || [])
-    .filter((p) => {
-      const stock = Number(p.current_stock ?? 0);
-      const threshold = Number(p.low_stock_threshold ?? 10);
-      return stock <= threshold;
-    })
-    .map((p) => ({
-      id: p.id,
-      productId: p.id,
-      name: p.name,
-      stock: Number(p.current_stock ?? 0),
-      threshold: Number(p.low_stock_threshold ?? 10),
-    }));
-
-  return {
-    date: istDate,
-    orders: orders.length,
-    ordersCount: orders.length,
-    paidOrdersCount: paidOrders.length,
-    pendingPayments: pendingPayments.length,
-    pendingPaymentsCount: pendingPayments.length,
-    revenue,
-    currency: "INR",
-    complaints: dayComplaints.length,
-    complaintsCount: dayComplaints.length,
-    returns: dayReturns.length,
-    returnsCount: dayReturns.length,
-    pendingApprovalsCount: approvals.length,
-    lowStock: allLowStock.length,
-    lowStockCount: allLowStock.length,
-    lowStockItems: allLowStock.slice(0, 25),
-  };
+  return computeDailySummary({ date });
 }
 
 export async function listCustomers() {
@@ -741,61 +1017,6 @@ export async function listCustomers() {
     phone: u.phone ?? null,
     role: u.role || "customer",
   }));
-}
-
-const ORDER_FULFILMENT_STATUSES = new Set(["packed", "shipped", "delivered"]);
-
-export async function updateAdminOrderStatus({
-  orderId,
-  status,
-  actor = "admin",
-}) {
-  if (!ORDER_FULFILMENT_STATUSES.has(status)) {
-    throw new AppError(
-      400,
-      "VALIDATION_ERROR",
-      "status must be one of: packed, shipped, delivered",
-    );
-  }
-
-  const { data: existing, error: fetchErr } = await runExternal(
-    () => supabase.from("orders").select("*").eq("id", orderId).maybeSingle(),
-    { label: "supabase:admin_order_fetch" },
-  );
-  if (fetchErr) throw new AppError(502, "DB_ERROR", fetchErr.message);
-  if (!existing) throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
-
-  if (existing.payment_status !== "paid") {
-    throw new AppError(
-      409,
-      "PAYMENT_REQUIRED",
-      "Only paid orders can advance fulfilment status (payments must complete through Razorpay)",
-    );
-  }
-
-  const { data: updated, error: updErr } = await runExternal(
-    () =>
-      supabase
-        .from("orders")
-        .update({ status })
-        .eq("id", orderId)
-        .select("*")
-        .single(),
-    { label: "supabase:admin_order_status_update" },
-  );
-  if (updErr) throw new AppError(502, "DB_ERROR", updErr.message);
-
-  await logEvent({
-    actor,
-    role: "admin",
-    action: "admin:update_order_status",
-    source: "adminService",
-    input: { orderId, status },
-    output: { status: updated.status },
-    status: "ok",
-  });
-
-  return mapOrderRow(updated);
 }
 
 const IST_YM_FMT = new Intl.DateTimeFormat("en-CA", {
@@ -1001,7 +1222,7 @@ export function computeDashboardAnalytics({
   };
 }
 
-export async function getAdminAnalytics({ userId = null, now = new Date() } = {}) {
+export async function getCorbelAnalytics({ userId = null, now = new Date() } = {}) {
   const ymNow = getIstYearMonth(now) || { year: 2026, monthIdx: 11 };
   const startIso = new Date(`${ymNow.year - 1}-01-01T00:00:00.000+05:30`).toISOString();
 
