@@ -372,8 +372,77 @@ try {
     assert.equal(finalized.orderId, order.id);
     assert.ok(finalized.invoiceNumber);
   });
+
+  await scenario("9. Customer manual order/complaint/return + Admin order fulfillment & delivery simulation", async () => {
+    // Customer manual order requires confirmed:true
+    const unconf = await api(baseUrl, "POST", "/api/orders", {
+      headers: custA.headers,
+      body: { items: [{ productId: prod.id, quantity: 1 }], confirmed: false },
+    });
+    assert.equal(unconf.status, 400);
+
+    const createdOrd = await api(baseUrl, "POST", "/api/orders", {
+      headers: custA.headers,
+      body: { items: [{ productId: prod.id, quantity: 1 }], confirmed: true },
+    });
+    assert.equal(createdOrd.status, 201, JSON.stringify(createdOrd.json));
+    const manualOrderId = createdOrd.json.id;
+    tempOrderIds.push(manualOrderId);
+
+    // Unpaid order cannot be marked processing
+    const unpaidAdvance = await api(baseUrl, "POST", `/api/admin/orders/${manualOrderId}/status`, {
+      headers: admin.headers,
+      body: { status: "processing" },
+    });
+    assert.equal(unpaidAdvance.status, 409);
+
+    // Customer cannot call admin orders endpoints
+    const blocked = await api(baseUrl, "GET", "/api/admin/orders", { headers: custA.headers });
+    assert.equal(blocked.status, 403);
+
+    // Finalize payment then simulate delivery: paid -> processing -> dispatched -> delivered
+    await finalizePaidOrder({
+      orderId: manualOrderId,
+      razorpayPaymentId: `pay_sim_${Date.now()}`,
+      actor: custA.id,
+      role: "customer",
+      source: "v1_sim_test",
+    });
+
+    const simRes = await api(
+      baseUrl,
+      "POST",
+      `/api/admin/orders/${manualOrderId}/simulate-delivery`,
+      { headers: admin.headers },
+    );
+    assert.equal(simRes.status, 200, JSON.stringify(simRes.json));
+    assert.deepEqual(simRes.json.simulatedSteps, ["processing", "dispatched", "delivered"]);
+    assert.equal(simRes.json.order.status, "delivered");
+    assert.equal(simRes.json.order.fulfillmentHistory.length, 3);
+
+    // Customer manual complaint + list own complaints
+    const cmpRes = await api(baseUrl, "POST", "/api/complaints", {
+      headers: custA.headers,
+      body: {
+        orderId: manualOrderId,
+        itemName: "__V1 Updated Notebook__",
+        issue: "Corner bend noticed on delivery",
+      },
+    });
+    assert.equal(cmpRes.status, 201, JSON.stringify(cmpRes.json));
+
+    const myCmps = await api(baseUrl, "GET", "/api/complaints", { headers: custA.headers });
+    assert.equal(myCmps.status, 200);
+    assert.ok(myCmps.json.some((c) => c.id === cmpRes.json.id));
+
+    const otherCmps = await api(baseUrl, "GET", "/api/complaints", { headers: custB.headers });
+    assert.equal(otherCmps.status, 200);
+    assert.equal(otherCmps.json.some((c) => c.id === cmpRes.json.id), false);
+  });
 } finally {
   if (tempOrderIds.length > 0) {
+    await supabase.from("complaints").delete().in("order_id", tempOrderIds);
+    await supabase.from("returns").delete().in("order_id", tempOrderIds);
     await supabase.from("transactions").delete().in("order_id", tempOrderIds);
     await supabase.from("orders").delete().in("id", tempOrderIds);
     for (const oid of tempOrderIds) {

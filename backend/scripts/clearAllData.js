@@ -54,6 +54,11 @@ async function clearLocalFiles() {
     JSON.stringify({}, null, 2),
     "utf8",
   );
+  await fs.writeFile(
+    path.join(LOGS_DIR, "order_fulfillment_fallback.json"),
+    JSON.stringify({}, null, 2),
+    "utf8",
+  );
   await fs.writeFile(env.auditLogFile, "", "utf8");
 
   try {
