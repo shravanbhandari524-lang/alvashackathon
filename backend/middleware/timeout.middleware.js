@@ -1,8 +1,12 @@
 import { env } from "../config/env.js";
 
-/** Enforce an upper bound on HTTP request duration. */
+/** Enforce an upper bound on HTTP request duration (skipped for SSE streams). */
 export function requestTimeout(timeoutMs = env.requestTimeoutMs) {
   return (req, res, next) => {
+    if (req.path.endsWith("/events/stream")) {
+      return next();
+    }
+
     const timer = setTimeout(() => {
       if (!res.headersSent) {
         res.status(504).json({
@@ -17,6 +21,6 @@ export function requestTimeout(timeoutMs = env.requestTimeoutMs) {
     const clear = () => clearTimeout(timer);
     res.on("finish", clear);
     res.on("close", clear);
-    next();
+    return next();
   };
 }

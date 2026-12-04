@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import path from "node:path";
 import supabase from "../db/db.js";
@@ -5,6 +6,9 @@ import { env } from "../config/env.js";
 
 const SECRET_KEY_RE = /secret|key|token|password|auth|signature/i;
 const SECRET_VAL_RE = /^(rzp_test_|rzp_live_|sk-|ls__|eyJ[A-Za-z0-9_-]+\.)/;
+
+const auditEmitter = new EventEmitter();
+auditEmitter.setMaxListeners(50);
 
 let auditTableAvailable = null; // null = unknown, true/false cached after probe
 
@@ -38,9 +42,15 @@ export function getLangSmithConfig() {
   };
 }
 
+/** Subscribe to live audit events (returns unsubscribe function). */
+export function subscribeAuditEvents(listener) {
+  auditEmitter.on("event", listener);
+  return () => auditEmitter.off("event", listener);
+}
+
 /**
- * Write an audit event to local JSONL log + console, and best-effort to Supabase
- * audit_events when the table exists. Never throws to callers.
+ * Write an audit event to local JSONL log + live SSE subscribers, and
+ * best-effort to Supabase audit_events when the table exists.
  */
 export async function logEvent({
   actor = "system",
@@ -50,7 +60,9 @@ export async function logEvent({
   input = null,
   output = null,
   status = "ok",
+  durationMs = null,
 }) {
+  const safeOutput = redactSecrets(output);
   const entry = {
     timestamp: new Date().toISOString(),
     actor: String(actor || "anonymous"),
@@ -58,9 +70,12 @@ export async function logEvent({
     action: String(action || "unknown"),
     source: String(source || "backend"),
     input_summary: redactSecrets(input),
-    output_summary: redactSecrets(output),
+    output_summary: safeOutput,
     status: String(status || "ok"),
+    ...(Number.isFinite(durationMs) ? { duration_ms: Math.round(durationMs) } : {}),
   };
+
+  auditEmitter.emit("event", entry);
 
   try {
     await fs.mkdir(path.dirname(env.auditLogFile), { recursive: true });
@@ -71,6 +86,14 @@ export async function logEvent({
 
   if (auditTableAvailable !== false) {
     try {
+      const dbOutput =
+        Number.isFinite(durationMs) &&
+        safeOutput &&
+        typeof safeOutput === "object" &&
+        !Array.isArray(safeOutput)
+          ? { ...safeOutput, duration_ms: Math.round(durationMs) }
+          : safeOutput;
+
       const { error } = await supabase.from("audit_events").insert({
         created_at: entry.timestamp,
         actor: entry.actor,
@@ -78,7 +101,7 @@ export async function logEvent({
         action: entry.action,
         source: entry.source,
         input_summary: entry.input_summary,
-        output_summary: entry.output_summary,
+        output_summary: dbOutput,
         status: entry.status,
       });
       if (error) {
@@ -100,4 +123,100 @@ export async function logEvent({
   }
 
   return entry;
+}
+
+/** Read recent audit events from Supabase audit_events (or JSONL fallback). */
+export async function listAuditEvents(limit = 50) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+
+  if (auditTableAvailable !== false) {
+    try {
+      const { data, error } = await supabase
+        .from("audit_events")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(safeLimit);
+
+      if (!error && Array.isArray(data)) {
+        auditTableAvailable = true;
+        return data.map((r) => ({
+          id: r.id,
+          timestamp: r.created_at,
+          actor: r.actor,
+          role: r.role,
+          action: r.action,
+          source: r.source,
+          input_summary: r.input_summary,
+          output_summary: r.output_summary,
+          status: r.status,
+          duration_ms:
+            typeof r.output_summary?.duration_ms === "number"
+              ? r.output_summary.duration_ms
+              : null,
+        }));
+      }
+      if (
+        error &&
+        (error.code === "42P01" ||
+          error.code === "PGRST205" ||
+          /audit_events/i.test(error.message))
+      ) {
+        auditTableAvailable = false;
+      }
+    } catch {
+      // fall through to local file
+    }
+  }
+
+  try {
+    const raw = await fs.readFile(env.auditLogFile, "utf8");
+    const lines = raw.trim().split("\n").filter(Boolean);
+    return lines
+      .slice(-safeLimit)
+      .reverse()
+      .map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
+/** Compute real agent/tool task count and average handling time vs manual baseline. */
+export async function computeAuditMetrics() {
+  const events = await listAuditEvents(200);
+  const agentTasks = events.filter(
+    (e) =>
+      e.action === "chat:turn" ||
+      String(e.action || "").startsWith("tool:") ||
+      String(e.action || "").startsWith("order:") ||
+      String(e.action || "").startsWith("payment:"),
+  );
+
+  const durationsMs = agentTasks
+    .map((e) => e.duration_ms)
+    .filter((d) => typeof d === "number" && Number.isFinite(d) && d >= 0);
+
+  const avgAgentSeconds =
+    durationsMs.length > 0
+      ? Number(
+          (
+            durationsMs.reduce((a, b) => a + b, 0) /
+            durationsMs.length /
+            1000
+          ).toFixed(2),
+        )
+      : 0;
+
+  const manualBaselineSeconds = env.manualBaselineSeconds;
+  const tasksHandled = agentTasks.length;
+  const estimatedTimeSavedSeconds = Number(
+    Math.max(0, (manualBaselineSeconds - avgAgentSeconds) * tasksHandled).toFixed(2),
+  );
+
+  return {
+    tasksHandled,
+    measuredTimingsCount: durationsMs.length,
+    averageAgentSeconds: avgAgentSeconds,
+    manualBaselineSeconds,
+    estimatedTimeSavedSeconds,
+  };
 }

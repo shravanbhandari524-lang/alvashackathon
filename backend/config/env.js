@@ -20,12 +20,21 @@ const EnvSchema = z
     LLM_PROVIDER: z.string().optional(),
     LLM_API_KEY: z.string().optional(),
     LLM_MODEL: z.string().optional(),
+    FALLBACK_LLM_PROVIDER: z.string().optional(),
+    FALLBACK_LLM_API_KEY: z.string().optional(),
+    FALLBACK_LLM_MODEL: z.string().optional(),
+    FALLBACK1_API_KEY: z.string().optional(),
+    FALLBACK2_API_KEY: z.string().optional(),
+    FALLBACK3_API_KEY: z.string().optional(),
+    FALLBACK_LLM_API_KEYS: z.string().optional(),
+    RATE_LIMIT_FALLBACK_MODEL: z.string().optional(),
     EMBEDDING_API_KEY: z.string().optional(),
     EMBEDDING_MODEL: z.string().optional(),
     LANGSMITH_API_KEY: z.string().optional(),
     LANGSMITH_PROJECT: z.string().optional(),
     LANGSMITH_TRACING: z.string().optional(),
     AUDIT_LOG_FILE: z.string().optional(),
+    MANUAL_BASELINE_SECONDS: z.coerce.number().positive().default(180),
     RAZORPAY_KEY_ID: z.string().optional(),
     RAZORPAY_KEY_SECRET: z.string().optional(),
     RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
@@ -53,6 +62,18 @@ if (!parsed.success) {
 
 const raw = parsed.data;
 
+const fallbackLlmKeys = [
+  ...new Set(
+    [
+      raw.FALLBACK_LLM_API_KEY,
+      raw.FALLBACK1_API_KEY,
+      raw.FALLBACK2_API_KEY,
+      raw.FALLBACK3_API_KEY,
+      ...(raw.FALLBACK_LLM_API_KEYS || "").split(",").map((s) => s.trim()),
+    ].filter((k) => Boolean(k) && k !== raw.LLM_API_KEY),
+  ),
+];
+
 /** Validated, secret-safe runtime configuration. */
 export const env = {
   port: raw.PORT,
@@ -66,6 +87,14 @@ export const env = {
   supabaseKey: raw.SUPABASE_SERVICE_ROLE_KEY || raw.SUPABASE_SECRET_KEY,
   embeddingApiKey: raw.EMBEDDING_API_KEY || "",
   embeddingModel: raw.EMBEDDING_MODEL || "embed-v5.0-fast",
+  llmProvider: raw.LLM_PROVIDER || "",
+  llmApiKey: raw.LLM_API_KEY || "",
+  llmModel: raw.LLM_MODEL || "",
+  fallbackLlmProvider: raw.FALLBACK_LLM_PROVIDER || "",
+  fallbackLlmApiKey: raw.FALLBACK_LLM_API_KEY || "",
+  fallbackLlmModel: raw.FALLBACK_LLM_MODEL || "",
+  fallbackLlmKeys,
+  rateLimitFallbackModel: raw.RATE_LIMIT_FALLBACK_MODEL || "",
   langsmithApiKey: raw.LANGSMITH_API_KEY || "",
   langsmithProject: raw.LANGSMITH_PROJECT || "ops-copilot",
   langsmithTracing: raw.LANGSMITH_TRACING === "true",
@@ -74,4 +103,5 @@ export const env = {
   razorpayWebhookSecret: raw.RAZORPAY_WEBHOOK_SECRET || "",
   auditLogFile:
     raw.AUDIT_LOG_FILE || path.resolve(__dirname, "../logs/audit.jsonl"),
+  manualBaselineSeconds: raw.MANUAL_BASELINE_SECONDS,
 };

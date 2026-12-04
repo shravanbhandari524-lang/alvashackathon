@@ -26,6 +26,7 @@ export function createTool({
   run,
 }) {
   async function execute(rawInput = {}, rawContext = {}) {
+    const startedAt = Date.now();
     const ctxParsed = ContextSchema.safeParse(rawContext);
     const context = ctxParsed.success
       ? ctxParsed.data
@@ -95,6 +96,7 @@ export function createTool({
           input: parsedInput.data,
           output: parsedOutput.data,
           status: "ok",
+          durationMs: Date.now() - startedAt,
         });
 
         return { ok: true, status: 200, data: parsedOutput.data };
