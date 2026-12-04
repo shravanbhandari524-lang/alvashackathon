@@ -436,17 +436,34 @@ export async function mockCreateAdminProduct(payload, identity) {
   maybeThrowForcedError();
   assertAdmin(identity);
 
-  if (!payload?.name) {
+  const name = String(payload?.name || "").trim();
+  if (!name) {
     throw new ApiError("VALIDATION_ERROR", "Product name is required.", 400);
+  }
+  if (name.toLowerCase().includes("fail")) {
+    throw new ApiError(
+      "MOCK_PRODUCT_ERROR",
+      "Simulated product creation error. Item was not added.",
+      500
+    );
+  }
+
+  const unitPrice = Number(payload.unitPrice);
+  const stock = Number(payload.stock ?? 0);
+  if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+    throw new ApiError("VALIDATION_ERROR", "Unit price must be 0 or greater.", 400);
+  }
+  if (!Number.isInteger(stock) || stock < 0) {
+    throw new ApiError("VALIDATION_ERROR", "Initial stock must be a non-negative integer.", 400);
   }
 
   const created = {
     id: `prod-${String(state.products.length + 1).padStart(3, "0")}`,
-    name: String(payload.name),
-    unit: String(payload.unit || "unit"),
-    unitPrice: Number(payload.unitPrice || 0),
-    stock: Number(payload.stock || 0),
-    inStock: Number(payload.stock || 0) > 0,
+    name,
+    unit: String(payload.unit || "unit").trim() || "unit",
+    unitPrice,
+    stock,
+    inStock: stock > 0,
     lowStockThreshold: Number(payload.lowStockThreshold || 10),
     deleted: false,
   };
@@ -465,8 +482,30 @@ export async function mockUpdateAdminProduct(id, patch, identity) {
     throw new ApiError("NOT_FOUND", `Product ${id} not found.`, 404);
   }
 
-  if (patch.name !== undefined) product.name = String(patch.name);
-  if (patch.unitPrice !== undefined) product.unitPrice = Number(patch.unitPrice);
+  if (patch.name !== undefined) {
+    const nextName = String(patch.name).trim();
+    if (!nextName) {
+      throw new ApiError("VALIDATION_ERROR", "Product name cannot be empty.", 400);
+    }
+    if (nextName.toLowerCase().includes("fail")) {
+      throw new ApiError(
+        "MOCK_PRODUCT_ERROR",
+        "Simulated product update error. Changes were not saved.",
+        500
+      );
+    }
+  }
+
+  if (patch.unitPrice !== undefined) {
+    const nextPrice = Number(patch.unitPrice);
+    if (!Number.isFinite(nextPrice) || nextPrice < 0) {
+      throw new ApiError("VALIDATION_ERROR", "Unit price must be 0 or greater.", 400);
+    }
+    product.unitPrice = nextPrice;
+  }
+
+  if (patch.name !== undefined) product.name = String(patch.name).trim();
+  if (patch.unit !== undefined) product.unit = String(patch.unit).trim() || product.unit;
   if (patch.stock !== undefined) {
     product.stock = Number(patch.stock);
     product.inStock = product.stock > 0;
@@ -496,8 +535,15 @@ export async function mockRestockProduct({ productId, quantity }, identity) {
   assertAdmin(identity);
 
   const qty = Number(quantity);
-  if (!productId || !Number.isFinite(qty) || qty <= 0) {
-    throw new ApiError("VALIDATION_ERROR", "Positive restock quantity is required.", 400);
+  if (!productId || !Number.isInteger(qty) || qty <= 0) {
+    throw new ApiError("VALIDATION_ERROR", "Positive integer restock quantity is required.", 400);
+  }
+  if (qty === 999) {
+    throw new ApiError(
+      "MOCK_RESTOCK_ERROR",
+      "Simulated restock failure (quantity 999). Stock was not updated.",
+      503
+    );
   }
 
   const product = state.products.find((p) => p.id === productId && !p.deleted);
@@ -541,8 +587,16 @@ export async function mockReplyToComplaint(id, { message }, identity) {
   maybeThrowForcedError();
   assertAdmin(identity);
 
-  if (!message || !String(message).trim()) {
+  const trimmed = String(message || "").trim();
+  if (!trimmed) {
     throw new ApiError("VALIDATION_ERROR", "Reply message cannot be empty.", 400);
+  }
+  if (trimmed.toLowerCase().includes("simulate error")) {
+    throw new ApiError(
+      "MOCK_REPLY_ERROR",
+      "Simulated complaint reply failure. Reply was not sent.",
+      503
+    );
   }
 
   const complaint = state.complaints.find((c) => c.id === id);
@@ -551,7 +605,7 @@ export async function mockReplyToComplaint(id, { message }, identity) {
   }
 
   complaint.replies.push({
-    message: String(message).trim(),
+    message: trimmed,
     at: new Date().toISOString(),
   });
   complaint.status = "replied";

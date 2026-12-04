@@ -1,369 +1,379 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
-import Loading from "@/components/Loading";
-import {
-  createAdminProduct,
-  deleteAdminProduct,
-  getAdminAlerts,
-  getAdminComplaints,
-  getAdminMetrics,
-  getAdminProducts,
-  getAdminReturns,
-  getAdminSummary,
-  replyToComplaint,
-  restockProduct,
-} from "@/lib/api";
+import AlertsList from "@/components/admin/AlertsList";
+import ComplaintsList from "@/components/admin/ComplaintsList";
+import ConfirmDialog from "@/components/admin/ConfirmDialog";
+import ProductForm from "@/components/admin/ProductForm";
+import ProductsTable from "@/components/admin/ProductsTable";
+import RestockDialog from "@/components/admin/RestockDialog";
+import ReturnsList from "@/components/admin/ReturnsList";
+import { formatINR } from "@/lib/money";
 import { useRole } from "@/lib/role-context";
+import { useAdminDashboard } from "@/lib/useAdminDashboard";
 
 export default function DashboardPage() {
   const { role, userId } = useRole();
-  const [refreshTick, setRefreshTick] = useState(0);
-  const [state, setState] = useState({
-    loading: true,
-    error: null,
-    summary: null,
-    metrics: null,
-    alerts: [],
-    products: [],
-    complaints: [],
-    returns: [],
-  });
-  const [actionError, setActionError] = useState(null);
-  const [replyText, setReplyText] = useState({});
-  const [newProduct, setNewProduct] = useState({ name: "", unitPrice: "", stock: "" });
+  const {
+    productsState,
+    alertsState,
+    complaintsState,
+    returnsState,
+    reloadSection,
+    addProduct,
+    editProduct,
+    softDeleteProduct,
+    restockItem,
+    sendComplaintReply,
+  } = useAdminDashboard({ role, userId });
 
-  useEffect(() => {
-    if (role !== "admin") return undefined;
+  const [activeTab, setActiveTab] = useState("products");
+  const [productModal, setProductModal] = useState(null); // null | { mode: "add" } | { mode: "edit", product }
+  const [restockTarget, setRestockTarget] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
+  const [modalLoading, setModalLoading] = useState(false);
+  const [modalError, setModalError] = useState(null);
+  const [bannerNotice, setBannerNotice] = useState("");
+  const [bannerError, setBannerError] = useState(null);
 
-    let active = true;
-    Promise.all([
-      getAdminSummary(),
-      getAdminMetrics(),
-      getAdminAlerts(),
-      getAdminProducts(),
-      getAdminComplaints(),
-      getAdminReturns(),
-    ])
-      .then(([summary, metrics, alerts, products, complaints, returns]) => {
-        if (!active) return;
-        setState({
-          loading: false,
-          error: null,
-          summary,
-          metrics,
-          alerts: Array.isArray(alerts) ? alerts : [],
-          products: Array.isArray(products) ? products : [],
-          complaints: Array.isArray(complaints) ? complaints : [],
-          returns: Array.isArray(returns) ? returns : [],
-        });
-      })
-      .catch((err) => {
-        if (!active) return;
-        setState((prev) => ({
-          ...prev,
-          loading: false,
-          error: err,
-        }));
+  function closeAllModals() {
+    if (modalLoading) return;
+    setProductModal(null);
+    setRestockTarget(null);
+    setConfirmState(null);
+    setModalError(null);
+  }
+
+  async function handleProductFormSubmit(values) {
+    if (!productModal) return;
+    setModalError(null);
+    setBannerError(null);
+
+    if (productModal.mode === "add") {
+      setModalLoading(true);
+      try {
+        const created = await addProduct(values);
+        setProductModal(null);
+        setBannerNotice(`Added product "${created.name}".`);
+      } catch (err) {
+        setModalError(err);
+      } finally {
+        setModalLoading(false);
+      }
+      return;
+    }
+
+    const original = productModal.product;
+    const priceChanged = Number(values.unitPrice) !== Number(original.unitPrice);
+
+    if (priceChanged) {
+      setProductModal(null);
+      setConfirmState({
+        kind: "edit_price",
+        title: "Confirm Price Change",
+        message: `Change price of ${original.name} from ${formatINR(
+          original.unitPrice
+        )} to ${formatINR(values.unitPrice)}. Existing orders are not affected.`,
+        confirmLabel: "Update Price",
+        variant: "default",
+        payload: { id: original.id, patch: values },
       });
+      return;
+    }
 
-    return () => {
-      active = false;
-    };
-  }, [role, userId, refreshTick]);
-
-  function reloadDashboard() {
-    setActionError(null);
-    setState((prev) => ({ ...prev, loading: true, error: null }));
-    setRefreshTick((n) => n + 1);
-  }
-
-  async function handleRestock(productId) {
-    setActionError(null);
+    setModalLoading(true);
     try {
-      await restockProduct({ productId, quantity: 10 });
-      reloadDashboard();
+      const updated = await editProduct(original.id, values);
+      setProductModal(null);
+      setBannerNotice(`Updated "${updated.name}".`);
     } catch (err) {
-      setActionError(err);
+      setModalError(err);
+    } finally {
+      setModalLoading(false);
     }
   }
 
-  async function handleSoftDelete(productId) {
-    setActionError(null);
+  function handleOpenRestock(item) {
+    setModalError(null);
+    setBannerError(null);
+    const matchedProduct = productsState.items.find(
+      (p) => p.id === (item.id || item.productId)
+    );
+    setRestockTarget(
+      matchedProduct || {
+        id: item.productId || item.id,
+        name: item.name,
+        stock: item.stock ?? 0,
+      }
+    );
+  }
+
+  function handleRestockContinue({ productId, productName, currentStock, quantity }) {
+    setModalError(null);
+    setRestockTarget(null);
+    setConfirmState({
+      kind: "restock",
+      title: "Confirm Restock",
+      message: `Restock ${productName} by +${quantity} (stock ${currentStock} → ${
+        currentStock + quantity
+      }).`,
+      confirmLabel: "Confirm Restock",
+      variant: "default",
+      payload: { productId, quantity, productName },
+    });
+  }
+
+  function handleOpenSoftDelete(product) {
+    setModalError(null);
+    setBannerError(null);
+    setConfirmState({
+      kind: "soft_delete",
+      title: "Confirm Soft Delete",
+      message: `Soft delete "${product.name}"? This is a soft delete that hides the item from active catalog and ordering; existing orders are not affected.`,
+      confirmLabel: "Soft Delete",
+      variant: "danger",
+      payload: { product },
+    });
+  }
+
+  async function handleConfirmExecute() {
+    if (!confirmState || modalLoading) return;
+    setModalLoading(true);
+    setModalError(null);
+
     try {
-      await deleteAdminProduct(productId);
-      reloadDashboard();
+      if (confirmState.kind === "edit_price") {
+        const { id, patch } = confirmState.payload;
+        const updated = await editProduct(id, patch);
+        setBannerNotice(
+          `Updated price of "${updated.name}" to ${formatINR(updated.unitPrice)}.`
+        );
+      } else if (confirmState.kind === "restock") {
+        const { productId, quantity, productName } = confirmState.payload;
+        const updated = await restockItem({ productId, quantity });
+        setBannerNotice(
+          `Restocked "${productName}" (+${quantity}). Current stock: ${updated.stock}.`
+        );
+      } else if (confirmState.kind === "soft_delete") {
+        const { product } = confirmState.payload;
+        await softDeleteProduct(product.id);
+        setBannerNotice(`Soft deleted "${product.name}".`);
+      }
+      setConfirmState(null);
     } catch (err) {
-      setActionError(err);
+      setModalError(err);
+    } finally {
+      setModalLoading(false);
     }
   }
 
-  async function handleAddProduct(e) {
-    e.preventDefault();
-    if (!newProduct.name.trim()) return;
-    setActionError(null);
-    try {
-      await createAdminProduct({
-        name: newProduct.name.trim(),
-        unitPrice: Number(newProduct.unitPrice || 0),
-        stock: Number(newProduct.stock || 0),
-      });
-      setNewProduct({ name: "", unitPrice: "", stock: "" });
-      reloadDashboard();
-    } catch (err) {
-      setActionError(err);
-    }
-  }
-
-  async function handleReplyComplaint(complaintId) {
-    const message = replyText[complaintId] || "";
-    if (!message.trim()) return;
-    setActionError(null);
-    try {
-      await replyToComplaint(complaintId, { message });
-      setReplyText((prev) => ({ ...prev, [complaintId]: "" }));
-      reloadDashboard();
-    } catch (err) {
-      setActionError(err);
-    }
-  }
-
-  const displayedError = actionError || state.error;
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-white p-4">
+  if (role !== "admin") {
+    return (
+      <div className="mx-auto max-w-4xl space-y-5">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900">Admin Dashboard</h1>
-          <p className="text-xs text-slate-500">
-            Daily summary, metrics, low-stock alerts, inventory, complaints, and returns.
+          <h1 className="text-2xl font-semibold tracking-tight text-on-surface">
+            Operations Dashboard
+          </h1>
+          <p className="mt-1 text-sm text-on-surface-variant">
+            Admin only — inventory, low-stock alerts, complaints, and returns.
           </p>
         </div>
-        {role === "admin" ? (
-          <button
-            type="button"
-            onClick={reloadDashboard}
-            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100"
-          >
-            Refresh Dashboard
-          </button>
-        ) : null}
+
+        <Empty
+          title="Admin only"
+          description="Switch the role selector in the top bar to Admin to manage stock, prices, alerts, complaints, and returns."
+        />
+      </div>
+    );
+  }
+
+  const tabs = [
+    {
+      id: "products",
+      label: "Products",
+      count: productsState.items.length,
+      badgeClass: "bg-secondary-container text-on-secondary-container",
+    },
+    {
+      id: "alerts",
+      label: "Low-Stock Alerts",
+      count: alertsState.items.length,
+      badgeClass:
+        alertsState.items.length > 0
+          ? "bg-tertiary-fixed text-tertiary"
+          : "bg-surface-container text-on-surface-variant",
+    },
+    {
+      id: "complaints",
+      label: "Complaints",
+      count: complaintsState.items.length,
+      badgeClass: "bg-surface-container text-on-surface-variant",
+    },
+    {
+      id: "returns",
+      label: "Returns",
+      count: returnsState.items.length,
+      badgeClass: "bg-surface-container text-on-surface-variant",
+    },
+  ];
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-on-surface">
+            Operations Dashboard
+          </h1>
+          <p className="mt-1 text-sm text-on-surface-variant">
+            Manual inventory, low-stock alerts, customer complaints, and returns
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => reloadSection(activeTab)}
+          className="inline-flex min-h-9 items-center justify-center self-start rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low sm:self-auto"
+        >
+          Refresh Tab
+        </button>
       </div>
 
-      {role !== "admin" ? (
-        <Empty
-          title="Admin role required"
-          description="Switch the role selector in the top bar to Admin to view the owner dashboard."
+      {bannerNotice ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-secondary-container/60 px-4 py-2.5 text-sm text-on-secondary-container"
+        >
+          <span>{bannerNotice}</span>
+          <button
+            type="button"
+            onClick={() => setBannerNotice("")}
+            className="text-xs font-medium underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
+      {bannerError ? (
+        <ErrorState
+          error={bannerError}
+          onRetry={() => setBannerError(null)}
         />
-      ) : state.loading ? (
-        <Loading label="Loading admin dashboard..." />
-      ) : displayedError ? (
-        <ErrorState error={displayedError} onRetry={reloadDashboard} />
-      ) : (
-        <>
-          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded border border-slate-200 bg-white p-4">
-              <p className="text-xs text-slate-500">Orders ({state.summary?.date})</p>
-              <p className="mt-1 text-xl font-semibold">{state.summary?.orders ?? 0}</p>
-            </div>
-            <div className="rounded border border-slate-200 bg-white p-4">
-              <p className="text-xs text-slate-500">Paid Revenue</p>
-              <p className="mt-1 text-xl font-semibold">
-                {state.summary?.currency || "INR"} {state.summary?.revenue ?? 0}
-              </p>
-            </div>
-            <div className="rounded border border-slate-200 bg-white p-4">
-              <p className="text-xs text-slate-500">Low Stock Alerts</p>
-              <p className="mt-1 text-xl font-semibold">{state.summary?.lowStock ?? 0}</p>
-            </div>
-            <div className="rounded border border-slate-200 bg-white p-4">
-              <p className="text-xs text-slate-500">Time Saved (Copilot)</p>
-              <p className="mt-1 text-xl font-semibold">
-                {state.metrics?.timeSavedPercent ?? 0}% ({state.metrics?.tasksHandled ?? 0} tasks)
-              </p>
-            </div>
-          </section>
+      ) : null}
 
-          <section className="rounded border border-slate-200 bg-white p-4">
-            <h2 className="text-sm font-semibold text-slate-900">Low Stock Alerts</h2>
-            <div className="mt-3">
-              {state.alerts.length === 0 ? (
-                <Empty title="No low-stock alerts" description="All inventory levels are healthy." />
-              ) : (
-                <ul className="divide-y divide-slate-100 text-sm">
-                  {state.alerts.map((alert) => (
-                    <li
-                      key={alert.productId}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2"
-                    >
-                      <span>
-                        {alert.name} —{" "}
-                        <span className="font-medium text-red-700">
-                          {alert.stock} left
-                        </span>{" "}
-                        (threshold {alert.threshold})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRestock(alert.productId)}
-                        className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100"
-                      >
-                        Restock +10
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </section>
-
-          <section className="rounded border border-slate-200 bg-white p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold text-slate-900">Inventory</h2>
-              <form onSubmit={handleAddProduct} className="flex flex-wrap gap-2 text-xs">
-                <input
-                  type="text"
-                  placeholder="Product name"
-                  value={newProduct.name}
-                  onChange={(e) => setNewProduct((p) => ({ ...p, name: e.target.value }))}
-                  className="rounded border border-slate-300 px-2.5 py-1"
-                />
-                <input
-                  type="number"
-                  placeholder="Price (INR)"
-                  value={newProduct.unitPrice}
-                  onChange={(e) => setNewProduct((p) => ({ ...p, unitPrice: e.target.value }))}
-                  className="w-28 rounded border border-slate-300 px-2.5 py-1"
-                />
-                <input
-                  type="number"
-                  placeholder="Stock"
-                  value={newProduct.stock}
-                  onChange={(e) => setNewProduct((p) => ({ ...p, stock: e.target.value }))}
-                  className="w-20 rounded border border-slate-300 px-2.5 py-1"
-                />
-                <button
-                  type="submit"
-                  className="rounded bg-slate-900 px-3 py-1 font-medium text-white hover:bg-slate-800"
+      <div className="border-b border-outline-variant">
+        <nav aria-label="Operations sections" className="-mb-px flex flex-wrap gap-6">
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition-colors ${
+                  active
+                    ? "border-primary-container text-primary"
+                    : "border-transparent text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-lg px-2 py-0.5 text-xs font-medium tabular-nums ${tab.badgeClass}`}
                 >
-                  Add Item
-                </button>
-              </form>
-            </div>
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
-            <div className="mt-3">
-              {state.products.length === 0 ? (
-                <Empty title="No products" description="Add your first wholesale SKU above." />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-xs text-slate-500">
-                        <th className="py-2 pr-4">Name</th>
-                        <th className="py-2 pr-4">Price</th>
-                        <th className="py-2 pr-4">Stock</th>
-                        <th className="py-2">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {state.products.map((product) => (
-                        <tr key={product.id} className="border-b border-slate-100">
-                          <td className="py-2 pr-4 font-medium">{product.name}</td>
-                          <td className="py-2 pr-4">INR {product.unitPrice}</td>
-                          <td className="py-2 pr-4">{product.stock}</td>
-                          <td className="flex gap-2 py-2">
-                            <button
-                              type="button"
-                              onClick={() => handleRestock(product.id)}
-                              className="rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-100"
-                            >
-                              +10
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSoftDelete(product.id)}
-                              className="rounded border border-red-200 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50"
-                            >
-                              Delete
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </section>
+      {activeTab === "products" ? (
+        <ProductsTable
+          products={productsState.items}
+          loading={productsState.loading}
+          error={productsState.error}
+          onRetry={() => reloadSection("products")}
+          onAddClick={() => {
+            setModalError(null);
+            setProductModal({ mode: "add" });
+          }}
+          onEditClick={(product) => {
+            setModalError(null);
+            setProductModal({ mode: "edit", product });
+          }}
+          onRestockClick={handleOpenRestock}
+          onDeleteClick={handleOpenSoftDelete}
+        />
+      ) : null}
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <section className="rounded border border-slate-200 bg-white p-4">
-              <h2 className="text-sm font-semibold text-slate-900">Complaints</h2>
-              <div className="mt-3 space-y-3">
-                {state.complaints.length === 0 ? (
-                  <Empty title="No complaints" description="No customer complaints logged." />
-                ) : (
-                  state.complaints.map((cmp) => (
-                    <div key={cmp.id} className="rounded border border-slate-200 p-3 text-xs">
-                      <div className="flex justify-between font-medium">
-                        <span>
-                          {cmp.id} ({cmp.customerName})
-                        </span>
-                        <span>{cmp.status}</span>
-                      </div>
-                      <p className="mt-1 text-slate-700">{cmp.subject}</p>
-                      <div className="mt-2 flex gap-2">
-                        <input
-                          type="text"
-                          value={replyText[cmp.id] || ""}
-                          onChange={(e) =>
-                            setReplyText((prev) => ({ ...prev, [cmp.id]: e.target.value }))
-                          }
-                          placeholder="Reply to customer..."
-                          className="flex-1 rounded border border-slate-300 px-2 py-1"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleReplyComplaint(cmp.id)}
-                          className="rounded bg-slate-900 px-2.5 py-1 text-white"
-                        >
-                          Reply
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
+      {activeTab === "alerts" ? (
+        <AlertsList
+          alerts={alertsState.items}
+          loading={alertsState.loading}
+          error={alertsState.error}
+          onRetry={() => reloadSection("alerts")}
+          onRestockClick={handleOpenRestock}
+        />
+      ) : null}
 
-            <section className="rounded border border-slate-200 bg-white p-4">
-              <h2 className="text-sm font-semibold text-slate-900">Returns</h2>
-              <div className="mt-3 space-y-3">
-                {state.returns.length === 0 ? (
-                  <Empty title="No return requests" description="No pending or past returns." />
-                ) : (
-                  state.returns.map((ret) => (
-                    <div key={ret.id} className="rounded border border-slate-200 p-3 text-xs">
-                      <div className="flex justify-between font-medium">
-                        <span>
-                          {ret.id} — {ret.orderId}
-                        </span>
-                        <span>{ret.status}</span>
-                      </div>
-                      <p className="mt-1 text-slate-700">
-                        {ret.item} x{ret.quantity} (INR {ret.refundAmount})
-                      </p>
-                      <p className="mt-0.5 text-slate-500">Reason: {ret.reason}</p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          </div>
-        </>
-      )}
+      {activeTab === "complaints" ? (
+        <ComplaintsList
+          complaints={complaintsState.items}
+          loading={complaintsState.loading}
+          error={complaintsState.error}
+          onRetry={() => reloadSection("complaints")}
+          onSendReply={async (complaintId, message) => {
+            const updated = await sendComplaintReply(complaintId, message);
+            setBannerNotice(`Sent reply to complaint ${updated.id}.`);
+          }}
+        />
+      ) : null}
+
+      {activeTab === "returns" ? (
+        <ReturnsList
+          returns={returnsState.items}
+          loading={returnsState.loading}
+          error={returnsState.error}
+          onRetry={() => reloadSection("returns")}
+        />
+      ) : null}
+
+      {productModal ? (
+        <ProductForm
+          mode={productModal.mode}
+          initialProduct={productModal.product || null}
+          loading={modalLoading}
+          error={modalError}
+          onSubmit={handleProductFormSubmit}
+          onCancel={closeAllModals}
+        />
+      ) : null}
+
+      {restockTarget ? (
+        <RestockDialog
+          product={restockTarget}
+          loading={modalLoading}
+          error={modalError}
+          onContinue={handleRestockContinue}
+          onCancel={closeAllModals}
+        />
+      ) : null}
+
+      {confirmState ? (
+        <ConfirmDialog
+          open
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          variant={confirmState.variant}
+          loading={modalLoading}
+          error={modalError}
+          onConfirm={handleConfirmExecute}
+          onCancel={closeAllModals}
+        />
+      ) : null}
     </div>
   );
 }
