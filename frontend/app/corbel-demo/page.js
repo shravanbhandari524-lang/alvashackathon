@@ -1,7 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import CorbelDashboard from "@/components/ui/corbel-sales-dashboard";
+
+const CorbelDashboard = dynamic(
+  () => import("@/components/ui/corbel-sales-dashboard"),
+  { ssr: false }
+);
 
 const settings = {
   storeName: "Corbel Supply Co.",
@@ -34,7 +39,7 @@ export default function CorbelDemoPage() {
   const dark = usePageDark();
   const palette = PALETTES.find((p) => p === settings.palette) ?? "mono";
   return (
-    <div className="min-h-screen w-full">
+    <div className="min-h-screen w-full" suppressHydrationWarning>
       <CorbelDashboard
         storeName={settings.storeName}
         ownerName={settings.ownerName}
