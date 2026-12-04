@@ -16,18 +16,18 @@ export default function MockCheckoutDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="mock-checkout-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/45 p-4 backdrop-blur-[2px]"
     >
-      <div className="w-full max-w-md rounded-xl border border-outline-variant bg-surface-container-lowest p-5 text-on-surface">
-        <div className="flex items-start justify-between gap-3 border-b border-outline-variant pb-3">
+      <div className="w-full max-w-md rounded-xl border border-outline-variant bg-surface-container-lowest p-5 text-on-surface sm:p-6">
+        <div className="flex items-start justify-between gap-3 border-b border-outline-variant/70 pb-3.5">
           <div>
             <h2
               id="mock-checkout-title"
-              className="text-base font-semibold text-on-surface"
+              className="text-base font-semibold tracking-tight text-on-surface"
             >
               Razorpay Test Checkout (Mock Mode)
             </h2>
-            <p className="mt-0.5 text-xs text-on-surface-variant">
+            <p className="mt-0.5 text-xs tabular-nums text-on-surface-variant">
               Order {dialog.orderId} · {dialog.razorpayOrderId}
             </p>
           </div>
@@ -36,15 +36,15 @@ export default function MockCheckoutDialog({
             disabled={disabled}
             onClick={onClose}
             aria-label="Close mock checkout"
-            className="rounded-lg px-2 py-1 text-xs font-medium text-on-surface-variant hover:bg-surface-container-low"
+            className="rounded-lg px-2.5 py-1 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low"
           >
             Close
           </button>
         </div>
 
-        <div className="my-4 space-y-2 rounded-lg bg-surface-container-low p-3.5">
-          <p className="text-xs text-on-surface-variant">Amount to pay</p>
-          <p className="text-2xl font-semibold tabular-nums text-on-surface">
+        <div className="my-4 space-y-2 rounded-lg bg-surface-container-low p-4">
+          <p className="text-xs font-medium text-on-surface-variant">Amount to pay</p>
+          <p className="text-2xl font-semibold tracking-tight tabular-nums text-on-surface">
             {formatINR(dialog.amount, { unit: "paise", currency: dialog.currency })}
           </p>
           <p className="text-xs text-on-surface-variant">

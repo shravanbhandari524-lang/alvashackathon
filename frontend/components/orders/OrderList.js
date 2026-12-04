@@ -17,7 +17,7 @@ export default function OrderList({
 }) {
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-3 rounded-xl border border-outline-variant bg-surface-container-low px-4 py-3">
+      <div className="flex items-start gap-3 rounded-xl border border-outline-variant/70 bg-surface-container-low px-4 py-3">
         <svg
           aria-hidden="true"
           viewBox="0 0 20 20"

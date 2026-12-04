@@ -18,11 +18,11 @@ export default function ItemsTable({ items = [], totalAmount, currency = "INR" }
       aria-labelledby="items-table-heading"
       className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest"
     >
-      <div className="flex items-center justify-between border-b border-outline-variant px-5 py-4">
+      <div className="flex items-center justify-between border-b border-outline-variant/75 px-5 py-4">
         <h2 id="items-table-heading" className="text-base font-semibold text-on-surface">
           Order Items
         </h2>
-        <span className="text-xs font-medium text-on-surface-variant">
+        <span className="text-xs font-medium tabular-nums text-on-surface-variant">
           {items.length} {items.length === 1 ? "item" : "items"}
         </span>
       </div>
@@ -30,22 +30,22 @@ export default function ItemsTable({ items = [], totalAmount, currency = "INR" }
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left">
           <thead>
-            <tr className="border-b border-outline-variant bg-surface-container-low text-xs font-medium text-on-surface-variant">
+            <tr className="border-b border-outline-variant/75 bg-surface-container-low text-xs font-medium text-on-surface-variant">
               <th scope="col" className="px-5 py-3">
                 Product Name
               </th>
-              <th scope="col" className="px-4 py-3 text-right">
+              <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">
                 Quantity
               </th>
-              <th scope="col" className="px-4 py-3 text-right">
+              <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">
                 Locked Unit Price
               </th>
-              <th scope="col" className="px-5 py-3 text-right">
+              <th scope="col" className="whitespace-nowrap px-5 py-3 text-right">
                 Line Total
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-outline-variant/70 text-sm">
+          <tbody className="divide-y divide-outline-variant/60 text-sm">
             {items.map((item, idx) => (
               <tr
                 key={`${item.productId || item.name}-${idx}`}
@@ -54,27 +54,27 @@ export default function ItemsTable({ items = [], totalAmount, currency = "INR" }
                 <td className="px-5 py-3.5 font-medium text-on-surface">
                   {item.name}
                 </td>
-                <td className="px-4 py-3.5 text-right tabular-nums text-on-surface">
+                <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-on-surface">
                   {item.quantity}
                 </td>
-                <td className="px-4 py-3.5 text-right tabular-nums text-on-surface-variant">
+                <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-on-surface-variant">
                   {formatINR(item.unitPrice, { currency })}
                 </td>
-                <td className="px-5 py-3.5 text-right font-medium tabular-nums text-on-surface">
+                <td className="whitespace-nowrap px-5 py-3.5 text-right font-medium tabular-nums text-on-surface">
                   {formatINR(item.lineTotal, { currency })}
                 </td>
               </tr>
             ))}
           </tbody>
           <tfoot>
-            <tr className="border-t border-outline-variant bg-surface-container-low">
+            <tr className="border-t border-outline-variant/75 bg-surface-container-low">
               <td
                 colSpan={3}
                 className="px-5 py-4 text-right text-sm font-medium text-on-surface"
               >
                 Total Amount
               </td>
-              <td className="px-5 py-4 text-right text-base font-semibold tabular-nums text-on-surface">
+              <td className="whitespace-nowrap px-5 py-4 text-right text-base font-semibold tracking-tight tabular-nums text-on-surface">
                 {formatINR(totalAmount, { currency })}
               </td>
             </tr>

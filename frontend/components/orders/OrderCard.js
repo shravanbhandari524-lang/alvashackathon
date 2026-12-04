@@ -35,16 +35,16 @@ export default function OrderCard({
 
   return (
     <article className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 transition-colors hover:border-outline sm:p-5">
-      <div className="flex flex-col justify-between gap-2 border-b border-outline-variant pb-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col justify-between gap-2.5 border-b border-outline-variant/65 pb-3 sm:flex-row sm:items-center">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Link
             href={`/orders/${encodeURIComponent(order.id)}`}
-            className="text-base font-semibold tabular-nums text-on-surface hover:text-primary"
+            className="text-base font-semibold tracking-tight tabular-nums text-on-surface hover:text-primary"
           >
             {order.id}
           </Link>
           {order.createdAt ? (
-            <span className="text-xs text-on-surface-variant">
+            <span className="text-xs tabular-nums text-on-surface-variant">
               {formatOrderDate(order.createdAt)}
             </span>
           ) : null}
@@ -56,23 +56,25 @@ export default function OrderCard({
         />
       </div>
 
-      <div className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center">
+      <div className="flex flex-col justify-between gap-3.5 py-4 sm:flex-row sm:items-center">
         <div className="min-w-0 space-y-1">
           <p className="text-xs font-medium uppercase tracking-wide text-on-surface-variant">
             Items
           </p>
-          <p className="text-sm text-on-surface">{summarizeItems(order.items)}</p>
+          <p className="max-w-[60ch] text-sm leading-relaxed text-on-surface">
+            {summarizeItems(order.items)}
+          </p>
         </div>
 
         <div className="shrink-0 sm:text-right">
           <p className="text-xs text-on-surface-variant">Total</p>
-          <p className="text-xl font-semibold tabular-nums text-on-surface">
+          <p className="text-xl font-semibold tracking-tight tabular-nums text-on-surface">
             {formatINR(order.totalAmount, { currency: order.currency })}
           </p>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-outline-variant pt-3">
+      <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-outline-variant/65 pt-3.5">
         <Link
           href={`/orders/${encodeURIComponent(order.id)}`}
           className="inline-flex min-h-10 items-center justify-center rounded-lg border border-outline-variant bg-surface-container-lowest px-3.5 py-2 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low"

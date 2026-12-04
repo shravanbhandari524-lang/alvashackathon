@@ -15,10 +15,10 @@ export default function PaymentStatusBadge({
       ) : null}
 
       <span
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
           isPaid
-            ? "bg-secondary-container text-on-secondary-container"
-            : "bg-tertiary-fixed text-tertiary"
+            ? "border-primary/20 bg-secondary-container text-on-secondary-container"
+            : "border-tertiary/20 bg-tertiary-fixed text-tertiary"
         }`}
       >
         <span

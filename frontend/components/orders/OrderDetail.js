@@ -79,12 +79,12 @@ export default function OrderDetail({
             ) : null}
           </div>
 
-          <div className="flex flex-col items-start gap-1 sm:items-end">
+          <div className="flex flex-col items-start gap-1.5 sm:items-end">
             <PaymentStatusBadge
               paymentStatus={order.paymentStatus}
               orderStatus={order.status}
             />
-            <span className="text-sm font-semibold tabular-nums text-on-surface">
+            <span className="text-base font-semibold tracking-tight tabular-nums text-on-surface">
               {formatINR(order.totalAmount, { currency: order.currency })}
             </span>
           </div>
