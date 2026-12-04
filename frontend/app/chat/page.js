@@ -4,7 +4,12 @@ import { useRef, useState } from "react";
 import ErrorState from "@/components/ErrorState";
 import Composer from "@/components/chat/Composer";
 import MessageList from "@/components/chat/MessageList";
-import { downloadInvoice, isMockMode, sendChatMessage } from "@/lib/api";
+import {
+  downloadAndSaveInvoice,
+  getOrders,
+  isMockMode,
+  sendChatMessage,
+} from "@/lib/api";
 import { useRole } from "@/lib/role-context";
 
 const CUSTOMER_SUGGESTIONS = [
@@ -99,15 +104,17 @@ export default function ChatPage() {
     try {
       const urlParts = String(attachment.url || "").split("/").filter(Boolean);
       const orderId = urlParts[urlParts.length - 1];
-      const { blob, filename } = await downloadInvoice(orderId);
-      const objectUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = objectUrl;
-      anchor.download = filename;
-      anchor.click();
-      URL.revokeObjectURL(objectUrl);
+      await downloadAndSaveInvoice(orderId);
     } catch (err) {
       setError(err);
+    }
+  }
+
+  async function handlePaymentSuccess() {
+    try {
+      await getOrders();
+    } catch {
+      // Non-blocking refresh; payment card already displays verified state.
     }
   }
 
@@ -186,6 +193,7 @@ export default function ChatPage() {
           loading={loading}
           onSelectSuggestion={(text) => sendMessage(text)}
           onDownloadAttachment={handleDownloadAttachment}
+          onPaymentSuccess={handlePaymentSuccess}
         />
 
         {error ? (

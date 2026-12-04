@@ -20,6 +20,7 @@ export default function MessageList({
   loading = false,
   onSelectSuggestion,
   onDownloadAttachment,
+  onPaymentSuccess = null,
 }) {
   const bottomRef = useRef(null);
 
@@ -79,6 +80,7 @@ export default function MessageList({
             key={message.id}
             message={message}
             onDownloadAttachment={onDownloadAttachment}
+            onPaymentSuccess={onPaymentSuccess}
           />
         ))}
 

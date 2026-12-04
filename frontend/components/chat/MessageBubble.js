@@ -4,7 +4,11 @@ import AttachmentLink from "@/components/chat/AttachmentLink";
 import PaymentRequestCard from "@/components/chat/PaymentRequestCard";
 import StepsPanel from "@/components/chat/StepsPanel";
 
-export default function MessageBubble({ message, onDownloadAttachment }) {
+export default function MessageBubble({
+  message,
+  onDownloadAttachment,
+  onPaymentSuccess = null,
+}) {
   const isUser = message.sender === "user";
 
   if (isUser) {
@@ -33,7 +37,10 @@ export default function MessageBubble({ message, onDownloadAttachment }) {
           {message.text}
         </p>
 
-        <PaymentRequestCard paymentRequest={message.paymentRequest} />
+        <PaymentRequestCard
+          paymentRequest={message.paymentRequest}
+          onPaymentSuccess={onPaymentSuccess}
+        />
 
         {message.pendingApproval ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-container-low px-3.5 py-2.5">

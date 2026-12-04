@@ -390,8 +390,22 @@ export async function mockDownloadInvoice(orderId, identity) {
   maybeThrowForcedError();
 
   const order = state.orders.find((o) => o.id === orderId);
-  if (!order || (identity.role !== "admin" && order.userId !== identity.userId)) {
-    throw new ApiError("INVOICE_NOT_FOUND", `Invoice for ${orderId} is unavailable.`, 404);
+  if (!order) {
+    throw new ApiError("INVOICE_NOT_FOUND", `Invoice for ${orderId} was not found.`, 404);
+  }
+  if (identity.role !== "admin" && order.userId !== identity.userId) {
+    throw new ApiError(
+      "FORBIDDEN",
+      "You do not have permission to download this invoice.",
+      403
+    );
+  }
+  if (order.paymentStatus !== "paid") {
+    throw new ApiError(
+      "INVOICE_NOT_FOUND",
+      `Invoice for ${orderId} is only available after payment is verified.`,
+      404
+    );
   }
 
   const lines = [

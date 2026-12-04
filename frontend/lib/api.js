@@ -278,13 +278,47 @@ export function getInvoiceUrl(orderId) {
 }
 
 export async function downloadInvoice(orderId) {
-  if (isMockMode()) {
-    return mockDownloadInvoice(orderId, getApiIdentity());
+  try {
+    if (isMockMode()) {
+      return await mockDownloadInvoice(orderId, getApiIdentity());
+    }
+    return await request(`/api/invoices/${encodeURIComponent(orderId)}`, {
+      method: "GET",
+      responseType: "blob",
+    });
+  } catch (rawError) {
+    const err = normaliseThrownError(rawError);
+    if (err.status === 403 || err.code === "FORBIDDEN") {
+      throw new ApiError(
+        "FORBIDDEN",
+        "You do not have permission to download this invoice.",
+        403
+      );
+    }
+    if (err.status === 404 || err.code === "NOT_FOUND" || err.code === "INVOICE_NOT_FOUND") {
+      throw new ApiError(
+        "INVOICE_NOT_FOUND",
+        "Invoice is not ready or was not found for this order.",
+        404
+      );
+    }
+    throw err;
   }
-  return request(`/api/invoices/${encodeURIComponent(orderId)}`, {
-    method: "GET",
-    responseType: "blob",
-  });
+}
+
+export async function downloadAndSaveInvoice(orderId) {
+  const { blob, filename } = await downloadInvoice(orderId);
+  if (typeof window !== "undefined") {
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = filename || `invoice-${orderId}.pdf`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+  return { filename };
 }
 
 // Admin endpoints

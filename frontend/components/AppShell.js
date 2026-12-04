@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import RoleSwitcher from "@/components/RoleSwitcher";
@@ -19,8 +20,31 @@ const NAV_BY_ROLE = {
   ],
 };
 
-export default function AppShell({ children }) {
+function RoleNav({ items }) {
   const pathname = usePathname();
+  return (
+    <nav aria-label="Primary navigation" className="flex items-center gap-2">
+      {items.map((item) => {
+        const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={`rounded px-3 py-1.5 text-sm font-medium ${
+              active
+                ? "bg-slate-900 text-white"
+                : "text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export default function AppShell({ children }) {
   const { role, userId } = useRole();
   const navItems = NAV_BY_ROLE[role] || NAV_BY_ROLE.customer;
   const mocksEnabled = isMockMode();
@@ -34,24 +58,23 @@ export default function AppShell({ children }) {
               Ops Copilot
             </Link>
 
-            <nav aria-label="Primary navigation" className="flex items-center gap-2">
-              {navItems.map((item) => {
-                const active = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`rounded px-3 py-1.5 text-sm font-medium ${
-                      active
-                        ? "bg-slate-900 text-white"
-                        : "text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
+            <Suspense
+              fallback={
+                <nav aria-label="Primary navigation" className="flex items-center gap-2">
+                  {navItems.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className="rounded px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </nav>
+              }
+            >
+              <RoleNav items={navItems} />
+            </Suspense>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
