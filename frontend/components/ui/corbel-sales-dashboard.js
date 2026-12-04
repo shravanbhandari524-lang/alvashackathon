@@ -1165,16 +1165,6 @@ function DashboardView({ storeName, accounts, activeAccount, onAccountChange, an
 /* =========================================================================
    Orders
    ========================================================================= */
-const ORDER_TABS = [
-  { id: "all", label: "All" },
-  { id: "pending_payment", label: "Pending" },
-  { id: "paid", label: "Paid" },
-  { id: "processing", label: "Processing" },
-  { id: "dispatched", label: "Dispatched" },
-  { id: "delivered", label: "Delivered" },
-  { id: "cancelled", label: "Cancelled" },
-];
-
 function StatusDot({ s }) {
   const key = String(s || "recorded");
   return (
@@ -1186,19 +1176,15 @@ function StatusDot({ s }) {
 }
 
 function OrdersView({ ordersState, onOpen, onRetry }) {
-  const orders = useMemo(() => (Array.isArray(ordersState?.items) ? ordersState.items : []), [ordersState]);
-  const [tab, setTab] = useState("all");
+  const orders = useMemo(() => {
+    const raw = Array.isArray(ordersState?.items) ? ordersState.items : [];
+    return [...raw].sort(
+      (a, b) => (new Date(b?.createdAt || 0).getTime() || 0) - (new Date(a?.createdAt || 0).getTime() || 0),
+    );
+  }, [ordersState]);
   const [q, setQ] = useState("");
-  const counts = useMemo(() => {
-    const c = { all: orders.length };
-    for (const t of ORDER_TABS) {
-      if (t.id !== "all") c[t.id] = orders.filter((o) => o.status === t.id).length;
-    }
-    return c;
-  }, [orders]);
   const shown = orders.filter((o) =>
-    (tab === "all" || o.status === tab) &&
-    (!q.trim() || `${o.id} ${o.customerName || ""}`.toLowerCase().includes(q.trim().toLowerCase().replace(/^#/, ""))),
+    !q.trim() || `${o.id} ${o.customerName || ""}`.toLowerCase().includes(q.trim().toLowerCase().replace(/^#/, "")),
   );
   const [weekCutoff] = useState(() => Date.now() - 7 * 86_400_000);
   const open = orders.filter(isOrderOpen);
@@ -1235,11 +1221,6 @@ function OrdersView({ ordersState, onOpen, onRetry }) {
 
       <motion.div className="grid gap-3" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.2 }}>
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="cb-noscroll -m-[3px] overflow-x-auto p-[3px]">
-            <div className="min-w-max">
-              <Segmented tabs label="Order status" items={ORDER_TABS} value={tab} onChange={setTab} counts={counts} />
-            </div>
-          </div>
           <label className="relative min-w-0 flex-[1_1_220px] sm:max-w-[320px]">
             <span className="sr-only">Search orders</span>
             <Search size={16} className="cb-faint pointer-events-none absolute left-[13px] top-1/2 -translate-y-1/2" aria-hidden="true" />
@@ -1265,7 +1246,7 @@ function OrdersView({ ordersState, onOpen, onRetry }) {
                   <th scope="col" className="whitespace-nowrap border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 font-semibold max-sm:hidden">Status</th>
                 </tr>
               </thead>
-              <tbody key={tab}>
+              <tbody>
                 {shown.map((o, i) => {
                   const cust = o.customerName || "Customer";
                   return (
@@ -1300,7 +1281,7 @@ function OrdersView({ ordersState, onOpen, onRetry }) {
             {!shown.length && (
               <div className="cb-muted grid place-items-center gap-1.5 px-4 py-14 text-center">
                 <b className="font-semibold text-[var(--cb-text)]">No orders found</b>
-                <span>{orders.length ? "Try another status filter or clear search." : "No orders exist in the database for this account yet."}</span>
+                <span>{orders.length ? "Clear search to view all orders." : "No orders exist in the database for this account yet."}</span>
               </div>
             )}
           </div>
