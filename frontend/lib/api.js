@@ -315,6 +315,8 @@ export async function sendChatMessage({ sessionId = null, message }) {
   return request("/api/chat", {
     method: "POST",
     body: { sessionId, message },
+    timeoutMs: 25000,
+    totalTimeoutMs: 25000,
   });
 }
 
