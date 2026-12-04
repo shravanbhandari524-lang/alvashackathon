@@ -380,8 +380,13 @@ const STYLE = `
    ========================================================================= */
 function Logo({ className = "" }) {
   return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <path d="M4.5 3.5h15v4.2h-4.6v4.4h-4.4v4.4H6.6v4h-2.1z" fill="currentColor" />
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <g transform="rotate(-30 12 12)">
+        <circle cx="7.3" cy="3.2" r="1.45" />
+        <rect x="5.5" y="4.7" width="3.6" height="14.6" rx="1.8" />
+        <rect x="14.9" y="4.7" width="3.6" height="14.6" rx="1.8" />
+        <circle cx="16.7" cy="20.8" r="1.45" />
+      </g>
     </svg>
   );
 }
@@ -2776,7 +2781,7 @@ export default function CorbelDashboard({
             transition={{ duration: 0.7, ease: EXPO }}
           >
             <button type="button" onClick={() => go("dashboard")} className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left" aria-label={`${storeName}: dashboard`}>
-              <span className="grid h-10 w-10 flex-none place-items-center rounded-[13px] bg-[var(--cb-pill)] text-[var(--cb-on-pill)]"><Logo className="h-5 w-5" /></span>
+              <Logo className="h-6 w-6 flex-none" />
               <span className="grid min-w-0 leading-[1.2]">
                 <b className="truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">{storeName}</b>
                 <small className="cb-muted whitespace-nowrap text-xs max-xl:hidden">Online and two shops</small>
