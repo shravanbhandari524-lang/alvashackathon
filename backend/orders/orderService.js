@@ -20,7 +20,13 @@ function roundMoney(n) {
 }
 
 export function mapOrderRow(row) {
-  const items = Array.isArray(row.items) ? row.items : [];
+  const items = Array.isArray(row.items)
+    ? row.items.map((item) => ({
+        ...item,
+        name: item.name || item.productName || "Item",
+      }))
+    : [];
+  const isPaid = row.payment_status === "paid";
   return {
     id: row.id,
     userId: row.user_id ?? null,
@@ -34,6 +40,7 @@ export function mapOrderRow(row) {
     razorpayOrderId: row.razorpay_order_id ?? null,
     razorpayPaymentId: row.razorpay_payment_id ?? null,
     invoiceNumber: row.invoice_number ?? null,
+    invoiceUrl: isPaid ? `/api/invoices/${row.id}` : null,
     paidAt: row.paid_at ?? null,
     items,
     createdAt: String(row.created_at),
@@ -59,10 +66,12 @@ export function mapLegacyTransactionRow(row) {
     razorpayOrderId: null,
     razorpayPaymentId: null,
     invoiceNumber: null,
+    invoiceUrl: null,
     paidAt: null,
     items: [
       {
         productId: row.product_id ?? null,
+        name: product?.name || "Unknown item",
         productName: product?.name || "Unknown item",
         unit: product?.unit ?? null,
         quantity: qty,

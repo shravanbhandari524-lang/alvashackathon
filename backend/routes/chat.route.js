@@ -6,7 +6,7 @@ import { handleChat } from "../agents/chatService.js";
 const chatRouter = Router();
 
 const ChatBodySchema = z.object({
-  sessionId: z.string().trim().optional(),
+  sessionId: z.string().trim().nullish(),
   message: z.string().trim().min(1, "message is required"),
 });
 

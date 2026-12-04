@@ -9,6 +9,7 @@ import { createTool } from "./toolWrapper.js";
 
 const OrderItemSchema = z.object({
   productId: z.string().uuid().nullable(),
+  name: z.string().optional(),
   productName: z.string(),
   unit: z.string().nullable(),
   quantity: z.number(),
@@ -29,6 +30,7 @@ const OrderSchema = z.object({
   razorpayOrderId: z.string().nullable().optional(),
   razorpayPaymentId: z.string().nullable().optional(),
   invoiceNumber: z.string().nullable().optional(),
+  invoiceUrl: z.string().nullable().optional(),
   paidAt: z.string().nullable().optional(),
   items: z.array(OrderItemSchema),
   createdAt: z.string(),

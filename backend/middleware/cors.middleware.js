@@ -17,8 +17,11 @@ export function corsMiddleware(req, res, next) {
     (origin && (DEFAULT_ORIGINS.has(origin) || env.corsOrigins.includes(origin)));
 
   if (origin && (allowed || env.corsOrigins.length === 0)) {
-    // Allow configured/default origins, or *.onrender.com preview/frontend URLs
-    if (allowed || /^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(origin)) {
+    // Allow configured/default origins, or *.onrender.com / *.vercel.app frontend URLs
+    if (
+      allowed ||
+      /^https:\/\/[a-z0-9-]+\.(onrender\.com|vercel\.app)$/i.test(origin)
+    ) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
     }
