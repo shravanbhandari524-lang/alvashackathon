@@ -462,6 +462,54 @@ try {
     assert.ok(r2.refundId);
     assert.equal(refundCalls, 1, "Refund gateway must not be called twice");
   });
+
+  let signupUserId = null;
+  await scenario("Scenario 6 (Direct Auth): signup -> login -> update password -> Google OAuth status", async () => {
+    const testEmail = `e2e-auth-${Date.now()}@example.test`;
+    const sRes = await api(baseUrl, "POST", "/api/auth/signup", {
+      body: {
+        ownerName: "E2E Direct User",
+        businessName: "E2E Store",
+        email: testEmail,
+        password: "Password123!",
+      },
+    });
+    assert.equal(sRes.status, 201, JSON.stringify(sRes.json));
+    assert.ok(sRes.json.token && sRes.json.user?.role === "customer");
+    signupUserId = sRes.json.user.id;
+
+    const badLogin = await api(baseUrl, "POST", "/api/auth/login", {
+      body: { email: testEmail, password: "WrongPassword" },
+    });
+    assert.equal(badLogin.status, 401);
+
+    const updPw = await api(baseUrl, "POST", "/api/auth/password", {
+      headers: { Authorization: `Bearer ${sRes.json.token}` },
+      body: { currentPassword: "Password123!", newPassword: "UpdatedPass456!" },
+    });
+    assert.equal(updPw.status, 200);
+    assert.equal(updPw.json.ok, true);
+
+    const oldLogin = await api(baseUrl, "POST", "/api/auth/login", {
+      body: { email: testEmail, password: "Password123!" },
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await api(baseUrl, "POST", "/api/auth/login", {
+      body: { email: testEmail, password: "UpdatedPass456!" },
+    });
+    assert.equal(newLogin.status, 200);
+    assert.ok(newLogin.json.token);
+
+    const gStatus = await api(baseUrl, "GET", "/api/auth/google/status");
+    assert.equal(gStatus.status, 200);
+    assert.equal(typeof gStatus.json.configured, "boolean");
+
+    // Clean up auth test user
+    try {
+      await supabase.from("users").delete().eq("id", signupUserId);
+    } catch {}
+  });
 } finally {
   if (tempOrderIds.length > 0) {
     await supabase.from("transactions").delete().in("order_id", tempOrderIds);

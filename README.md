@@ -55,7 +55,6 @@ Copy the example files and fill in your credentials locally (never commit `.env`
 - **Frontend (`frontend/.env.local` from `frontend/.env.example`):**
   - `NEXT_PUBLIC_API_BASE_URL` (e.g., `http://localhost:8080`)
   - `NEXT_PUBLIC_USE_MOCKS` (`false` for live backend, `true` for offline mock mode)
-  - `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_ANON_KEY` (required for Supabase Auth login/signup)
 
 ---
 

@@ -27,7 +27,7 @@ This document describes the technical architecture of the **Asha Traders Operati
 flowchart LR
   subgraph Browser["Browser (Next.js App Router)"]
     UI["Pages: /login, /signup, /chat, /orders, /dashboard, /approvals, /audit"]
-    RC["AuthContext (Supabase Auth + /api/auth/me)"]
+    RC["AuthContext (Direct App JWT + /api/auth/me)"]
     API["frontend/lib/api.js"]
     MOCK["lib/mocks/* (NEXT_PUBLIC_USE_MOCKS=true)"]
     RZPJS["Razorpay Checkout.js (Test Mode)"]
@@ -228,8 +228,9 @@ sequenceDiagram
 
 ## 7. Security, Resilience & Observability
 
-- **Supabase JWT Auth & Role Enforcement (`backend/middleware/role.middleware.js`):**
-  - Verifies `Authorization: Bearer <JWT>` via Supabase Auth (`supabase.auth.getUser(token)`), resolves or provisions the user in `public.users`, and attaches `req.user = { id, role, ... }` (`req.auth` synced) strictly from the database — ignoring any client-sent role or user ID headers.
+- **JWT Auth, Direct Google OAuth & Role Enforcement (`backend/middleware/role.middleware.js`, `backend/auth/authService.js`):**
+  - Verifies `Authorization: Bearer <JWT>` (HS256 signed by backend), loads the user from `public.users`, and attaches `req.user = { id, role, ... }` (`req.auth` synced) strictly from the database — ignoring any client-sent role or user ID headers.
+  - Supports Email/Password login & signup (`scrypt` password hashing), Direct Google OAuth 2.0 (`/api/auth/google` -> `/api/auth/google/callback` for customers), configurable owner default login (`ADMIN_DEFAULT_EMAIL` / `ADMIN_DEFAULT_PASSWORD`), and password updates (`/api/auth/password`) for both customer and admin.
   - `getOrderByIdScoped` and `listOrdersScoped` filter every customer read/payment/invoice/return/complaint by `user_id`.
   - Admin routes (`/api/admin/*`) enforce `requireAuth(["admin"])` and `req.user.role === "admin"`.
   - Logs `auth:login_failed` and `auth:permission_denied` audit events.

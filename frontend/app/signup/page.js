@@ -4,9 +4,8 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ErrorState from "@/components/ErrorState";
+import { getGoogleAuthStatus, isMockMode } from "@/lib/api";
 import { useAuth } from "@/lib/role-context";
-import { isSupabaseConfigured } from "@/lib/supabase";
-import { isMockMode } from "@/lib/api";
 
 function SignupFormContent() {
   const router = useRouter();
@@ -18,10 +17,8 @@ function SignupFormContent() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [googleConfigured, setGoogleConfigured] = useState(true);
   const [error, setError] = useState(null);
-
-  const supabaseReady = isMockMode() || isSupabaseConfigured();
 
   useEffect(() => {
     if (status === "authenticated") {
@@ -29,24 +26,33 @@ function SignupFormContent() {
     }
   }, [status, role, router]);
 
+  useEffect(() => {
+    if (isMockMode()) return;
+    let active = true;
+    getGoogleAuthStatus()
+      .then((res) => {
+        if (active && res && typeof res.configured === "boolean") {
+          setGoogleConfigured(res.configured);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (submitting) return;
     setError(null);
-    setNotice("");
     setSubmitting(true);
     try {
-      const res = await signUpWithEmail({
+      await signUpWithEmail({
         email,
         password,
         ownerName,
         businessName,
       });
-      if (res?.needsEmailConfirmation) {
-        setNotice(
-          "Account created. Please check your email for the confirmation link, then sign in."
-        );
-      }
     } catch (err) {
       setError(err);
     } finally {
@@ -59,7 +65,7 @@ function SignupFormContent() {
     setError(null);
     setGoogleLoading(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle("/chat");
     } catch (err) {
       setError(err);
       setGoogleLoading(false);
@@ -75,22 +81,6 @@ function SignupFormContent() {
         <p className="mt-1 text-sm text-slate-600">
           Place wholesale orders, pay via Razorpay test mode, and download GST invoices.
         </p>
-
-        {!supabaseReady ? (
-          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-            Supabase Auth env vars (<code className="font-mono">NEXT_PUBLIC_SUPABASE_URL</code>,{" "}
-            <code className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>) are not configured yet.
-          </div>
-        ) : null}
-
-        {notice ? (
-          <div
-            role="status"
-            className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"
-          >
-            {notice}
-          </div>
-        ) : null}
 
         {error ? (
           <div className="mt-4">
@@ -176,7 +166,7 @@ function SignupFormContent() {
 
           <button
             type="submit"
-            disabled={submitting || !supabaseReady}
+            disabled={submitting}
             className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? "Creating account..." : "Create Account"}
@@ -192,10 +182,16 @@ function SignupFormContent() {
         <button
           type="button"
           onClick={handleGoogle}
-          disabled={googleLoading || !supabaseReady}
+          disabled={googleLoading || !googleConfigured}
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <span>{googleLoading ? "Redirecting to Google..." : "Continue with Google"}</span>
+          <span>
+            {googleLoading
+              ? "Redirecting to Google..."
+              : googleConfigured
+              ? "Continue with Google"
+              : "Google Sign-In unavailable"}
+          </span>
         </button>
 
         <p className="mt-5 text-center text-xs text-slate-600">

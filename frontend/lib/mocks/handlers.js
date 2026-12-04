@@ -52,11 +52,53 @@ export async function mockGetAuthMe(identity) {
   const role = identity?.role === "admin" ? "admin" : "customer";
   return {
     id: identity?.userId || "cust-1",
-    authUserId: identity?.userId || "cust-1",
-    email: role === "admin" ? "owner@ashatraders.test" : "buyer@example.test",
+    email: role === "admin" ? "owner@ashatraders.in" : "buyer@example.test",
     name: role === "admin" ? "Asha (Owner)" : "Demo Buyer",
     businessName: role === "admin" ? "Asha Traders" : "Demo Kirana Store",
     role,
+    hasPassword: true,
+    googleLinked: false,
+  };
+}
+
+export async function mockLoginWithPassword({ email }) {
+  await delay(80);
+  const isAdmin = String(email || "").toLowerCase().includes("owner") ||
+    String(email || "").toLowerCase().includes("admin");
+  const user = {
+    id: isAdmin ? "admin-1" : "cust-1",
+    email: String(email || "buyer@example.test").toLowerCase(),
+    name: isAdmin ? "Asha (Owner)" : "Demo Buyer",
+    businessName: isAdmin ? "Asha Traders" : "Demo Kirana Store",
+    role: isAdmin ? "admin" : "customer",
+    hasPassword: true,
+    googleLinked: false,
+  };
+  return { token: `mock-jwt-${user.role}`, user };
+}
+
+export async function mockSignupWithPassword({ ownerName, businessName, email }) {
+  await delay(80);
+  return {
+    token: "mock-jwt-customer",
+    user: {
+      id: "cust-1",
+      email: String(email || "buyer@example.test").toLowerCase(),
+      name: ownerName || "Demo Buyer",
+      businessName: businessName || ownerName || "Demo Store",
+      role: "customer",
+      hasPassword: true,
+      googleLinked: false,
+    },
+  };
+}
+
+export async function mockUpdatePassword() {
+  await delay(80);
+  return {
+    ok: true,
+    hasPassword: true,
+    message: "Password updated successfully.",
   };
 }
 

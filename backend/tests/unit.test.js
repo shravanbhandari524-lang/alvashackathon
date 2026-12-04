@@ -13,6 +13,7 @@ import {
 } from "../admin/adminService.js";
 import { renderInvoicePdfBuffer } from "../invoices/invoiceService.js";
 import { createRequireAuth } from "../middleware/role.middleware.js";
+import { hashPassword, signJwt, verifyJwt, verifyPassword } from "../auth/authService.js";
 import {
   createDailyChatQuota,
   resetDailyChatQuota,
@@ -166,29 +167,45 @@ test("renderInvoicePdfBuffer outputs a valid PDF binary", async () => {
   assert.equal(buf.subarray(0, 5).toString("utf8"), "%PDF-");
 });
 
+test("hashPassword, verifyPassword, signJwt and verifyJwt validate cleanly and reject tampering", () => {
+  const hash = hashPassword("SecretPass123!");
+  assert.equal(verifyPassword("SecretPass123!", hash), true);
+  assert.equal(verifyPassword("WrongPass", hash), false);
+
+  const jwt = signJwt({ sub: "00000000-0000-4000-8000-000000000001", role: "customer" });
+  const claims = verifyJwt(jwt);
+  assert.equal(claims.sub, "00000000-0000-4000-8000-000000000001");
+
+  const [h, b, s] = jwt.split(".");
+  const tampered = `${h}.${b}.${s.slice(0, -1)}${s.endsWith("A") ? "B" : "A"}`;
+  assert.throws(() => verifyJwt(tampered), /Invalid authentication token signature/i);
+});
+
 test("createRequireAuth verifies JWT, ignores spoofed x-role/x-user-id headers, and sets req.user from DB", async () => {
   const auditCalls = [];
   const fakeUid = "00000000-0000-4000-8000-000000000001";
+  const adminUid = "00000000-0000-4000-8000-000000000002";
   const audit = async (ev) => {
     auditCalls.push(ev);
     return ev;
   };
-  const verifyJwt = async (tok) => {
-    if (tok === "good-customer-jwt") return { id: fakeUid, email: "c@example.com" };
-    if (tok === "good-admin-jwt") return { id: fakeUid, email: "a@example.com" };
+  const verifyToken = async (tok) => {
+    if (tok === "good-customer-jwt") return { sub: fakeUid };
+    if (tok === "good-admin-jwt") return { sub: adminUid };
     throw new Error("bad jwt");
   };
-  const resolveUser = async (authUser) => ({
-    id: authUser.id,
-    authUserId: authUser.id,
-    email: authUser.email,
+  const loadUser = async (uid) => ({
+    id: uid,
+    email: uid === adminUid ? "owner@ashatraders.in" : "c@example.com",
     name: "Test User",
     businessName: "Asha Traders",
-    role: authUser.email === "a@example.com" ? "admin" : "customer",
+    role: uid === adminUid ? "admin" : "customer",
+    hasPassword: true,
+    googleLinked: false,
   });
 
   // 1. Missing Bearer token (even with spoofed x-role/x-user-id headers) -> 401
-  const mwAny = createRequireAuth(["customer", "admin"], { verifyJwt, resolveUser, audit });
+  const mwAny = createRequireAuth(["customer", "admin"], { verifyToken, loadUser, audit });
   let err1 = null;
   await mwAny(
     { headers: { "x-role": "admin", "x-user-id": fakeUid }, method: "GET", originalUrl: "/api/orders" },
@@ -201,7 +218,7 @@ test("createRequireAuth verifies JWT, ignores spoofed x-role/x-user-id headers, 
   assert.equal(err1?.code, "UNAUTHORIZED");
 
   // 2. Customer token hitting admin route (with spoofed x-role: admin) -> 403 from DB role
-  const mwAdmin = createRequireAuth(["admin"], { verifyJwt, resolveUser, audit });
+  const mwAdmin = createRequireAuth(["admin"], { verifyToken, loadUser, audit });
   let err2 = null;
   const reqCust = {
     headers: { authorization: "Bearer good-customer-jwt", "x-role": "admin" },
@@ -223,8 +240,8 @@ test("createRequireAuth verifies JWT, ignores spoofed x-role/x-user-id headers, 
     err3 = e || null;
   });
   assert.equal(err3, null);
-  assert.deepEqual({ id: reqAdmin.user.id, role: reqAdmin.user.role }, { id: fakeUid, role: "admin" });
-  assert.equal(reqAdmin.auth.userId, fakeUid);
+  assert.deepEqual({ id: reqAdmin.user.id, role: reqAdmin.user.role }, { id: adminUid, role: "admin" });
+  assert.equal(reqAdmin.auth.userId, adminUid);
 });
 
 test("createTool validates Zod input and output cleanly", async () => {

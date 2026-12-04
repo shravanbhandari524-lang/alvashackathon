@@ -159,7 +159,11 @@ Needs from owner: <keys, SQL to approve, decisions>
 All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; role and `userId` are resolved server-side from the verified token + database, never from client headers). Errors: HTTP status + `{ "error": { "code": "...", "message": "..." } }`. **Do not change this contract without recording it in the changelog below and telling both developers.**
 
 **Auth (both roles)**
-- `GET /api/auth/me` → `{ id, authUserId, email, name, businessName, role }` (`customer | admin`)
+- `POST /api/auth/signup` body `{ ownerName, businessName?, email, password }` → `{ token, user }` (customer only)
+- `POST /api/auth/login` body `{ email, password }` → `{ token, user }`
+- `POST /api/auth/password` body `{ currentPassword?, newPassword }` → `{ ok, hasPassword, message }`
+- `GET /api/auth/google` / `GET /api/auth/google/callback` / `GET /api/auth/google/status` → Direct Google OAuth 2.0 flow
+- `GET /api/auth/me` → `{ id, email, name, businessName, role, hasPassword, googleLinked }` (`customer | admin`)
 
 **Chat (both roles)**
 - `POST /api/chat` body `{ sessionId, message }` → `{ sessionId, reply, steps: [{ type, name, summary, at }], pendingApproval: null | { id, kind, details }, paymentRequest: null | { orderId, amount, currency }, attachments: [{ type, label, url }] }`
@@ -185,6 +189,7 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 - `GET /api/admin/events/stream` → Server-Sent Events of live audit events
 
 **Contract changelog**
+- 2026-12-04 (Direct Auth + Google OAuth): Replaced Supabase Auth with backend HS256 JWT auth (`POST /api/auth/login`, `/signup`, `/password`) and direct Google OAuth 2.0 (`GET /api/auth/google`, `/google/callback`, `/google/status`), plus `/account` update-password UI.
 - 2026-12-04 (Step 1 Auth): Replaced temporary `x-role` / `x-user-id` headers with `Authorization: Bearer <JWT>` verified via Supabase Auth + DB `users.role`, and added `GET /api/auth/me`.
 
 ---

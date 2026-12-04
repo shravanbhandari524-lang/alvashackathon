@@ -96,6 +96,6 @@ Every action is schema-validated (**Zod**), role-isolated, logged to a secret-re
 
 ## 6. Intentional Scope Boundaries
 
-- **Authentication & Role Model:** Authenticated via Supabase Auth (Email/Password or Google OAuth) sending `Authorization: Bearer <JWT>`, with `role` (`customer | admin`) enforced server-side from `public.users`. Role switcher has been removed from the UI, and `/dashboard`, `/approvals`, `/audit` enforce admin-only route guards.
+- **Authentication & Role Model:** Authenticated via backend HS256 JWT (Email/Password login/signup for customer & admin with configurable default admin password, plus Direct Google OAuth 2.0 for customers, and `/account` password updates for both roles), sending `Authorization: Bearer <JWT>`, with `role` (`customer | admin`) enforced server-side from `public.users`. Role switcher has been removed from the UI, and `/dashboard`, `/approvals`, `/audit` enforce admin-only route guards.
 - **Test Payments Only:** Configured strictly for Razorpay test mode (`rzp_test_` keys; UPI `success@razorpay` / `failure@razorpay` or test cards).
 - **No External Messaging Channels:** WhatsApp/SMS/email integrations are intentionally out of scope (`backend.md`); complaint replies and approval outcomes are served in-app.

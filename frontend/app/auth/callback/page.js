@@ -1,60 +1,82 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Loading from "@/components/Loading";
 import ErrorState from "@/components/ErrorState";
 import { ApiError } from "@/lib/errors";
+import { setAuthToken } from "@/lib/api";
 import { useAuth } from "@/lib/role-context";
-import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
 
 function CallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { refreshProfile, role, status } = useAuth();
   const [error, setError] = useState(null);
+  const startedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
 
-    async function completeAuth() {
-      if (!isSupabaseConfigured()) {
-        router.replace("/login");
+    async function completeOAuth() {
+      if (startedRef.current) return;
+      startedRef.current = true;
+
+      const queryErr = searchParams?.get("error");
+      if (queryErr) {
+        if (active) {
+          setError(new ApiError("OAUTH_CALLBACK_ERROR", queryErr, 400));
+        }
         return;
       }
 
-      const authErrorDesc =
-        searchParams?.get("error_description") || searchParams?.get("error");
-      if (authErrorDesc) {
+      const rawHash =
+        typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") : "";
+      const hashParams = new URLSearchParams(rawHash);
+      const token = hashParams.get("token");
+      const nextRaw = hashParams.get("next") || searchParams?.get("next") || "";
+
+      if (typeof window !== "undefined" && rawHash) {
+        // Scrub JWT from URL fragment immediately
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+
+      if (!token) {
         if (active) {
-          setError(new ApiError("OAUTH_CALLBACK_ERROR", authErrorDesc, 400));
+          setError(
+            new ApiError(
+              "OAUTH_TOKEN_MISSING",
+              "Google sign-in did not return an authentication token. Please try again.",
+              400
+            )
+          );
         }
         return;
       }
 
       try {
-        const supabase = getSupabaseBrowserClient();
-        const code = searchParams?.get("code");
-        const { data: existing } = await supabase.auth.getSession();
-
-        if (!existing?.session && code) {
-          const { error: exErr } = await supabase.auth.exchangeCodeForSession(code);
-          if (exErr) throw new ApiError("OAUTH_EXCHANGE_FAILED", exErr.message, 400);
-        }
-
-        const profile = await refreshProfile();
+        setAuthToken(token);
+        const profile = await refreshProfile(token);
         if (!active) return;
 
-        const target =
-          profile?.role === "admin" ? "/dashboard" : "/chat";
-        router.replace(target);
+        if (!profile) {
+          throw new ApiError("AUTH_FAILED", "Could not verify signed-in session.", 401);
+        }
+
+        const safeNext =
+          nextRaw && nextRaw.startsWith("/") && !nextRaw.startsWith("//")
+            ? nextRaw
+            : profile.role === "admin"
+            ? "/dashboard"
+            : "/chat";
+        router.replace(safeNext);
       } catch (err) {
         if (active) setError(err);
       }
     }
 
-    completeAuth();
+    completeOAuth();
     return () => {
       active = false;
     };
@@ -82,7 +104,7 @@ function CallbackContent() {
 
   return (
     <div className="py-12">
-      <Loading label="Completing sign-in..." />
+      <Loading label="Completing Google sign-in..." />
     </div>
   );
 }

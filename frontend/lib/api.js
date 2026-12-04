@@ -1,5 +1,4 @@
 import { ApiError, toErrorInfo } from "./errors.js";
-import { getCurrentAccessToken } from "./supabase.js";
 import { MOCK_USERS } from "./mocks/data.js";
 import {
   isMockStreamFailure,
@@ -20,11 +19,14 @@ import {
   mockGetOrderById,
   mockGetOrders,
   mockGetProducts,
+  mockLoginWithPassword,
   mockReplyToComplaint,
   mockRestockProduct,
   mockSendChatMessage,
+  mockSignupWithPassword,
   mockSubscribeAdminEvents,
   mockUpdateAdminProduct,
+  mockUpdatePassword,
   mockVerifyPayment,
   setMockStreamFailure,
 } from "./mocks/handlers.js";
@@ -35,6 +37,7 @@ const DEFAULT_MAX_RETRIES = 1;
 const RETRY_DELAY_MS = 300;
 const STREAM_CONNECT_TIMEOUT_MS = 5000;
 const RETRYABLE_STATUSES = new Set([408, 429, 502, 503, 504]);
+const TOKEN_STORAGE_KEY = "ops_copilot_jwt";
 
 const defaultCustomer = MOCK_USERS.find((u) => u.role === "customer") || MOCK_USERS[0];
 
@@ -47,10 +50,29 @@ let currentAuthToken = null;
 
 export function setAuthToken(token) {
   currentAuthToken = token ? String(token) : null;
+  if (typeof window !== "undefined") {
+    try {
+      if (currentAuthToken) {
+        window.localStorage.setItem(TOKEN_STORAGE_KEY, currentAuthToken);
+      } else {
+        window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+    } catch {}
+  }
 }
 
 export function getAuthToken() {
-  return currentAuthToken;
+  if (currentAuthToken) return currentAuthToken;
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (stored) {
+        currentAuthToken = stored;
+        return stored;
+      }
+    } catch {}
+  }
+  return null;
 }
 
 export function setApiIdentity({ role, userId }) {
@@ -78,7 +100,7 @@ export function getApiBaseUrl() {
 }
 
 async function buildHeaders(extraHeaders = {}, tokenOverride = null) {
-  const token = tokenOverride || currentAuthToken || (await getCurrentAccessToken());
+  const token = tokenOverride || getAuthToken();
   return {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...extraHeaders,
@@ -323,6 +345,65 @@ export async function getAuthMe(tokenOverride = null) {
     return mockGetAuthMe(getApiIdentity());
   }
   return request("/api/auth/me", { maxRetries: 0, tokenOverride });
+}
+
+export async function loginWithPassword({ email, password }) {
+  if (isMockMode()) {
+    return mockLoginWithPassword({ email, password });
+  }
+  return request("/api/auth/login", {
+    method: "POST",
+    body: { email, password },
+    maxRetries: 0,
+  });
+}
+
+export async function signupWithPassword({ ownerName, businessName, email, password }) {
+  if (isMockMode()) {
+    return mockSignupWithPassword({ ownerName, businessName, email, password });
+  }
+  return request("/api/auth/signup", {
+    method: "POST",
+    body: { ownerName, businessName, email, password },
+    maxRetries: 0,
+  });
+}
+
+export async function updatePassword({ currentPassword = "", newPassword }) {
+  if (isMockMode()) {
+    return mockUpdatePassword({ currentPassword, newPassword });
+  }
+  return request("/api/auth/password", {
+    method: "POST",
+    body: { currentPassword, newPassword },
+    maxRetries: 0,
+  });
+}
+
+export async function getGoogleAuthStatus() {
+  if (isMockMode()) {
+    return { configured: true };
+  }
+  return request("/api/auth/google/status", { maxRetries: 0 });
+}
+
+export function getGoogleOAuthStartUrl({ nextPath = "/chat" } = {}) {
+  const baseUrl = getBaseUrl();
+  if (!baseUrl) {
+    throw new ApiError(
+      "BACKEND_NOT_CONFIGURED",
+      "NEXT_PUBLIC_API_BASE_URL is not configured.",
+      0
+    );
+  }
+  const params = new URLSearchParams();
+  if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
+    params.set("next", nextPath);
+  }
+  if (typeof window !== "undefined") {
+    params.set("origin", window.location.origin);
+  }
+  return `${baseUrl}/api/auth/google?${params.toString()}`;
 }
 
 // Chat (both roles)

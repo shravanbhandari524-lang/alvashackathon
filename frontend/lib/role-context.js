@@ -9,10 +9,18 @@ import {
   useRef,
   useState,
 } from "react";
-import { ApiError } from "@/lib/errors";
-import { getAuthMe, isMockMode, setApiIdentity, setAuthToken } from "@/lib/api";
+import {
+  getAuthMe,
+  getAuthToken,
+  getGoogleOAuthStartUrl,
+  isMockMode,
+  loginWithPassword,
+  setApiIdentity,
+  setAuthToken,
+  signupWithPassword,
+  updatePassword as apiUpdatePassword,
+} from "@/lib/api";
 import { MOCK_USERS } from "@/lib/mocks/data";
-import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
 
 const AuthContext = createContext(null);
 
@@ -26,7 +34,6 @@ const INITIAL_STATE = {
 
 export function RoleProvider({ children }) {
   const mocksEnabled = isMockMode();
-  const supabaseConfigured = isSupabaseConfigured();
   const [state, setState] = useState(() => {
     if (mocksEnabled) {
       const mockCustomer =
@@ -40,23 +47,12 @@ export function RoleProvider({ children }) {
           name: mockCustomer.name,
           businessName: mockCustomer.name,
           role: mockCustomer.role,
+          hasPassword: true,
+          googleLinked: false,
         },
         role: mockCustomer.role,
         userId: mockCustomer.id,
         authError: null,
-      };
-    }
-    if (!supabaseConfigured) {
-      return {
-        status: "unauthenticated",
-        user: null,
-        role: null,
-        userId: null,
-        authError: new ApiError(
-          "AUTH_NOT_CONFIGURED",
-          "Supabase Auth is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.",
-          503
-        ),
       };
     }
     return INITIAL_STATE;
@@ -64,10 +60,10 @@ export function RoleProvider({ children }) {
 
   const activeSyncIdRef = useRef(0);
 
-  const syncFromSession = useCallback(async (session) => {
+  const syncWithToken = useCallback(async (token) => {
     const syncId = ++activeSyncIdRef.current;
 
-    if (!session?.access_token) {
+    if (!token) {
       setAuthToken(null);
       if (syncId === activeSyncIdRef.current) {
         setState({
@@ -81,20 +77,21 @@ export function RoleProvider({ children }) {
       return null;
     }
 
-    setAuthToken(session.access_token);
+    setAuthToken(token);
 
     try {
-      const profile = await getAuthMe(session.access_token);
+      const profile = await getAuthMe(token);
       if (syncId !== activeSyncIdRef.current) return profile;
 
       const safeRole = profile?.role === "admin" ? "admin" : "customer";
       const normalizedUser = {
         id: profile.id,
-        authUserId: profile.authUserId || session.user?.id || profile.id,
-        email: profile.email || session.user?.email || null,
-        name: profile.name || session.user?.email || "User",
+        email: profile.email || null,
+        name: profile.name || profile.email || "User",
         businessName: profile.businessName || profile.name || null,
         role: safeRole,
+        hasPassword: Boolean(profile.hasPassword),
+        googleLinked: Boolean(profile.googleLinked),
       };
 
       setState({
@@ -110,32 +107,21 @@ export function RoleProvider({ children }) {
 
       if (err?.status === 401 || err?.code === "UNAUTHORIZED") {
         setAuthToken(null);
-        try {
-          const client = getSupabaseBrowserClient();
-          await client.auth.signOut({ scope: "local" });
-        } catch {}
         setState({
           status: "unauthenticated",
           user: null,
           role: null,
           userId: null,
-          authError: err,
+          authError: null,
         });
         return null;
       }
 
       setState({
-        status: "authenticated",
-        user: {
-          id: session.user?.id || "",
-          authUserId: session.user?.id || "",
-          email: session.user?.email || null,
-          name: session.user?.email || "User",
-          businessName: null,
-          role: "customer",
-        },
-        role: "customer",
-        userId: session.user?.id || "",
+        status: "unauthenticated",
+        user: null,
+        role: null,
+        userId: null,
         authError: err,
       });
       return null;
@@ -143,148 +129,124 @@ export function RoleProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (mocksEnabled || !supabaseConfigured) return undefined;
-
-    let active = true;
-    const supabase = getSupabaseBrowserClient();
-
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (!active) return;
-        return syncFromSession(data?.session || null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setState({
-          status: "unauthenticated",
-          user: null,
-          role: null,
-          userId: null,
-          authError: err,
-        });
-      });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      syncFromSession(session || null);
-    });
-
-    return () => {
-      active = false;
-      listener?.subscription?.unsubscribe();
-    };
-  }, [mocksEnabled, supabaseConfigured, syncFromSession]);
+    if (mocksEnabled) return undefined;
+    const existingToken = getAuthToken();
+    const timer = setTimeout(() => {
+      syncWithToken(existingToken);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [mocksEnabled, syncWithToken]);
 
   const signInWithEmail = useCallback(
     async ({ email, password }) => {
-      if (mocksEnabled) {
-        const matched = MOCK_USERS.find((u) => u.role === "customer") || MOCK_USERS[0];
-        setApiIdentity({ role: matched.role, userId: matched.id });
-        const mockUser = {
-          id: matched.id,
-          email: String(email || "demo@example.test"),
-          name: matched.name,
-          businessName: matched.name,
-          role: matched.role,
-        };
+      const res = await loginWithPassword({ email, password });
+      if (mocksEnabled && res?.user) {
+        setApiIdentity({ role: res.user.role, userId: res.user.id });
         setState({
           status: "authenticated",
-          user: mockUser,
-          role: mockUser.role,
-          userId: mockUser.id,
+          user: res.user,
+          role: res.user.role,
+          userId: res.user.id,
           authError: null,
         });
-        return { user: mockUser };
+        return { user: res.user };
       }
 
-      const supabase = getSupabaseBrowserClient();
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: String(email || "").trim(),
-        password: String(password || ""),
-      });
-
-      if (error) {
-        throw new ApiError("AUTH_FAILED", error.message || "Invalid email or password", 401);
+      const token = res?.token;
+      if (token) {
+        setAuthToken(token);
+      }
+      if (res?.user) {
+        const safeRole = res.user.role === "admin" ? "admin" : "customer";
+        const normalized = { ...res.user, role: safeRole };
+        setState({
+          status: "authenticated",
+          user: normalized,
+          role: safeRole,
+          userId: normalized.id,
+          authError: null,
+        });
+        return { user: normalized };
       }
 
-      const profile = await syncFromSession(data.session);
+      const profile = await syncWithToken(token);
       return { user: profile };
     },
-    [mocksEnabled, syncFromSession]
+    [mocksEnabled, syncWithToken]
   );
 
   const signUpWithEmail = useCallback(
     async ({ email, password, ownerName = "", businessName = "" }) => {
-      if (mocksEnabled) {
-        return signInWithEmail({ email, password });
-      }
-
-      const supabase = getSupabaseBrowserClient();
-      const redirectTo =
-        typeof window !== "undefined"
-          ? `${window.location.origin}/auth/callback`
-          : undefined;
-
-      const { data, error } = await supabase.auth.signUp({
-        email: String(email || "").trim(),
-        password: String(password || ""),
-        options: {
-          emailRedirectTo: redirectTo,
-          data: {
-            owner_name: String(ownerName || "").trim(),
-            business_name: String(businessName || ownerName || "").trim(),
-          },
-        },
+      const res = await signupWithPassword({
+        ownerName,
+        businessName,
+        email,
+        password,
       });
 
-      if (error) {
-        throw new ApiError("SIGNUP_FAILED", error.message || "Sign up failed", 400);
+      if (mocksEnabled && res?.user) {
+        setApiIdentity({ role: res.user.role, userId: res.user.id });
+        setState({
+          status: "authenticated",
+          user: res.user,
+          role: res.user.role,
+          userId: res.user.id,
+          authError: null,
+        });
+        return { user: res.user };
       }
 
-      if (data?.session) {
-        const profile = await syncFromSession(data.session);
-        return { user: profile, needsEmailConfirmation: false };
+      const token = res?.token;
+      if (token) {
+        setAuthToken(token);
+      }
+      if (res?.user) {
+        const safeRole = res.user.role === "admin" ? "admin" : "customer";
+        const normalized = { ...res.user, role: safeRole };
+        setState({
+          status: "authenticated",
+          user: normalized,
+          role: safeRole,
+          userId: normalized.id,
+          authError: null,
+        });
+        return { user: normalized };
       }
 
-      return { user: null, needsEmailConfirmation: true };
+      const profile = await syncWithToken(token);
+      return { user: profile };
     },
-    [mocksEnabled, signInWithEmail, syncFromSession]
+    [mocksEnabled, syncWithToken]
   );
 
-  const signInWithGoogle = useCallback(async () => {
-    if (mocksEnabled) {
-      return signInWithEmail({ email: "google-demo@example.test", password: "mock" });
-    }
+  const signInWithGoogle = useCallback(
+    async (nextPath = "/chat") => {
+      if (mocksEnabled) {
+        return signInWithEmail({ email: "google-demo@example.test", password: "mock" });
+      }
+      const url = getGoogleOAuthStartUrl({ nextPath });
+      if (typeof window !== "undefined") {
+        window.location.assign(url);
+      }
+      return { url };
+    },
+    [mocksEnabled, signInWithEmail]
+  );
 
-    const supabase = getSupabaseBrowserClient();
-    const redirectTo =
-      typeof window !== "undefined"
-        ? `${window.location.origin}/auth/callback`
-        : undefined;
-
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo,
-      },
-    });
-
-    if (error) {
-      throw new ApiError("OAUTH_FAILED", error.message || "Google sign-in failed", 400);
-    }
-    return data;
-  }, [mocksEnabled, signInWithEmail]);
+  const updatePassword = useCallback(
+    async ({ currentPassword = "", newPassword }) => {
+      const result = await apiUpdatePassword({ currentPassword, newPassword });
+      setState((prev) => ({
+        ...prev,
+        user: prev.user ? { ...prev.user, hasPassword: true } : prev.user,
+      }));
+      return result;
+    },
+    []
+  );
 
   const signOut = useCallback(async () => {
     setAuthToken(null);
-    if (!mocksEnabled && isSupabaseConfigured()) {
-      const supabase = getSupabaseBrowserClient();
-      const { error } = await supabase.auth.signOut();
-      if (error) {
-        await supabase.auth.signOut({ scope: "local" }).catch(() => {});
-      }
-    }
     setState({
       status: "unauthenticated",
       user: null,
@@ -292,14 +254,16 @@ export function RoleProvider({ children }) {
       userId: null,
       authError: null,
     });
-  }, [mocksEnabled]);
+  }, []);
 
-  const refreshProfile = useCallback(async () => {
-    if (mocksEnabled || !isSupabaseConfigured()) return null;
-    const supabase = getSupabaseBrowserClient();
-    const { data } = await supabase.auth.getSession();
-    return syncFromSession(data?.session || null);
-  }, [mocksEnabled, syncFromSession]);
+  const refreshProfile = useCallback(
+    async (tokenOverride = null) => {
+      if (mocksEnabled) return state.user;
+      const token = tokenOverride || getAuthToken();
+      return syncWithToken(token);
+    },
+    [mocksEnabled, state.user, syncWithToken]
+  );
 
   const value = useMemo(
     () => ({
@@ -314,6 +278,7 @@ export function RoleProvider({ children }) {
       signInWithEmail,
       signUpWithEmail,
       signInWithGoogle,
+      updatePassword,
       signOut,
       refreshProfile,
     }),
@@ -322,6 +287,7 @@ export function RoleProvider({ children }) {
       signInWithEmail,
       signUpWithEmail,
       signInWithGoogle,
+      updatePassword,
       signOut,
       refreshProfile,
     ]
