@@ -1,10 +1,10 @@
-# Project Summary — Operations Copilot for Indian Micro & Small Businesses
+# Project Summary — Vendora Assistant (Demo Store: Asha Traders)
 
 ## 1. Executive Summary
 
 Small Indian wholesale and retail businesses frequently run daily operations—enquiries, messy product queries, order taking, quotations, payment follow-ups, complaints, and stock updates—across notebooks, spreadsheets, and chat apps.
 
-**Asha Traders Operations Copilot** is an AI agentic assistant for an Indian grocery and stationery wholesaler (**Asha Traders**). It pairs:
+**Vendora Assistant** (demo store: **Asha Traders**, an Indian grocery and stationery wholesaler) is an AI operations copilot pairing:
 - A **customer-facing multilingual chatbot** (`English`, `Hinglish`, `Hindi`, `Kannada/Kanglish`) for product discovery, live INR price/stock checks, guided order placement, **Razorpay (Test Mode)** checkout, downloadable **PDF tax invoices**, complaints, and policy-backed cancellations/returns.
 - An **owner/admin dashboard & admin chatbot** for inventory updates, low-stock alerts, price updates, soft-deletes, complaint replies, approval/rejection of escalated requests (with automated Razorpay test-mode refunds), real-time **SSE audit logs**, efficiency metrics, and **IST daily business summaries**.
 
@@ -42,9 +42,13 @@ Every action is schema-validated (**Zod**), authenticated via backend **HS256 JW
    - Policy-clear cancellations (`pending_payment` / `confirmed`, `<= ₹25,000`) and unopened damaged returns (`<= 48h`) auto-approve; everything else escalates to `approvals`. Complaints always go to the owner.
 
 ### 2.3 Admin / Owner Capabilities
-1. **Manual Control Dashboard (`/dashboard`) + Admin Chat (`/chat`):**
-   - Catalog CRUD, confirmed price updates/restocks (`confirmed: true` guard), soft deletes (`is_deleted = true`), non-repeating low-stock alerts, complaint replies, and IST daily business summaries.
-2. **Approvals & Idempotent Razorpay Refunds (`/approvals`):**
+1. **Manual Control Dashboard (`/dashboard`), Analytics & Admin Chat (`/chat`):**
+   - Full catalog management (name, category, threshold, aliases, confirmed price updates), bulk actions (`restock`, `set_threshold`, `soft_delete`, max 50), deleted products tab + restore, non-repeating low-stock/OOS alerts, complaint replies, and read-only `get_analytics` chat tool.
+   - Multi-day IST sales analytics (`GET /api/admin/analytics`), extended IST daily summary (grossRevenue, refunds, netRevenue, unitsSold, AOV, returnRate, top 5 products) + scheduled 21:00 IST `node-cron` persistence, and URL-persisted IST date filters across Orders, Returns, Complaints, Approvals, and Audit.
+2. **Notifications, Web Push & Safe Data Cleanup (`/account`, `/dashboard`):**
+   - In-app notification bell (polling + SSE for admin) and opt-in browser Web Push (`web-push` + `/sw.js`), with automated owner & customer triggers that never fail the primary payment/order transaction.
+   - Dashboard-only retention cleanup (`preview` -> `confirmed: true`) enforcing minimum 7-day age and strict whitelist protection so paid/refunded orders, transactions, and invoices can never be deleted.
+3. **Approvals & Idempotent Razorpay Refunds (`/approvals`):**
    - Approving a cancellation or return for a paid order automatically triggers an idempotent Razorpay test-mode refund (`refundPaidOrder`), records `refund_id` / `refund_status` / `refund_amount` across `orders`, `returns`, `OrderDetail.js`, `ReturnsList.js`, and chat steps, and atomically restores stock (`restore_order_stock`) when policy permits.
 3. **Abuse Controls, Live Audit & Efficiency Metrics (`/audit`, `/dashboard`):**
    - Rate limiting via `express-rate-limit` (`20/min` chat, `10/min` payments & auth), per-user daily chat cap (`DAILY_CHAT_LIMIT=100`), `1000`-char message limit, `64kb` body cap, `helmet`, strict CORS, live SSE audit feed, and `computeAuditMetrics()` comparing measured agent duration against configurable `MANUAL_BASELINE_SECONDS` (`180s`).

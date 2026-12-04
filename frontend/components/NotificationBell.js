@@ -1,0 +1,246 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  getNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  subscribeAdminEvents,
+} from "@/lib/api";
+
+function formatTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export default function NotificationBell({ role, userId }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const containerRef = useRef(null);
+
+  const loadNotifications = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const data = await getNotifications({ limit: 30 });
+      setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
+      setUnreadCount(Number(data?.unreadCount || 0));
+      setError(null);
+    } catch (err) {
+      setError(err?.message || "Failed to load notifications");
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return undefined;
+    let active = true;
+
+    const refresh = () => {
+      getNotifications({ limit: 30 })
+        .then((data) => {
+          if (!active) return;
+          setNotifications(
+            Array.isArray(data?.notifications) ? data.notifications : [],
+          );
+          setUnreadCount(Number(data?.unreadCount || 0));
+          setError(null);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setError(err?.message || "Failed to load notifications");
+          setLoading(false);
+        });
+    };
+
+    refresh();
+    const timer = setInterval(refresh, 25_000);
+
+    let unsubscribeSse = () => {};
+    if (role === "admin") {
+      unsubscribeSse = subscribeAdminEvents({
+        onNotification: (notif) => {
+          if (!active || !notif?.id) return;
+          setNotifications((prev) => {
+            if (prev.some((n) => n.id === notif.id)) return prev;
+            return [notif, ...prev].slice(0, 30);
+          });
+          setUnreadCount((c) => c + (notif.readAt ? 0 : 1));
+        },
+      });
+    }
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      unsubscribeSse();
+    };
+  }, [role, userId]);
+
+  useEffect(() => {
+    function handleOutsideClick(e) {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    }
+    if (open) {
+      document.addEventListener("mousedown", handleOutsideClick);
+    }
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [open]);
+
+  async function handleSelect(item) {
+    if (!item.readAt) {
+      try {
+        await markNotificationRead(item.id);
+        setNotifications((prev) =>
+          prev.map((n) =>
+            n.id === item.id ? { ...n, readAt: new Date().toISOString() } : n,
+          ),
+        );
+        setUnreadCount((c) => Math.max(0, c - 1));
+      } catch {
+        // ignore read sync error cleanly
+      }
+    }
+    setOpen(false);
+    if (item.link) {
+      router.push(item.link);
+    }
+  }
+
+  async function handleMarkAllRead() {
+    try {
+      await markAllNotificationsRead();
+      const now = new Date().toISOString();
+      setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt || now })));
+      setUnreadCount(0);
+    } catch {
+      // ignore
+    }
+  }
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        aria-label={`Notifications (${unreadCount} unread)`}
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-100"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.8}
+          className="h-5 w-5"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
+          />
+        </svg>
+        {unreadCount > 0 ? (
+          <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        ) : null}
+      </button>
+
+      {open ? (
+        <div
+          role="dialog"
+          aria-label="Notifications list"
+          className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg sm:w-96"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+              Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
+            </span>
+            {unreadCount > 0 ? (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                className="text-xs font-medium text-teal-700 hover:underline"
+              >
+                Mark all read
+              </button>
+            ) : null}
+          </div>
+
+          <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+            {loading ? (
+              <p className="px-4 py-6 text-center text-xs text-slate-500">
+                Loading notifications...
+              </p>
+            ) : error ? (
+              <div className="px-4 py-4 text-center text-xs text-red-700">
+                <p>{error}</p>
+                <button
+                  type="button"
+                  onClick={loadNotifications}
+                  className="mt-2 font-medium underline"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : notifications.length === 0 ? (
+              <p className="px-4 py-6 text-center text-xs text-slate-500">
+                No notifications yet.
+              </p>
+            ) : (
+              notifications.map((item) => {
+                const isUnread = !item.readAt;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelect(item)}
+                    className={`block w-full px-4 py-3 text-left transition-colors hover:bg-slate-50 ${
+                      isUnread ? "bg-teal-50/45" : "bg-white"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-900">
+                        {item.title}
+                      </span>
+                      {isUnread ? (
+                        <span
+                          aria-label="Unread"
+                          className="mt-1 h-2 w-2 shrink-0 rounded-full bg-teal-600"
+                        />
+                      ) : null}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-600 line-clamp-2">
+                      {item.body}
+                    </p>
+                    <p className="mt-1 text-[11px] tabular-nums text-slate-400">
+                      {formatTime(item.createdAt)} IST
+                    </p>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

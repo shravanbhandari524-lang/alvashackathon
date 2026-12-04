@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import supabase from "../db/db.js";
 import { env } from "../config/env.js";
+import { parseOptionalIstRange } from "../utils/istDate.js";
 
 const SECRET_KEY_RE = /secret|key|token|password|auth|signature/i;
 const SECRET_VAL_RE = /^(rzp_test_|rzp_live_|sk-|ls__|eyJ[A-Za-z0-9_-]+\.)/;
@@ -139,16 +140,21 @@ export async function logEvent({
 }
 
 /** Read recent audit events from Supabase audit_events (or JSONL fallback). */
-export async function listAuditEvents(limit = 50) {
+export async function listAuditEvents(limit = 50, { from = null, to = null } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+  const range = parseOptionalIstRange(from, to);
 
   if (auditTableAvailable !== false) {
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from("audit_events")
         .select("*")
         .order("created_at", { ascending: false })
         .limit(safeLimit);
+      if (range) {
+        query = query.gte("created_at", range.start).lte("created_at", range.end);
+      }
+      const { data, error } = await query;
 
       if (!error && Array.isArray(data)) {
         auditTableAvailable = true;
@@ -186,8 +192,7 @@ export async function listAuditEvents(limit = 50) {
   try {
     const raw = await fs.readFile(env.auditLogFile, "utf8");
     const lines = raw.trim().split("\n").filter(Boolean);
-    return lines
-      .slice(-safeLimit)
+    const parsed = lines
       .reverse()
       .map((line) => {
         const item = JSON.parse(line);
@@ -196,7 +201,12 @@ export async function listAuditEvents(limit = 50) {
           inputSummary: item.inputSummary ?? toSummaryString(item.input_summary),
           outputSummary: item.outputSummary ?? toSummaryString(item.output_summary),
         };
+      })
+      .filter((item) => {
+        if (!range) return true;
+        return item.timestamp && item.timestamp >= range.start && item.timestamp <= range.end;
       });
+    return parsed.slice(0, safeLimit);
   } catch {
     return [];
   }

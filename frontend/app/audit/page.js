@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import DateRangeFilter from "@/components/DateRangeFilter";
 import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
 import AuditList from "@/components/admin/AuditList";
@@ -15,6 +16,7 @@ import { useLiveAudit } from "@/lib/useLiveAudit";
 
 export default function AuditPage() {
   const { role, userId } = useRole();
+  const [dateRange, setDateRange] = useState({ from: "", to: "" });
   const {
     events,
     loading,
@@ -24,7 +26,7 @@ export default function AuditPage() {
     isPollingFallback,
     reload,
     reconnectStream,
-  } = useLiveAudit({ role, userId, limit: 50 });
+  } = useLiveAudit({ role, userId, limit: 50, from: dateRange.from, to: dateRange.to });
 
   const mocksEnabled = isMockMode();
   const [simulatingFailure, setSimulatingFailure] = useState(() =>
@@ -116,6 +118,12 @@ export default function AuditPage() {
           }}
         />
       ) : null}
+
+      <DateRangeFilter
+        from={dateRange.from}
+        to={dateRange.to}
+        onChange={setDateRange}
+      />
 
       <AuditList
         events={events}

@@ -21,6 +21,7 @@ import {
   addProductTool,
   dailySummaryTool,
   decideApprovalTool,
+  getAnalyticsTool,
   listComplaintsTool,
   listReturnsTool,
   replyComplaintTool,
@@ -270,6 +271,16 @@ export function buildToolsForRole(auth) {
         approvalId: z.string().uuid(),
         decision: z.enum(["approve", "reject"]),
         note: z.string().optional().default(""),
+      }),
+      auth,
+    }),
+    wrapForLangChain({
+      wrapper: getAnalyticsTool,
+      description:
+        "Get IST sales analytics for a date range (from/to YYYY-MM-DD, defaults to last 7 days): grossRevenue, refunds, netRevenue, unitsSold, averageOrderValue, returnRate, topProducts, mostReturnedProducts, and daily series.",
+      schema: z.object({
+        from: z.string().nullish(),
+        to: z.string().nullish(),
       }),
       auth,
     }),

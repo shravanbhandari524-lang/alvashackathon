@@ -170,25 +170,32 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 
 **Customer**
 - `GET /api/products?q=` → `[{ id, name, unitPrice, stock, inStock }]`
-- `GET /api/orders` → own orders. `GET /api/orders/:id` → one order with items and payment status
+- `GET /api/orders?from=&to=` → own orders (optional IST date range). `GET /api/orders/:id` → one order with items and payment status
 - `POST /api/payments/create` body `{ orderId }` → `{ razorpayOrderId, amount, currency, keyId }`
 - `POST /api/payments/verify` body `{ razorpay_order_id, razorpay_payment_id, razorpay_signature }` → `{ status: "paid", orderId, invoiceUrl }`
 - `POST /api/payments/webhook` (Razorpay only)
 - `GET /api/invoices/:orderId` → PDF download
+- `GET /api/notifications?unread=&limit=` → user-scoped notifications & unread count
+- `POST /api/notifications/:id/read`, `POST /api/notifications/read-all` → mark own notifications read
+- `GET /api/push/public-key`, `POST /api/push/subscribe`, `DELETE /api/push/subscribe` → browser Web Push VAPID registration
 
 **Admin**
-- `GET /api/admin/products`, `POST /api/admin/products`, `PATCH /api/admin/products/:id`, `DELETE /api/admin/products/:id` (soft delete)
+- `GET /api/admin/products` (`?deleted=true` or `?includeDeleted=true`), `POST /api/admin/products`, `PATCH /api/admin/products/:id` (edit name, category, unit, threshold, aliases, price with `confirmed:true`), `DELETE /api/admin/products/:id` (soft delete), `POST /api/admin/products/:id/restore`, `POST /api/admin/products/bulk` (`restock` | `set_threshold` | `soft_delete`, max 50, `confirmed:true`)
 - `POST /api/admin/restock` body `{ productId, quantity }`
 - `GET /api/admin/alerts` (low stock)
-- `GET /api/admin/complaints`, `POST /api/admin/complaints/:id/reply` body `{ message }`
-- `GET /api/admin/returns`
-- `GET /api/admin/approvals`, `POST /api/admin/approvals/:id/decision` body `{ decision: "approve" | "reject", note }`
-- `GET /api/admin/summary?date=` → daily summary (orders, revenue, complaints, returns, pending payments, low stock)
+- `GET /api/admin/complaints?from=&to=&status=`, `POST /api/admin/complaints/:id/reply` body `{ message }`
+- `GET /api/admin/returns?from=&to=&status=`
+- `GET /api/admin/approvals?from=&to=&status=`, `POST /api/admin/approvals/:id/decision` body `{ decision: "approve" | "reject", note }`
+- `GET /api/admin/summary?date=` → extended IST daily summary (orders, grossRevenue, refunds, netRevenue, unitsSold, averageOrderValue, returnRate, topProducts, complaints, returns, pendingPayments, lowStock)
+- `POST /api/admin/summary/generate` body `{ date? }`, `GET /api/admin/summary/history?from=&to=` → generate & inspect persisted IST daily summaries
+- `GET /api/admin/analytics?from=&to=&groupBy=day` → IST sales analytics, net revenue, return rates, top/most-returned products & daily series
+- `POST /api/admin/cleanup/preview` body `{ target, olderThanDays }`, `POST /api/admin/cleanup/run` body `{ target, olderThanDays, confirmed: true }` → whitelisted retention cleanup (minimum 7 days, never deletes paid/refunded orders)
 - `GET /api/admin/metrics` → tasks handled, average agent time vs manual baseline
-- `GET /api/admin/audit?limit=` → recent audit events
-- `GET /api/admin/events/stream` → Server-Sent Events of live audit events
+- `GET /api/admin/audit?limit=&from=&to=` → recent audit events (with optional IST range)
+- `GET /api/admin/events/stream` → Server-Sent Events of live audit & admin notification events
 
 **Contract changelog**
+- 2026-12-04 (V1 — Vendora Assistant): Added notifications & Web Push (`/api/notifications*`, `/api/push/*`), extended IST daily summary + cron (`POST /api/admin/summary/generate`, `GET /api/admin/summary/history`), sales analytics (`GET /api/admin/analytics`), IST `?from=&to=` date filters across orders/returns/complaints/approvals/audit, product edit/aliases/category/bulk/restore (`/api/admin/products/bulk`, `POST /api/admin/products/:id/restore`, `?deleted=true`), and confirmed data cleanup (`/api/admin/cleanup/preview`, `/api/admin/cleanup/run`).
 - 2026-12-04 (Direct Auth + Google OAuth): Replaced Supabase Auth with backend HS256 JWT auth (`POST /api/auth/login`, `/signup`, `/password`) and direct Google OAuth 2.0 (`GET /api/auth/google`, `/google/callback`, `/google/status`), plus `/account` update-password UI.
 - 2026-12-04 (Step 1 Auth): Replaced temporary `x-role` / `x-user-id` headers with `Authorization: Bearer <JWT>` verified via Supabase Auth + DB `users.role`, and added `GET /api/auth/me`.
 

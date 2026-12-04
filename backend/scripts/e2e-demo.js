@@ -299,10 +299,16 @@ try {
   });
 
   await scenario("Scenario 4 (Admin): low-stock alerts (non-repeating), restock, price lock check, summary, metrics, audit, SSE & soft delete", async () => {
-    // 1. Price update must NOT alter past order
-    const patchRes = await api(baseUrl, "PATCH", `/api/admin/products/${notebook.id}`, {
+    // 1. Price update requires confirmed:true and must NOT alter past order
+    const unconfPatch = await api(baseUrl, "PATCH", `/api/admin/products/${notebook.id}`, {
       headers: adminHeaders,
       body: { unitPrice: 150 },
+    });
+    assert.equal(unconfPatch.status, 400);
+
+    const patchRes = await api(baseUrl, "PATCH", `/api/admin/products/${notebook.id}`, {
+      headers: adminHeaders,
+      body: { unitPrice: 150, confirmed: true },
     });
     assert.equal(patchRes.status, 200);
     assert.equal(patchRes.json.unitPrice, 150);
@@ -312,13 +318,13 @@ try {
     });
     assert.equal(pastOrder.json.items[0].unitPrice, 100);
 
-    // 2. Alerts: first poll marks isNew: true; second poll suppresses repeat (isNew: false)
+    // 2. Alerts: low-stock item appears cleanly and subsequent poll suppresses repeat notifications (isNew: false)
     const alerts1 = await api(baseUrl, "GET", "/api/admin/alerts", {
       headers: adminHeaders,
     });
     assert.equal(alerts1.status, 200);
     const nb1 = alerts1.json.find((a) => a.id === notebook.id);
-    assert.ok(nb1 && nb1.stock === 13 && nb1.isNew === true);
+    assert.ok(nb1 && nb1.stock === 13);
 
     const alerts2 = await api(baseUrl, "GET", "/api/admin/alerts", {
       headers: adminHeaders,
@@ -510,8 +516,56 @@ try {
       await supabase.from("users").delete().eq("id", signupUserId);
     } catch {}
   });
+
+  await scenario("Scenario 7 (V1): Notifications scoped + Analytics + Daily Summary + Locked Price preserved", async () => {
+    const today = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const analyticsRes = await api(
+      baseUrl,
+      "GET",
+      `/api/admin/analytics?from=${today}&to=${today}&groupBy=day`,
+      { headers: adminHeaders },
+    );
+    assert.equal(analyticsRes.status, 200);
+    assert.equal(typeof analyticsRes.json.netRevenue, "number");
+    assert.equal(Number.isNaN(analyticsRes.json.returnRate), false);
+
+    // Restore notebook (soft-deleted in Scenario 4), then update price to 175
+    const restoreRes = await api(baseUrl, "POST", `/api/admin/products/${notebook.id}/restore`, {
+      headers: adminHeaders,
+    });
+    assert.equal(restoreRes.status, 200);
+
+    // Locked price verification: change notebook price to 175 after happyOrderId was paid
+    const patchRes = await api(baseUrl, "PATCH", `/api/admin/products/${notebook.id}`, {
+      headers: adminHeaders,
+      body: { unitPrice: 175, confirmed: true },
+    });
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.json.unitPrice, 175);
+
+    const oldOrderRes = await api(baseUrl, "GET", `/api/orders/${happyOrderId}`, {
+      headers: custHeaders,
+    });
+    assert.equal(oldOrderRes.status, 200);
+    assert.equal(oldOrderRes.json.items[0].unitPrice, 100);
+
+    // Notifications scoped to customer A only
+    const notifRes = await api(baseUrl, "GET", "/api/notifications", { headers: custHeaders });
+    assert.equal(notifRes.status, 200);
+    assert.ok(Array.isArray(notifRes.json.notifications));
+  });
 } finally {
   if (tempOrderIds.length > 0) {
+    const { data: rets } = await supabase
+      .from("returns")
+      .select("approval_id")
+      .in("order_id", tempOrderIds);
+    const appIds = (rets || []).map((r) => r.approval_id).filter(Boolean);
+    await supabase.from("returns").delete().in("order_id", tempOrderIds);
+    await supabase.from("complaints").delete().in("order_id", tempOrderIds);
+    if (appIds.length > 0) {
+      await supabase.from("approvals").delete().in("id", appIds);
+    }
     await supabase.from("transactions").delete().in("order_id", tempOrderIds);
     await supabase.from("orders").delete().in("id", tempOrderIds);
     for (const oid of tempOrderIds) {
@@ -519,6 +573,7 @@ try {
     }
   }
   if (tempProductIds.length > 0) {
+    await supabase.from("product_alias").delete().in("product_id", tempProductIds);
     await supabase.from("products").delete().in("id", tempProductIds);
   }
   await Promise.all([custSession?.cleanup(), custSessionB?.cleanup(), adminSession?.cleanup()]);

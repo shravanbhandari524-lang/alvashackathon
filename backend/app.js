@@ -12,6 +12,7 @@ import paymentsRouter from "./routes/payments.route.js";
 import invoicesRouter from "./routes/invoices.route.js";
 import chatRouter from "./routes/chat.route.js";
 import adminRouter from "./routes/admin.route.js";
+import { notificationsRouter, pushRouter } from "./routes/notifications.route.js";
 import userRouter from "./routes/user.route.js";
 import productRouter from "./routes/product.route.js";
 import transRouter from "./routes/transaction.route.js";
@@ -45,6 +46,8 @@ app.use("/api/payments", paymentsRouter);
 app.use("/api/invoices", invoicesRouter);
 app.use("/api/chat", chatRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/notifications", notificationsRouter);
+app.use("/api/push", pushRouter);
 
 // Existing CRUD & alias routes
 app.use("/api/user", userRouter);

@@ -18,16 +18,66 @@ function delay(ms = 200) {
 }
 
 const state = {
-  products: clone(INITIAL_MOCK_PRODUCTS),
+  products: clone(INITIAL_MOCK_PRODUCTS).map((p) => ({
+    ...p,
+    category: p.category || (/rice|salt|oil|dal/i.test(p.name) ? "Groceries" : "Stationery"),
+    aliases: p.aliases || [],
+  })),
   orders: clone(INITIAL_MOCK_ORDERS),
   complaints: clone(INITIAL_MOCK_COMPLAINTS),
   returns: clone(INITIAL_MOCK_RETURNS),
   approvals: clone(INITIAL_MOCK_APPROVALS),
   metrics: clone(INITIAL_MOCK_METRICS),
   audit: clone(INITIAL_MOCK_AUDIT),
+  notifications: [
+    {
+      id: "notif-mock-001",
+      userId: "admin-asha-001",
+      type: "low_stock",
+      title: "Low Stock: Camlin Permanent Marker",
+      body: "Camlin Permanent Marker Black (Box of 10) is down to 8 units.",
+      link: "/dashboard?tab=alerts",
+      readAt: null,
+      createdAt: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
+    },
+    {
+      id: "notif-mock-002",
+      userId: "cust-meena-001",
+      type: "order_paid",
+      title: "Order Paid — Invoice Ready",
+      body: "Payment verified for your wholesale order. Tax invoice is ready.",
+      link: "/orders",
+      readAt: null,
+      createdAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
+    },
+  ],
+  pushSubscriptions: [],
+  summaryHistory: [],
   forcedError: null,
   simulateStreamFailure: false,
 };
+
+function toIstDateString(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+function filterMockByRange(rows, from, to) {
+  if (!from && !to) return rows;
+  const f = from || to;
+  const t = to || from;
+  return rows.filter((r) => {
+    const key = toIstDateString(r.createdAt || r.timestamp);
+    return key ? key >= f && key <= t : true;
+  });
+}
 
 export function setMockStreamFailure(enabled) {
   state.simulateStreamFailure = Boolean(enabled);
@@ -479,14 +529,15 @@ export async function mockGetProducts(query = "") {
     }));
 }
 
-export async function mockGetOrders(identity) {
+export async function mockGetOrders(identity, { from, to } = {}) {
   await delay(180);
   maybeThrowForcedError();
 
-  if (identity.role === "admin") {
-    return clone(state.orders);
-  }
-  return clone(state.orders.filter((o) => o.userId === identity.userId));
+  const scoped =
+    identity.role === "admin"
+      ? state.orders
+      : state.orders.filter((o) => o.userId === identity.userId);
+  return clone(filterMockByRange(scoped, from, to));
 }
 
 export async function mockGetOrderById(id, identity) {
@@ -587,12 +638,14 @@ export async function mockDownloadInvoice(orderId, identity) {
   };
 }
 
-export async function mockGetAdminProducts(identity) {
+export async function mockGetAdminProducts(identity, { deleted = false } = {}) {
   await delay(180);
   maybeThrowForcedError();
   assertAdmin(identity);
 
-  return clone(state.products.filter((p) => !p.deleted));
+  return clone(
+    state.products.filter((p) => (deleted ? Boolean(p.deleted) : !p.deleted)),
+  );
 }
 
 export async function mockCreateAdminProduct(payload, identity) {
@@ -669,13 +722,55 @@ export async function mockUpdateAdminProduct(id, patch, identity) {
   }
 
   if (patch.name !== undefined) product.name = String(patch.name).trim();
+  if (patch.category !== undefined) product.category = patch.category || null;
   if (patch.unit !== undefined) product.unit = String(patch.unit).trim() || product.unit;
+  if (patch.lowStockThreshold !== undefined) {
+    product.lowStockThreshold = Number(patch.lowStockThreshold);
+  }
+  if (Array.isArray(patch.aliases)) product.aliases = patch.aliases;
   if (patch.stock !== undefined) {
     product.stock = Number(patch.stock);
     product.inStock = product.stock > 0;
   }
   recordMockAudit(identity, "update_product", id, `Updated ${product.name}`);
   return clone(product);
+}
+
+export async function mockRestoreAdminProduct(id, identity) {
+  await delay(160);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+  const product = state.products.find((p) => p.id === id);
+  if (!product) {
+    throw new ApiError("NOT_FOUND", `Product ${id} not found.`, 404);
+  }
+  product.deleted = false;
+  recordMockAudit(identity, "restore_product", id, `Restored ${product.name}`);
+  return clone(product);
+}
+
+export async function mockBulkAdminProducts({ ids = [], action, value, confirmed }, identity) {
+  await delay(180);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+  if (confirmed !== true) {
+    throw new ApiError("CONFIRMATION_REQUIRED", "Bulk action requires confirmed: true", 400);
+  }
+  let updatedCount = 0;
+  for (const id of ids) {
+    const prod = state.products.find((p) => p.id === id && !p.deleted);
+    if (!prod) continue;
+    if (action === "restock") {
+      prod.stock += Number(value || 0);
+      prod.inStock = prod.stock > 0;
+    } else if (action === "set_threshold") {
+      prod.lowStockThreshold = Number(value || 0);
+    } else if (action === "soft_delete") {
+      prod.deleted = true;
+    }
+    updatedCount++;
+  }
+  return { action, updatedCount, failedCount: ids.length - updatedCount, updatedIds: ids, failures: [] };
 }
 
 export async function mockDeleteAdminProduct(id, identity) {
@@ -739,11 +834,17 @@ export async function mockGetAdminAlerts(identity) {
   );
 }
 
-export async function mockGetAdminComplaints(identity) {
+export async function mockGetAdminComplaints(identity, { from, to } = {}) {
   await delay(160);
   maybeThrowForcedError();
   assertAdmin(identity);
-  return clone(state.complaints);
+  return clone(
+    filterMockByRange(
+      state.complaints.filter((c) => !c.archivedAt),
+      from,
+      to,
+    ),
+  );
 }
 
 export async function mockReplyToComplaint(id, { message }, identity) {
@@ -777,18 +878,24 @@ export async function mockReplyToComplaint(id, { message }, identity) {
   return clone(complaint);
 }
 
-export async function mockGetAdminReturns(identity) {
+export async function mockGetAdminReturns(identity, { from, to } = {}) {
   await delay(160);
   maybeThrowForcedError();
   assertAdmin(identity);
-  return clone(state.returns);
+  return clone(
+    filterMockByRange(
+      state.returns.filter((r) => !r.archivedAt),
+      from,
+      to,
+    ),
+  );
 }
 
-export async function mockGetAdminApprovals(identity) {
+export async function mockGetAdminApprovals(identity, { from, to } = {}) {
   await delay(160);
   maybeThrowForcedError();
   assertAdmin(identity);
-  return clone(state.approvals);
+  return clone(filterMockByRange(state.approvals, from, to));
 }
 
 export async function mockDecideApproval(id, { decision, note }, identity) {
@@ -898,7 +1005,23 @@ export async function mockGetAdminSummary(date = "", identity) {
   return {
     date: targetDate,
     orders: state.orders.length,
+    ordersCount: state.orders.length,
+    paidOrdersCount: state.orders.filter((o) => o.paymentStatus === "paid").length,
     revenue,
+    grossRevenue: revenue,
+    refunds: 0,
+    netRevenue: revenue,
+    unitsSold: state.orders
+      .filter((o) => o.paymentStatus === "paid")
+      .reduce((sum, o) => sum + (o.items || []).reduce((s, i) => s + Number(i.quantity || 0), 0), 0),
+    averageOrderValue: state.orders.length ? Math.round(revenue / state.orders.length) : 0,
+    returnRate: 0,
+    topProducts: state.products.slice(0, 5).map((p) => ({
+      productId: p.id,
+      name: p.name,
+      units: 3,
+      revenue: p.unitPrice * 3,
+    })),
     currency: "INR",
     complaints: state.complaints.filter((c) => c.status === "open").length,
     returns: state.returns.filter((r) => r.status === "pending_owner_approval").length,
@@ -914,11 +1037,151 @@ export async function mockGetAdminMetrics(identity) {
   return clone(state.metrics);
 }
 
-export async function mockGetAdminAudit(limit = 50, identity) {
+export async function mockGetAdminAudit(limit = 50, identity, { from, to } = {}) {
   await delay(160);
   maybeThrowForcedError();
   assertAdmin(identity);
-  return clone(state.audit.slice(0, Number(limit) || 50));
+  return clone(filterMockByRange(state.audit, from, to).slice(0, Number(limit) || 50));
+}
+
+export async function mockGenerateAdminSummary({ date } = {}, identity) {
+  assertAdmin(identity);
+  const summary = await mockGetAdminSummary(date || "", identity);
+  const entry = { date: summary.date, generatedAt: new Date().toISOString(), data: summary, ...summary };
+  state.summaryHistory = [entry, ...state.summaryHistory.filter((h) => h.date !== entry.date)];
+  return entry;
+}
+
+export async function mockGetAdminSummaryHistory({ from, to } = {}, identity) {
+  assertAdmin(identity);
+  if (state.summaryHistory.length === 0) {
+    const today = await mockGetAdminSummary("", identity);
+    state.summaryHistory.push({ date: today.date, generatedAt: new Date().toISOString(), data: today });
+  }
+  return clone(
+    state.summaryHistory.filter((h) => (!from || h.date >= from) && (!to || h.date <= to)),
+  );
+}
+
+export async function mockGetAdminAnalytics({ from, to } = {}, identity) {
+  await delay(170);
+  maybeThrowForcedError();
+  assertAdmin(identity);
+  const endDate = to || getTodayISTDate();
+  const startDate = from || getTodayISTDate();
+  const paidOrders = filterMockByRange(
+    state.orders.filter((o) => o.paymentStatus === "paid" || o.paymentStatus === "refunded"),
+    from,
+    to,
+  );
+  const grossRevenue = paidOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+  const refunds = paidOrders.reduce((s, o) => s + Number(o.refundAmount || 0), 0);
+  const netRevenue = grossRevenue - refunds;
+  const unitsSold = paidOrders.reduce(
+    (s, o) => s + (o.items || []).reduce((acc, i) => acc + Number(i.quantity || 0), 0),
+    0,
+  );
+  return {
+    range: { from: startDate, to: endDate, days: 1, groupBy: "day", timezone: "Asia/Kolkata" },
+    orders: paidOrders.length,
+    grossRevenue,
+    refunds,
+    netRevenue,
+    unitsSold,
+    averageOrderValue: paidOrders.length ? Math.round(grossRevenue / paidOrders.length) : 0,
+    returnRate: unitsSold > 0 ? Number((1 / unitsSold).toFixed(4)) : 0,
+    ordersWithReturnRate: paidOrders.length > 0 ? Number((1 / paidOrders.length).toFixed(4)) : 0,
+    topProducts: state.products.slice(0, 5).map((p, idx) => ({
+      productId: p.id,
+      name: p.name,
+      units: 5 - idx,
+      revenue: p.unitPrice * (5 - idx),
+    })),
+    mostReturnedProducts: state.products.slice(0, 2).map((p) => ({
+      productId: p.id,
+      name: p.name,
+      unitsReturned: 1,
+      unitsSold: 4,
+      returnRate: 0.25,
+    })),
+    series: [
+      {
+        date: startDate,
+        orders: paidOrders.length,
+        revenue: netRevenue,
+        unitsSold,
+      },
+    ],
+    currency: "INR",
+  };
+}
+
+export async function mockGetNotifications({ unread = false, limit = 50 } = {}, identity) {
+  await delay(100);
+  const mine = state.notifications.filter((n) => n.userId === identity?.userId);
+  const unreadCount = mine.filter((n) => !n.readAt).length;
+  const filtered = unread ? mine.filter((n) => !n.readAt) : mine;
+  return { notifications: clone(filtered.slice(0, limit)), unreadCount };
+}
+
+export async function mockMarkNotificationRead(id, identity) {
+  const n = state.notifications.find((item) => item.id === id && item.userId === identity?.userId);
+  if (!n) throw new ApiError("NOT_FOUND", "Notification not found.", 404);
+  n.readAt = n.readAt || new Date().toISOString();
+  return clone(n);
+}
+
+export async function mockMarkAllNotificationsRead(identity) {
+  let updatedCount = 0;
+  const now = new Date().toISOString();
+  for (const n of state.notifications) {
+    if (n.userId === identity?.userId && !n.readAt) {
+      n.readAt = now;
+      updatedCount++;
+    }
+  }
+  return { updatedCount };
+}
+
+export async function mockGetVapidPublicKey() {
+  return { configured: false, publicKey: null };
+}
+
+export async function mockSubscribePush(sub, identity) {
+  state.pushSubscriptions.push({ userId: identity?.userId, ...sub });
+  return { subscribed: true, endpoint: sub?.endpoint };
+}
+
+export async function mockUnsubscribePush(endpoint, identity) {
+  state.pushSubscriptions = state.pushSubscriptions.filter(
+    (s) => !(s.userId === identity?.userId && s.endpoint === endpoint),
+  );
+  return { unsubscribed: true };
+}
+
+export async function mockPreviewCleanup({ target, olderThanDays }, identity) {
+  await delay(150);
+  assertAdmin(identity);
+  return {
+    target,
+    olderThanDays,
+    count: target === "notifications" ? 1 : 2,
+    sample: [{ id: "mock-sample-1", label: `Sample ${target} record`, createdAt: new Date(Date.now() - olderThanDays * 86400000).toISOString() }],
+  };
+}
+
+export async function mockRunCleanup({ target, olderThanDays, confirmed }, identity) {
+  await delay(180);
+  assertAdmin(identity);
+  if (confirmed !== true) {
+    throw new ApiError("CONFIRMATION_REQUIRED", "Cleanup requires confirmed: true.", 400);
+  }
+  return {
+    target,
+    olderThanDays,
+    count: target === "notifications" ? 1 : 2,
+    action: target === "complaints_returns" ? "archived" : "deleted",
+  };
 }
 
 const SIMULATED_STREAM_EVENTS = [

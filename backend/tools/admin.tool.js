@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getAdminAnalytics } from "../analytics/analyticsService.js";
 import {
   addProduct,
   decideApproval,
@@ -188,5 +189,19 @@ export const decideApprovalTool = createTool({
       note,
       actor: context.userId || "admin",
     });
+  },
+});
+
+export const getAnalyticsTool = createTool({
+  name: "get_analytics",
+  inputSchema: z.object({
+    from: optionalTrimmed(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+    to: optionalTrimmed(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+    groupBy: z.enum(["day"]).optional().default("day"),
+  }),
+  outputSchema: z.record(z.string(), z.any()),
+  run: async ({ from, to, groupBy }, context) => {
+    assertAdmin(context);
+    return getAdminAnalytics({ from, to, groupBy });
   },
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import DateRangeFilter from "@/components/DateRangeFilter";
 import ErrorState from "@/components/ErrorState";
 import MockCheckoutDialog from "@/components/orders/MockCheckoutDialog";
 import OrderList from "@/components/orders/OrderList";
@@ -11,6 +12,7 @@ import { useCheckout } from "@/lib/useCheckout";
 export default function OrdersPage() {
   const { role, userId, currentUser } = useRole();
   const identityKey = `${role}:${userId}`;
+  const [dateRange, setDateRange] = useState({ from: "", to: "" });
   const [refreshTick, setRefreshTick] = useState(0);
   const [state, setState] = useState({
     key: identityKey,
@@ -56,7 +58,7 @@ export default function OrdersPage() {
 
   useEffect(() => {
     let active = true;
-    getOrders()
+    getOrders({ from: dateRange.from, to: dateRange.to })
       .then((data) => {
         if (!active) return;
         setState({
@@ -79,7 +81,7 @@ export default function OrdersPage() {
     return () => {
       active = false;
     };
-  }, [refreshTick, identityKey]);
+  }, [refreshTick, identityKey, dateRange.from, dateRange.to]);
 
   const bannerError = invoiceError || (isIdentityMatched ? checkoutError : null);
 
@@ -129,6 +131,12 @@ export default function OrdersPage() {
           }}
         />
       ) : null}
+
+      <DateRangeFilter
+        from={dateRange.from}
+        to={dateRange.to}
+        onChange={setDateRange}
+      />
 
       <OrderList
         orders={viewOrders}

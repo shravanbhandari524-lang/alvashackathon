@@ -2,12 +2,15 @@ import { ApiError, toErrorInfo } from "./errors.js";
 import { MOCK_USERS } from "./mocks/data.js";
 import {
   isMockStreamFailure,
+  mockBulkAdminProducts,
   mockCreateAdminProduct,
   mockCreatePayment,
   mockDecideApproval,
   mockDeleteAdminProduct,
   mockDownloadInvoice,
+  mockGenerateAdminSummary,
   mockGetAdminAlerts,
+  mockGetAdminAnalytics,
   mockGetAdminApprovals,
   mockGetAdminAudit,
   mockGetAdminComplaints,
@@ -15,16 +18,26 @@ import {
   mockGetAdminProducts,
   mockGetAdminReturns,
   mockGetAdminSummary,
+  mockGetAdminSummaryHistory,
   mockGetAuthMe,
+  mockGetNotifications,
   mockGetOrderById,
   mockGetOrders,
   mockGetProducts,
+  mockGetVapidPublicKey,
   mockLoginWithPassword,
+  mockMarkAllNotificationsRead,
+  mockMarkNotificationRead,
+  mockPreviewCleanup,
   mockReplyToComplaint,
+  mockRestoreAdminProduct,
   mockRestockProduct,
+  mockRunCleanup,
   mockSendChatMessage,
   mockSignupWithPassword,
   mockSubscribeAdminEvents,
+  mockSubscribePush,
+  mockUnsubscribePush,
   mockUpdateAdminProduct,
   mockUpdatePassword,
   mockVerifyPayment,
@@ -430,11 +443,15 @@ export async function getProducts(q = "") {
   return request(`/api/products${qs ? `?${qs}` : ""}`);
 }
 
-export async function getOrders() {
+export async function getOrders({ from = "", to = "" } = {}) {
   if (isMockMode()) {
-    return mockGetOrders(getApiIdentity());
+    return mockGetOrders(getApiIdentity(), { from, to });
   }
-  const data = await request("/api/orders");
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const qs = params.toString();
+  const data = await request(`/api/orders${qs ? `?${qs}` : ""}`);
   return Array.isArray(data) ? data.map(normalizeOrder) : [];
 }
 
@@ -522,11 +539,33 @@ export async function downloadAndSaveInvoice(orderId) {
 }
 
 // Admin endpoints
-export async function getAdminProducts() {
+export async function getAdminProducts({ deleted = false } = {}) {
   if (isMockMode()) {
-    return mockGetAdminProducts(getApiIdentity());
+    return mockGetAdminProducts(getApiIdentity(), { deleted });
   }
-  return request("/api/admin/products");
+  const params = new URLSearchParams();
+  if (deleted) params.set("deleted", "true");
+  const qs = params.toString();
+  return request(`/api/admin/products${qs ? `?${qs}` : ""}`);
+}
+
+export async function restoreAdminProduct(id) {
+  if (isMockMode()) {
+    return mockRestoreAdminProduct(id, getApiIdentity());
+  }
+  return request(`/api/admin/products/${encodeURIComponent(id)}/restore`, {
+    method: "POST",
+  });
+}
+
+export async function bulkAdminProducts({ ids, action, value, confirmed = true }) {
+  if (isMockMode()) {
+    return mockBulkAdminProducts({ ids, action, value, confirmed }, getApiIdentity());
+  }
+  return request("/api/admin/products/bulk", {
+    method: "POST",
+    body: { ids, action, value, confirmed },
+  });
 }
 
 export async function createAdminProduct(payload) {
@@ -575,11 +614,16 @@ export async function getAdminAlerts() {
   return request("/api/admin/alerts");
 }
 
-export async function getAdminComplaints() {
+export async function getAdminComplaints({ from = "", to = "", status = "" } = {}) {
   if (isMockMode()) {
-    return mockGetAdminComplaints(getApiIdentity());
+    return mockGetAdminComplaints(getApiIdentity(), { from, to, status });
   }
-  return request("/api/admin/complaints");
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (status) params.set("status", status);
+  const qs = params.toString();
+  return request(`/api/admin/complaints${qs ? `?${qs}` : ""}`);
 }
 
 export async function replyToComplaint(id, { message }) {
@@ -592,18 +636,28 @@ export async function replyToComplaint(id, { message }) {
   });
 }
 
-export async function getAdminReturns() {
+export async function getAdminReturns({ from = "", to = "", status = "" } = {}) {
   if (isMockMode()) {
-    return mockGetAdminReturns(getApiIdentity());
+    return mockGetAdminReturns(getApiIdentity(), { from, to, status });
   }
-  return request("/api/admin/returns");
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (status) params.set("status", status);
+  const qs = params.toString();
+  return request(`/api/admin/returns${qs ? `?${qs}` : ""}`);
 }
 
-export async function getAdminApprovals() {
+export async function getAdminApprovals({ from = "", to = "", status = "" } = {}) {
   if (isMockMode()) {
-    return mockGetAdminApprovals(getApiIdentity());
+    return mockGetAdminApprovals(getApiIdentity(), { from, to, status });
   }
-  return request("/api/admin/approvals");
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (status) params.set("status", status);
+  const qs = params.toString();
+  return request(`/api/admin/approvals${qs ? `?${qs}` : ""}`);
 }
 
 export async function decideApproval(id, { decision, note = "" }) {
@@ -626,6 +680,115 @@ export async function getAdminSummary(date = "") {
   return request(`/api/admin/summary${qs ? `?${qs}` : ""}`);
 }
 
+export async function generateAdminSummary(date = "") {
+  if (isMockMode()) {
+    return mockGenerateAdminSummary({ date }, getApiIdentity());
+  }
+  return request("/api/admin/summary/generate", {
+    method: "POST",
+    body: date ? { date } : {},
+  });
+}
+
+export async function getAdminSummaryHistory({ from = "", to = "" } = {}) {
+  if (isMockMode()) {
+    return mockGetAdminSummaryHistory({ from, to }, getApiIdentity());
+  }
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const qs = params.toString();
+  return request(`/api/admin/summary/history${qs ? `?${qs}` : ""}`);
+}
+
+export async function getAdminAnalytics({ from = "", to = "", groupBy = "day" } = {}) {
+  if (isMockMode()) {
+    return mockGetAdminAnalytics({ from, to, groupBy }, getApiIdentity());
+  }
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (groupBy) params.set("groupBy", groupBy);
+  const qs = params.toString();
+  return request(`/api/admin/analytics${qs ? `?${qs}` : ""}`);
+}
+
+export async function previewCleanup({ target, olderThanDays }) {
+  if (isMockMode()) {
+    return mockPreviewCleanup({ target, olderThanDays }, getApiIdentity());
+  }
+  return request("/api/admin/cleanup/preview", {
+    method: "POST",
+    body: { target, olderThanDays },
+  });
+}
+
+export async function runCleanup({ target, olderThanDays, confirmed = true }) {
+  if (isMockMode()) {
+    return mockRunCleanup({ target, olderThanDays, confirmed }, getApiIdentity());
+  }
+  return request("/api/admin/cleanup/run", {
+    method: "POST",
+    body: { target, olderThanDays, confirmed },
+  });
+}
+
+export async function getNotifications({ unread = false, limit = 50 } = {}) {
+  if (isMockMode()) {
+    return mockGetNotifications({ unread, limit }, getApiIdentity());
+  }
+  const params = new URLSearchParams();
+  if (unread) params.set("unread", "true");
+  if (limit) params.set("limit", String(limit));
+  const qs = params.toString();
+  return request(`/api/notifications${qs ? `?${qs}` : ""}`);
+}
+
+export async function markNotificationRead(id) {
+  if (isMockMode()) {
+    return mockMarkNotificationRead(id, getApiIdentity());
+  }
+  return request(`/api/notifications/${encodeURIComponent(id)}/read`, {
+    method: "POST",
+  });
+}
+
+export async function markAllNotificationsRead() {
+  if (isMockMode()) {
+    return mockMarkAllNotificationsRead(getApiIdentity());
+  }
+  return request("/api/notifications/read-all", {
+    method: "POST",
+  });
+}
+
+export async function getPushPublicKey() {
+  if (isMockMode()) {
+    return mockGetVapidPublicKey();
+  }
+  return request("/api/push/public-key");
+}
+
+export async function subscribePush(subscription) {
+  if (isMockMode()) {
+    return mockSubscribePush(subscription, getApiIdentity());
+  }
+  return request("/api/push/subscribe", {
+    method: "POST",
+    body: subscription,
+  });
+}
+
+export async function unsubscribePush(endpoint) {
+  if (isMockMode()) {
+    return mockUnsubscribePush(endpoint, getApiIdentity());
+  }
+  return request("/api/push/subscribe", {
+    method: "DELETE",
+    body: { endpoint },
+  });
+}
+
 export async function getAdminMetrics() {
   if (isMockMode()) {
     return mockGetAdminMetrics(getApiIdentity());
@@ -633,17 +796,19 @@ export async function getAdminMetrics() {
   return request("/api/admin/metrics");
 }
 
-export async function getAdminAudit(limit = 50) {
+export async function getAdminAudit(limit = 50, { from = "", to = "" } = {}) {
   if (isMockMode()) {
-    return mockGetAdminAudit(limit, getApiIdentity());
+    return mockGetAdminAudit(limit, getApiIdentity(), { from, to });
   }
   const params = new URLSearchParams();
   if (limit) params.set("limit", String(limit));
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
   const qs = params.toString();
   return request(`/api/admin/audit${qs ? `?${qs}` : ""}`);
 }
 
-export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
+export function subscribeAdminEvents({ onEvent, onNotification, onError, onOpen } = {}) {
   if (isMockMode()) {
     return mockSubscribeAdminEvents({ onEvent, onError, onOpen }, getApiIdentity());
   }
@@ -705,18 +870,25 @@ export function subscribeAdminEvents({ onEvent, onError, onOpen } = {}) {
         buffer = frames.pop() || "";
 
         for (const frame of frames) {
-          const dataLines = frame
-            .split("\n")
+          const lines = frame.split("\n");
+          const eventLine = lines.find((line) => line.startsWith("event:"));
+          const eventName = eventLine ? eventLine.slice(6).trim() : "message";
+          const dataLines = lines
             .filter((line) => line.startsWith("data:"))
             .map((line) => line.slice(5).trim());
 
           if (dataLines.length === 0) continue;
           const payloadText = dataLines.join("\n");
+          let parsed;
           try {
-            const parsed = JSON.parse(payloadText);
-            if (onEvent) onEvent(parsed);
+            parsed = JSON.parse(payloadText);
           } catch {
-            if (onEvent) onEvent({ raw: payloadText });
+            parsed = { raw: payloadText };
+          }
+          if (eventName === "notification") {
+            if (onNotification) onNotification(parsed);
+          } else if (onEvent) {
+            onEvent(parsed);
           }
         }
       }

@@ -16,7 +16,9 @@ import {
   recheckOrderStock,
 } from "../orders/orderService.js";
 import { updateRowById } from "../admin/opsStore.js";
+import { getLowStockAlerts } from "../admin/adminService.js";
 import { getInvoicePdf } from "../invoices/invoiceService.js";
+import { notify, notifyAdmin } from "../notifications/notify.js";
 
 let rzpClient = null;
 function getRazorpayClient() {
@@ -158,6 +160,7 @@ export async function finalizePaidOrder({
   actor = "system",
   role = "system",
   source = "verify",
+  overridePushClient = null,
 }) {
   const { data, error } = await runExternal(
     () =>
@@ -209,6 +212,37 @@ export async function finalizePaidOrder({
     status: "ok",
   });
 
+  if (!result.already_paid) {
+    try {
+      const order = await getOrderByIdScoped(orderId, { role: "admin", userId: null });
+      const shortOrder = order.id.slice(0, 6).toUpperCase();
+      if (order.userId) {
+        await notify(
+          order.userId,
+          "order_paid",
+          {
+            title: `Order ORD-${shortOrder} Paid`,
+            body: `Payment of ₹${order.totalAmount} verified. Tax invoice ${result.invoice_number || ""} is ready to download.`,
+            link: `/orders/${order.id}`,
+          },
+          { pushClient: overridePushClient },
+        );
+      }
+      await notifyAdmin(
+        "new_paid_order",
+        {
+          title: `New Paid Order ORD-${shortOrder}`,
+          body: `${order.customerName || "Customer"} paid ₹${order.totalAmount}.`,
+          link: `/orders/${order.id}`,
+        },
+        { pushClient: overridePushClient },
+      );
+      await getLowStockAlerts({ actor: "system" }).catch(() => {});
+    } catch {
+      // Notifications must never break payment finalization
+    }
+  }
+
   return {
     alreadyPaid: Boolean(result.already_paid),
     orderId,
@@ -249,6 +283,7 @@ export async function verifyPayment({
   razorpay_payment_id,
   razorpay_signature,
   auth,
+  overridePushClient = null,
 }) {
   if (!env.razorpayKeySecret) {
     throw new AppError(
@@ -279,6 +314,11 @@ export async function verifyPayment({
       output: { valid: false },
       status: "error",
     });
+    await notifyAdmin("payment_failed", {
+      title: `Payment Verification Failed (ORD-${order.id.slice(0, 6).toUpperCase()})`,
+      body: `Signature check failed for ${order.customerName || "customer"} order.`,
+      link: `/orders/${order.id}`,
+    });
     throw new AppError(
       400,
       "INVALID_SIGNATURE",
@@ -292,6 +332,7 @@ export async function verifyPayment({
     actor: auth.userId || auth.role,
     role: auth.role,
     source: "verify",
+    overridePushClient,
   });
 
   return {
@@ -389,6 +430,11 @@ export async function handleWebhook({ rawBody, signature }) {
       input: { orderId: order.id, razorpayOrderId },
       output: { reason: paymentEntity?.error_description || "payment_failed" },
       status: "error",
+    });
+    await notifyAdmin("payment_failed", {
+      title: `Payment Failed (ORD-${order.id.slice(0, 6).toUpperCase()})`,
+      body: paymentEntity?.error_description || "Customer payment failed via Razorpay.",
+      link: `/orders/${order.id}`,
     });
     return { received: true, event, orderId: order.id };
   }
@@ -494,6 +540,18 @@ export async function refundPaidOrder({
       output: { message: err?.error?.description || err?.message },
       status: "error",
     });
+    await notifyAdmin("refund_failed", {
+      title: `Refund Failed (ORD-${order.id.slice(0, 6).toUpperCase()})`,
+      body: err?.error?.description || err?.message || "Payment gateway refund failed.",
+      link: "/dashboard?tab=returns",
+    });
+    if (order.userId) {
+      await notify(order.userId, "refund_status", {
+        title: `Refund Update (ORD-${order.id.slice(0, 6).toUpperCase()})`,
+        body: "Refund could not be completed automatically; our owner is reviewing it.",
+        link: `/orders/${order.id}`,
+      });
+    }
     if (err instanceof AppError) throw err;
     throw new AppError(
       502,
@@ -576,6 +634,19 @@ export async function refundPaidOrder({
     output: { refundId, refundStatus, refundAmount, stockRestored },
     status: "ok",
   });
+
+  await notifyAdmin("refund_completed", {
+    title: `Refund Completed (ORD-${order.id.slice(0, 6).toUpperCase()})`,
+    body: `₹${refundAmount} refunded (${refundId}).`,
+    link: "/dashboard?tab=returns",
+  });
+  if (order.userId) {
+    await notify(order.userId, "refund_status", {
+      title: `Refund Processed (ORD-${order.id.slice(0, 6).toUpperCase()})`,
+      body: `₹${refundAmount} refund (${refundStatus}) initiated for your order.`,
+      link: `/orders/${order.id}`,
+    });
+  }
 
   return {
     alreadyRefunded: false,

@@ -9,7 +9,12 @@ ordersRouter.get(
   requireAuth(["customer", "admin"]),
   async (req, res, next) => {
     try {
-      const orders = await listOrdersTool.invokeOrThrow({}, req.auth);
+      const from = typeof req.query.from === "string" ? req.query.from.trim() : undefined;
+      const to = typeof req.query.to === "string" ? req.query.to.trim() : undefined;
+      const orders = await listOrdersTool.invokeOrThrow(
+        { ...(from ? { from } : {}), ...(to ? { to } : {}) },
+        req.auth,
+      );
       return res.json(orders);
     } catch (err) {
       return next(err);

@@ -1,6 +1,6 @@
-# Architecture — Operations Copilot for Indian Micro & Small Businesses
+# Architecture — Vendora Assistant (Demo Store: Asha Traders)
 
-This document describes the technical architecture of the **Asha Traders Operations Copilot**, built with a **Next.js (App Router, JavaScript)** frontend, an **Express + LangGraph.js** backend, **Supabase Postgres (`pg_trgm` + `pgvector`)**, **Direct Google OAuth 2.0 + HS256 JWT Auth**, **Razorpay (Test Mode + Refunds)**, and **PDFKit**.
+This document describes the technical architecture of **Vendora Assistant** (demo wholesale store: **Asha Traders**), built with a **Next.js (App Router, JavaScript)** frontend, an **Express + LangGraph.js** backend, **Supabase Postgres (`pg_trgm` + `pgvector`)**, **Direct Google OAuth 2.0 + HS256 JWT Auth**, **Razorpay (Test Mode + Refunds)**, **`web-push`**, **`node-cron`**, and **PDFKit**.
 
 ---
 
@@ -8,10 +8,12 @@ This document describes the technical architecture of the **Asha Traders Operati
 
 | Layer | Technology / Library | Purpose |
 | :--- | :--- | :--- |
-| **Frontend UI** | Next.js `16.5.0` (App Router, JS), React `19.3.1`, Tailwind CSS `4.3.3` | Login/signup, `/account` password management, customer chat & orders, admin dashboard, approvals queue, live audit viewer |
+| **Frontend UI** | Next.js `16.5.0` (App Router, JS), React `19.3.1`, Tailwind CSS `4.3.3` | Login/signup, `/account` (password + push toggle), notification bell (`NotificationBell`), chat & orders, `/dashboard` analytics, bulk catalog, restore & data cleanup, approvals, live audit |
 | **Frontend API Gateway** | `frontend/lib/api.js` | Single REST/SSE gateway; sends `Authorization: Bearer <JWT>`, enforces timeouts/retries, or routes to `lib/mocks/` when `NEXT_PUBLIC_USE_MOCKS=true` |
 | **Backend Server** | Node.js (ESM), Express `5.3.0`, Zod `4.6.7`, Helmet `8.3.0`, `express-rate-limit` `8.7.5` | Strict CORS, security headers, per-user/IP rate limits, daily chat cap, JWT auth & role checks, request timeouts, `64kb` body limit |
 | **Auth & OAuth** | Node `crypto` (`scrypt` + HS256 HMAC), Direct Google OAuth 2.0 (`oauth2.googleapis.com`) | Email/password signup & login, default admin credentials, password updates (`/api/auth/password`), Google OAuth consent & callback |
+| **Notifications & Push** | `web-push`, EventEmitter SSE, `frontend/public/sw.js` | User-scoped notifications table/fallback, real-time admin SSE (`event: notification`), Web Push delivery with 404/410 cleanup |
+| **Analytics & Jobs** | `analyticsService.js`, `jobs/dailySummary.js` (`node-cron`) | IST (`Asia/Kolkata`) sales analytics, refund-adjusted net revenue, return rates, and scheduled 21:00 IST daily summary upsert |
 | **Agent Orchestration** | LangGraph (`@langchain/langgraph` `1.7.7`, `MemorySaver`), `@langchain/core` `1.5.2` | 6-node role-scoped stateful graph separating read lookups from write actions with `thread_id = userId:sessionId` isolation |
 | **LLM Failover** | `@langchain/openai` `1.8.6` (OpenAI/Groq/OpenRouter), `@langchain/google-genai` `2.3.8`, `@langchain/cohere` `1.1.1` | Primary + multi-key + secondary model fallback with 60s HTTP 429 cooldown tracking |
 | **Database & Search** | Supabase (`@supabase/supabase-js` `2.120.0`), PostgreSQL, `pg_trgm`, `pgvector` | Catalog, multilingual aliases, orders, atomic payment & stock-restore RPCs, operational queues, chat messages, audit log, hybrid policy RAG, RLS |
@@ -138,7 +140,7 @@ flowchart TD
   - `userId` and `role` are bound strictly on the server via `wrapForLangChain(..., auth)`; customer tool Zod schemas **never** accept `userId` as an argument.
   - Shared read tools: `search_products`, `get_product`, `check_stock`, `get_order`, `list_orders`, `get_payment_status`, `search_policy`.
   - Customer action tools: `create_order`, `request_cancellation`, `request_return`, `create_complaint`.
-  - Admin-only tools: `list_complaints`, `list_returns`, `daily_summary` (read); `update_price`, `add_product`, `soft_delete_product`, `restock`, `reply_complaint`, `decide_approval` (action).
+  - Admin-only tools: `list_complaints`, `list_returns`, `daily_summary`, `get_analytics` (read); `update_price`, `add_product`, `soft_delete_product`, `restock`, `reply_complaint`, `decide_approval` (action). Note: data cleanup has **no** chat tool by design.
 - **Standardized Tool Wrapper (`backend/tools/toolWrapper.js`):**
   - Zod `inputSchema` & `outputSchema` validation, `8000ms` timeout, bounded retry (`1`), structured errors, and automatic audit logging (`tool:<name>`).
 
@@ -207,6 +209,7 @@ sequenceDiagram
 6. **`auth_users_and_roles.sql`:** Adds `role` (`'customer' | 'admin'`), `email`, `password_hash`, `google_id`, `updated_at` on `public.users` + promotes Asha Traders owner row.
 7. **`isolation_and_rls.sql`:** Creates `public.chat_messages` and enables **deny-by-default RLS** across all 12 tables with owner-scoped `auth.uid()` policies.
 8. **`refunds_and_order_expiry.sql`:** Adds refund tracking columns (`refund_id`, `refund_status`, `refund_amount`, `refunded_at`, `stock_restored`, `expires_at`) and idempotent `public.restore_order_stock` RPC.
+9. **`notifications_and_analytics.sql`:** Adds `public.notifications`, `public.push_subscriptions`, `public.daily_summaries`, `archived_at` on `complaints`/`returns`, `returns.quantity`, `products.category`, and deny-by-default RLS policies.
 
 ---
 
@@ -236,17 +239,21 @@ All routes return `{ "error": { "code": "...", "message": "..." } }` on errors.
 | Public | `POST /api/auth/signup`, `POST /api/auth/login` | Customer signup & customer/admin login -> `{ token, user }` |
 | Public | `GET /api/auth/google`, `/google/callback`, `/google/status` | Direct Google OAuth 2.0 flow & configuration probe |
 | Both | `GET /api/auth/me`, `POST /api/auth/password` | DB profile/role lookup & authenticated password update |
+| Both | `GET /api/notifications`, `POST /api/notifications/:id/read`, `/read-all` | User-scoped notifications inbox & read state |
+| Both | `GET /api/push/public-key`, `POST/DELETE /api/push/subscribe` | Web Push VAPID public key & browser subscription management |
 | Both | `POST /api/chat` | Role-scoped LangGraph chat turn (`{ sessionId, message }`, max 1000 chars) |
 | Customer / Both | `GET /api/products?q=` | Live SQL/fuzzy catalog search (`[{ id, name, unitPrice, stock, inStock }]`) |
-| Customer / Both | `GET /api/orders`, `GET /api/orders/:id` | Scoped order list & detail (`404` for other users' order IDs) |
+| Customer / Both | `GET /api/orders?from=&to=`, `GET /api/orders/:id` | Scoped order list (optional IST date filter) & detail (`404` for other users' order IDs) |
 | Customer / Both | `POST /api/payments/create`, `/verify` | Razorpay test order & signature verification (`10/min` limit) |
 | Razorpay | `POST /api/payments/webhook` | Raw-body signature verified idempotent backup handler |
 | Owner / Admin | `GET /api/invoices/:orderId` | Download generated PDF tax invoice (`404` for non-owners) |
-| Admin | `GET/POST /api/admin/products`, `PATCH/DELETE /api/admin/products/:id` | Full catalog CRUD + soft delete |
+| Admin | `GET/POST /api/admin/products`, `PATCH/DELETE /api/admin/products/:id`, `POST /api/admin/products/:id/restore`, `POST /api/admin/products/bulk` | Catalog CRUD, category/aliases edits, bulk actions (max 50), soft delete (`?deleted=true`) & restore |
 | Admin | `POST /api/admin/restock`, `GET /api/admin/alerts` | Confirmed restock & non-repeating low-stock alerts |
-| Admin | `GET /api/admin/complaints`, `POST /api/admin/complaints/:id/reply` | View & reply to customer complaints |
-| Admin | `GET /api/admin/returns` | View cancellation, return & refund history |
-| Admin | `GET /api/admin/approvals`, `POST /api/admin/approvals/:id/decision` | Approve/reject escalations + trigger idempotent refunds on paid orders |
-| Admin | `GET /api/admin/summary?date=YYYY-MM-DD` | IST daily summary |
+| Admin | `GET /api/admin/complaints?from=&to=`, `POST /api/admin/complaints/:id/reply` | Date-filtered complaints queue & owner replies (triggers customer notification) |
+| Admin | `GET /api/admin/returns?from=&to=` | Date-filtered cancellation, return & refund history |
+| Admin | `GET /api/admin/approvals?from=&to=`, `POST /api/admin/approvals/:id/decision` | Approve/reject escalations + refunds & customer notification |
+| Admin | `GET /api/admin/summary?date=`, `POST /api/admin/summary/generate`, `GET /api/admin/summary/history?from=&to=` | Extended IST daily summary (gross/refunds/net revenue, units, AOV, return rate, top 5) & history |
+| Admin | `GET /api/admin/analytics?from=&to=&groupBy=day` | IST multi-day sales analytics, return rates & daily trend series |
+| Admin | `POST /api/admin/cleanup/preview`, `POST /api/admin/cleanup/run` | Whitelisted preview & confirmed retention cleanup (min 7 days, paid orders protected) |
 | Admin | `GET /api/admin/metrics` | Measured tasks handled, average agent time vs manual baseline (`180s`) |
-| Admin | `GET /api/admin/audit?limit=`, `GET /api/admin/events/stream` | Recent audit history & real-time SSE audit feed |
+| Admin | `GET /api/admin/audit?limit=&from=&to=`, `GET /api/admin/events/stream` | Recent audit history (with IST range) & real-time SSE audit + notification feed |

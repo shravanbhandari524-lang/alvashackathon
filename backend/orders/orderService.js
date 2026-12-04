@@ -3,6 +3,7 @@ import { env } from "../config/env.js";
 import { runExternal } from "../db/query.js";
 import { logEvent } from "../audit/logger.js";
 import { AppError } from "../middleware/error.middleware.js";
+import { parseOptionalIstRange } from "../utils/istDate.js";
 
 const DEFAULT_GST_RATE = 0.05;
 let lastExpiryCheckAt = 0;
@@ -337,9 +338,10 @@ export async function expireStalePendingOrders({ force = false, expiryMinutes = 
   return { expiredCount: expiredRows.length };
 }
 
-export async function listOrdersScoped(auth, limit = 50) {
+export async function listOrdersScoped(auth, limit = 50, { from = null, to = null } = {}) {
   assertOrderScope(auth);
   await expireStalePendingOrders();
+  const range = parseOptionalIstRange(from, to);
 
   // Query orders table (if applied) and unlinked legacy transactions
   const [ordersRes, txRes] = await Promise.all([
@@ -350,6 +352,7 @@ export async function listOrdersScoped(auth, limit = 50) {
         .order("created_at", { ascending: false })
         .limit(limit);
       if (auth.role === "customer") q = q.eq("user_id", auth.userId);
+      if (range) q = q.gte("created_at", range.start).lte("created_at", range.end);
       return q;
     }, { label: "supabase:list_orders_table" }),
     runExternal(() => {
@@ -359,6 +362,7 @@ export async function listOrdersScoped(auth, limit = 50) {
         .order("created_at", { ascending: false })
         .limit(limit);
       if (auth.role === "customer") q = q.eq("user_id", auth.userId);
+      if (range) q = q.gte("created_at", range.start).lte("created_at", range.end);
       return q;
     }, { label: "supabase:list_legacy_transactions" }),
   ]);

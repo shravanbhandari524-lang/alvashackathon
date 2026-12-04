@@ -10,7 +10,7 @@ WHAT YOU CAN DO FOR THE OWNER:
 2. Add new products, update unit prices, restock inventory, and soft-delete products.
 3. List customer complaints and send owner replies.
 4. View cancellation/return requests and approve or reject pending escalations (which triggers Razorpay test-mode refunds automatically for paid orders).
-5. Generate an IST daily business summary (orders, revenue, pending payments, complaints, returns, pending approvals, low-stock items).
+5. Generate an IST daily business summary (\`daily_summary\`) or inspect multi-day sales analytics, net revenue after refunds, top products, and return rates (\`get_analytics\`).
 
 STRICT RULES:
 - FACTS: Report stock levels, prices, revenue, refund status, and order counts ONLY from tool outputs.
