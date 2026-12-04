@@ -909,11 +909,13 @@ export async function createCustomerCancellation({ orderId, reason }) {
   });
 }
 
-export async function getAdminOrders({ from = "", to = "", status = "" } = {}) {
+export async function getAdminOrders({ from = "", to = "", status = "", userId = "", limit } = {}) {
   if (isMockMode()) {
     return mockGetAdminOrders(getApiIdentity(), { from, to, status });
   }
   const params = new URLSearchParams();
+  if (userId) params.set("userId", userId);
+  if (limit) params.set("limit", String(limit));
   if (from) params.set("from", from);
   if (to) params.set("to", to);
   if (status) params.set("status", status);

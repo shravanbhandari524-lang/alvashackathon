@@ -67,6 +67,7 @@ import {
   getAdminAudit,
   getAdminComplaints,
   getAdminCustomers,
+  getAdminOrders,
   getAdminProducts,
   getAdminReturns,
   getOrders,
@@ -597,6 +598,7 @@ function PillTabs({ items, value, onSelect, label, variant }) {
   const clip = useTransform([l, r, t, b], ([a, c, d, e]) => `inset(${d}px ${c}px ${e}px ${a}px round 999px)`);
   const prev = useRef(null);
   const reduce = useReducedMotion();
+  const itemsSig = items.map((it) => `${it.id}:${it.count ?? ""}:${it.label}`).join("|");
   const place = useCallback((animated) => {
     const box = track.current;
     if (!box) return;
@@ -607,13 +609,21 @@ function PillTabs({ items, value, onSelect, label, variant }) {
     t.set(el.offsetTop); b.set(H - (el.offsetTop + el.offsetHeight));
     const p = prev.current;
     prev.current = [L0, R0];
-    if (!animated || reduce || !p) { l.set(L0); r.set(R0); animate(op, 1, { duration: p || !animated ? 0 : 0.25 }); return; }
+    if (!animated || reduce || !p) {
+      l.stop();
+      r.stop();
+      l.set(L0);
+      r.set(R0);
+      animate(op, 1, { duration: p || !animated ? 0 : 0.25 });
+      return;
+    }
     animate(op, 1, { duration: 0.2 });
     const right = L0 > p[0];
     animate(l, L0, { duration: right ? 0.55 : 0.36, ease: right ? IN_OUT : [0.22, 1, 0.36, 1] });
     animate(r, R0, { duration: right ? 0.36 : 0.55, ease: right ? [0.22, 1, 0.36, 1] : IN_OUT });
   }, [value, reduce, l, r, t, b, op]);
   useLayoutEffect(() => { place(true); }, [place]);
+  useLayoutEffect(() => { place(false); }, [itemsSig, place]);
   useEffect(() => {
     const box = track.current;
     if (!box) return;
@@ -2972,7 +2982,7 @@ export default function CorbelDashboard({
       if (isAdmin) {
         const [anRes, ordRes, prodRes, cmpRes, retRes, alertsRes, appRes, audRes] = await Promise.allSettled([
           getCorbelAnalytics({ userId: scopedUserId }),
-          getOrders({ userId: scopedUserId }),
+          getAdminOrders({ userId: scopedUserId || "", limit: 200 }),
           getAdminProducts(),
           getAdminComplaints({ userId: scopedUserId }),
           getAdminReturns({ userId: scopedUserId }),
@@ -3170,7 +3180,7 @@ export default function CorbelDashboard({
   const displayStoreName = activeAccount?.storeName ?? storeName;
   const displaySubtitle = activeAccount?.subtitle ?? "";
   const displayOwnerName = activeAccount?.ownerName ?? ownerName;
-  const openOrders = ordersState.items.filter(isOrderOpen).length;
+  const totalOrders = ordersState.items.length;
   const me = { initials: initialsOf(displayOwnerName), name: displayOwnerName, hue: effectiveAccountId === "admin" ? 206 : hueFromStr(displayOwnerName) };
   const unreadN = notices.filter((n) => !readIds.has(n.id)).length;
 
@@ -3178,7 +3188,7 @@ export default function CorbelDashboard({
   const tabItems = TABS.map((id) => ({
     id,
     label: PAGES[id].label,
-    count: id === "orders" && openOrders > 0 ? openOrders : undefined,
+    count: id === "orders" && totalOrders > 0 ? totalOrders : undefined,
   }));
   const fillView = view === "dashboard" || view === "chat";
 
@@ -3186,7 +3196,7 @@ export default function CorbelDashboard({
   const dockBtns = [
     { id: "dashboard", label: "Dashboard", icon: LayoutGrid, current: view === "dashboard" || view === "products" || view === "complaints" || view === "returns" },
     { id: "chat", label: "Chat", icon: MessageSquare, current: view === "chat" },
-    { id: "orders", label: "Orders", icon: ShoppingCart, count: openOrders, current: view === "orders", className: "lg:hidden" },
+    { id: "orders", label: "Orders", icon: ShoppingCart, count: totalOrders, current: view === "orders", className: "lg:hidden" },
     { id: "settings", label: "Settings", icon: Settings, current: view === "settings", className: "max-lg:hidden" },
     { id: "more", label: "More pages", icon: MoreHorizontal, expanded: moreSheet, className: "lg:hidden" },
     { id: "bell", label: "Notifications", icon: Bell, expanded: bell, bell: true },
