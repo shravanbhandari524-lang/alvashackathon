@@ -5,6 +5,7 @@ import Empty from "@/components/Empty";
 import ErrorState from "@/components/ErrorState";
 import Loading from "@/components/Loading";
 import StatusBadge from "@/components/admin/StatusBadge";
+import { formatProductId } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 function getProductStockStatus(product) {
@@ -37,7 +38,8 @@ export default function ProductsTable({
       if (!query) return true;
       return (
         String(product.name || "").toLowerCase().includes(query) ||
-        String(product.id || "").toLowerCase().includes(query)
+        String(product.id || "").toLowerCase().includes(query) ||
+        formatProductId(product.id).toLowerCase().includes(query)
       );
     });
   }, [products, search, stockFilter]);
@@ -146,8 +148,11 @@ export default function ProductsTable({
                     >
                       <td className="px-4 py-3.5">
                         <div className="font-medium text-on-surface">{product.name}</div>
-                        <div className="font-mono text-xs whitespace-nowrap text-on-surface-variant">
-                          {product.id}
+                        <div
+                          title={product.id}
+                          className="font-mono text-xs whitespace-nowrap text-on-surface-variant"
+                        >
+                          {formatProductId(product.id)}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-on-surface-variant">

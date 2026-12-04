@@ -1,6 +1,14 @@
 "use client";
 
 import StatusBadge from "@/components/admin/StatusBadge";
+import {
+  formatApprovalId,
+  formatOrderId,
+  formatProductId,
+  formatReturnId,
+  formatUserId,
+  replaceInlineUuids,
+} from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 const MONEY_KEYS = new Set([
@@ -35,10 +43,14 @@ function formatDetailValue(key, value, currency = "INR") {
   if (MONEY_KEYS.has(key) && Number.isFinite(Number(value))) {
     return formatINR(value, { currency });
   }
+  if (key === "orderId") return formatOrderId(value);
+  if (key === "returnId") return formatReturnId(value);
+  if (key === "productId") return formatProductId(value);
+  if (key === "userId" || key === "customerId") return formatUserId(value);
   if (typeof value === "object") {
-    return JSON.stringify(value);
+    return replaceInlineUuids(JSON.stringify(value));
   }
-  return String(value);
+  return replaceInlineUuids(String(value));
 }
 
 export default function ApprovalCard({ approval, onApprove, onReject }) {
@@ -53,16 +65,24 @@ export default function ApprovalCard({ approval, onApprove, onReject }) {
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-outline-variant/65 pb-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-base font-semibold tracking-tight tabular-nums text-on-surface">
-              {approval.id}
+            <span
+              title={approval.id}
+              className="text-base font-semibold tracking-tight tabular-nums text-on-surface"
+            >
+              {formatApprovalId(approval.id)}
             </span>
             <span className="inline-flex items-center rounded-lg border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-xs text-on-surface-variant">
               {approval.kind}
             </span>
             <StatusBadge status={approval.status} />
           </div>
-          <p className="text-xs tabular-nums text-on-surface-variant">
-            {approval.requestedBy ? `Requested by ${approval.requestedBy}` : "Request"}
+          <p
+            title={approval.requestedBy || undefined}
+            className="text-xs tabular-nums text-on-surface-variant"
+          >
+            {approval.requestedBy
+              ? `Requested by ${formatUserId(approval.requestedBy)}`
+              : "Request"}
             {approval.createdAt ? ` · ${formatDate(approval.createdAt)}` : ""}
           </p>
         </div>

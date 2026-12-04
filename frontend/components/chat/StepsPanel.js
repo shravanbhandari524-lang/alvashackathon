@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { formatAuditAction } from "@/lib/formatAudit";
+import { replaceInlineUuids } from "@/lib/formatId";
 
 function formatStepTime(isoString) {
   if (!isoString) return "";
@@ -68,11 +70,11 @@ export default function StepsPanel({ steps = [] }) {
                   {step.type || "step"}
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate font-mono text-xs font-medium text-on-surface">
-                    {step.name}
+                  <p title={step.name} className="truncate text-xs font-medium text-on-surface">
+                    {formatAuditAction(step.name)}
                   </p>
                   <p className="text-xs text-on-surface-variant break-words">
-                    {step.summary}
+                    {replaceInlineUuids(step.summary)}
                   </p>
                 </div>
               </div>

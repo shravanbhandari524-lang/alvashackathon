@@ -6,6 +6,7 @@ import InvoiceButton from "@/components/orders/InvoiceButton";
 import ItemsTable from "@/components/orders/ItemsTable";
 import PayButton from "@/components/orders/PayButton";
 import PaymentStatusBadge from "@/components/orders/PaymentStatusBadge";
+import { formatOrderId } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 function formatOrderDate(iso) {
@@ -52,7 +53,9 @@ export default function OrderDetail({
             </Link>
           </li>
           <li aria-hidden="true">/</li>
-          <li className="font-medium text-on-surface">{order.id}</li>
+          <li title={order.id} className="font-medium text-on-surface">
+            {formatOrderId(order.id)}
+          </li>
         </ol>
       </nav>
 
@@ -65,9 +68,10 @@ export default function OrderDetail({
             <div className="flex flex-wrap items-center gap-3">
               <h1
                 id="order-summary-heading"
+                title={order.id}
                 className="text-2xl font-semibold tracking-tight tabular-nums text-on-surface"
               >
-                {order.id}
+                {formatOrderId(order.id)}
               </h1>
               <span className="text-sm font-medium text-on-surface-variant">
                 {order.customerName}

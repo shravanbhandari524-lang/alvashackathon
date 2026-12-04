@@ -6,6 +6,7 @@ import ErrorState from "@/components/ErrorState";
 import ApprovalsList from "@/components/admin/ApprovalsList";
 import DecisionDialog from "@/components/admin/DecisionDialog";
 import { decideApproval, getAdminApprovals } from "@/lib/api";
+import { formatApprovalId } from "@/lib/formatId";
 import { useRole } from "@/lib/role-context";
 
 export default function ApprovalsPage() {
@@ -70,7 +71,7 @@ export default function ApprovalsPage() {
     try {
       const updated = await decideApproval(id, { decision, note });
       setDialogState(null);
-      setBannerNotice(`Approval ${updated.id} marked ${updated.status}.`);
+      setBannerNotice(`Approval ${formatApprovalId(updated.id)} marked ${updated.status}.`);
       reloadApprovals();
     } catch (err) {
       setSubmitError(err);

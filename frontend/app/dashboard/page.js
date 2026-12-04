@@ -14,6 +14,7 @@ import ProductsTable from "@/components/admin/ProductsTable";
 import RestockDialog from "@/components/admin/RestockDialog";
 import ReturnsList from "@/components/admin/ReturnsList";
 import SummaryCards from "@/components/admin/SummaryCards";
+import { formatComplaintId } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 import { useRole } from "@/lib/role-context";
 import { useAdminDashboard } from "@/lib/useAdminDashboard";
@@ -367,7 +368,7 @@ export default function DashboardPage() {
           onRetry={() => reloadSection("complaints")}
           onSendReply={async (complaintId, message) => {
             const updated = await sendComplaintReply(complaintId, message);
-            setBannerNotice(`Sent reply to complaint ${updated.id}.`);
+            setBannerNotice(`Sent reply to complaint ${formatComplaintId(updated.id)}.`);
           }}
         />
       ) : null}

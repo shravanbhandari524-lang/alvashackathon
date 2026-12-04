@@ -5,79 +5,65 @@
 Small Indian wholesale and retail businesses frequently run daily operations—enquiries, messy product queries, order taking, quotations, payment follow-ups, complaints, and stock updates—across notebooks, spreadsheets, and chat apps.
 
 **Asha Traders Operations Copilot** is an AI agentic assistant for an Indian grocery and stationery wholesaler (**Asha Traders**). It pairs:
-- A **customer-facing multilingual chatbot** (`English`, `Hinglish`, `Hindi`, `Kannada/Kanglish` aliases) for product search, pricing/stock checks, guided order placement, **Razorpay (test mode)** payment, downloadable **PDF tax invoices**, complaints, and policy-backed cancellations/returns.
-- An **owner/admin dashboard & admin chatbot** for inventory updates, low-stock alerts, price updates, soft-deletes, complaint replies, approval/rejection of escalated requests, real-time **SSE audit logs**, efficiency metrics, and **IST daily business summaries**.
+- A **customer-facing multilingual chatbot** (`English`, `Hinglish`, `Hindi`, `Kannada/Kanglish`) for product discovery, live INR price/stock checks, guided order placement, **Razorpay (Test Mode)** checkout, downloadable **PDF tax invoices**, complaints, and policy-backed cancellations/returns.
+- An **owner/admin dashboard & admin chatbot** for inventory updates, low-stock alerts, price updates, soft-deletes, complaint replies, approval/rejection of escalated requests (with automated Razorpay test-mode refunds), real-time **SSE audit logs**, efficiency metrics, and **IST daily business summaries**.
 
-Every action is schema-validated (**Zod**), role-isolated, logged to a secret-redacted **audit trail**, and traced in **LangSmith**, keeping the owner in control of consequential state changes.
+Every action is schema-validated (**Zod**), authenticated via backend **HS256 JWT / Direct Google OAuth 2.0**, role-isolated from `public.users`, rate-limited, logged to a secret-redacted **audit trail**, and traced in **LangSmith**, keeping the owner in control of consequential actions.
 
 ---
 
 ## 2. Complete Capability Inventory
 
-### 2.1 Customer Capabilities
+### 2.1 Authentication, Access Control & Account Security
+1. **Direct Google OAuth 2.0 + Email/Password Auth (`authService.js`, `auth.route.js`):**
+   - Customers can sign up/sign in via Email/Password or click **Continue with Google** (`/api/auth/google` -> `/api/auth/google/callback` -> `/auth/callback#token=...`), automatically creating or linking a `customer` profile.
+   - Store owner logs in via Email/Password (`ADMIN_DEFAULT_EMAIL` / `ADMIN_DEFAULT_PASSWORD` auto-initialized by `ensureDefaultAdmin()` without ever overwriting an updated password).
+   - Both customers and admin can change/set their password on `/account` (`POST /api/auth/password`).
+2. **Strict Role Guards & Per-User Isolation:**
+   - No UI role switcher; backend `requireAuth` sets `req.user` strictly from verified JWT + `public.users.role`, ignoring client headers.
+   - Frontend `AppShell.js` redirects unauthenticated visitors to `/login` and blocks `/dashboard`, `/approvals`, and `/audit` for non-admins.
+   - Cross-user order/invoice lookups return **`404`** (not `403`) so IDs never leak; `/api/chat` rejects cross-user `sessionId` reuse with **`403`** and isolates LangGraph `MemorySaver` threads via `thread_id = "${userId}:${sessionId}"`; `isolation_and_rls.sql` adds `chat_messages` + deny-by-default Supabase RLS.
+
+### 2.2 Customer Capabilities
 1. **Multilingual & Messy Product Discovery**
-   - Supports English, Hinglish (`hi-latn`), Hindi (`hi`), Kannada (`kn`), and Kanglish (`kn-latn`) queries (e.g., *chawal*, *akkhi*, *sakkarai*, *togaribele*, *atta*, *ball pen box*).
-   - Uses Unicode code-point trigram matching (`backend/tools/match.js`) across a seeded **22-product wholesale catalog** and **product aliases** (`seedAliase.js`), returning exact matches, top-3 disambiguation candidates when ambiguous (`status: "ambiguous"`), or out-of-stock alternatives (`status: "no_match"` / `inStock: false`).
-   - Prices and stock are **always** read from live Postgres queries (`products.tool.js`), never generated from LLM memory or RAG.
-
-2. **Order Creation & Locked Pricing**
-   - The agent summarizes items, quantities, locked unit prices (`unit_price`), 5% GST (`gstAmount`), and grand total (`totalAmount`), asking for confirmation before creating the order.
-   - `orderService.js` merges duplicate items, validates active/non-deleted products and live stock, locks `unitPrice` onto the `orders.items` JSONB payload so future catalog price edits never affect past orders, and returns a `paymentRequest` card in chat.
-
+   - Supports English, Hinglish (`hi-latn`), Hindi (`hi`), Kannada (`kn`), and Kanglish (`kn-latn`) queries via Unicode code-point trigram matching (`backend/tools/match.js`) across **22 seeded wholesale products** and regional aliases (`seedAliase.js`).
+   - Returns exact matches, top-3 disambiguation candidates when ambiguous (`status: "ambiguous"`), or out-of-stock alternatives — never hallucinating prices or stock from LLM memory or RAG.
+2. **Order Creation, Locked Pricing & 30-Min Expiry**
+   - Summarizes locked unit prices, 5% GST, and grand total before calling `create_order`.
+   - Automatically expires unpaid `pending_payment` orders after `PENDING_ORDER_EXPIRY_MINUTES` (`30` minutes default).
 3. **Razorpay Test-Mode Payment & Atomic Fulfillment**
-   - `POST /api/payments/create` rechecks live stock and converts INR to paise strictly at the Razorpay boundary (`Math.round(totalAmount * 100)`).
-   - Frontend (`frontend/lib/useCheckout.js`) opens Razorpay Checkout.js (or `MockCheckoutDialog` when `NEXT_PUBLIC_USE_MOCKS=true`) and verifies via `POST /api/payments/verify`, with `pollOrderPaidStatus()` polling `GET /api/orders/:id` as a webhook backup.
-   - `POST /api/payments/verify` and `POST /api/payments/webhook` verify Razorpay HMAC signatures and call Postgres RPC `complete_order_payment(...)` inside a **single database transaction** (`FOR UPDATE` row locks on `orders` and `products`):
-     - Idempotent if already paid (`already_paid: true` — no double stock deduction, no duplicate invoice).
-     - Decrements `products.current_stock`, inserts `transactions` rows linked by `order_id`, marks the order `paid`, and assigns an IST invoice number (`INV-YYYYMMDD-XXXXXX`).
-
+   - Converts INR to paise strictly at the Razorpay boundary (`POST /api/payments/create` after live stock recheck).
+   - Verified `/verify` or `/webhook` calls Postgres RPC `complete_order_payment` (`FOR UPDATE` row locks): idempotent on repeat calls, decrements stock once, records `transactions`, marks order `paid`, and issues `INV-YYYYMMDD-XXXXXX`.
+   - Frontend `useCheckout.js` falls back to `pollOrderPaidStatus()` if verification is interrupted after Razorpay Checkout.
 4. **PDF Tax Invoice Download**
-   - `backend/invoices/invoiceService.js` renders and caches an A4 PDF invoice via `PDFKit` containing seller details (`Asha Traders`), invoice number, IST date, order ID, Razorpay payment ID, customer details, itemized locked prices, subtotal, GST, and grand total.
-   - Accessible only to the order's owner (`user_id`) or an `admin` via `GET /api/invoices/:orderId`.
-
+   - Generates & caches an A4 GST invoice PDF (`PDFKit`) accessible via `GET /api/invoices/:orderId` (`paid` and `refunded` orders) only to the owning customer or admin.
 5. **Policy-Checked Cancellations, Returns & Owner-Routed Complaints**
-   - Policies in `backend/data/policies/` (`cancellation.md`, `delivery.md`, `payment_invoicing.md`, `returns_refunds.md`) are chunked and embedded via Cohere (`1024`-dim) into `public.policy_chunks` and queried via Supabase **Hybrid Search** (Postgres FTS + `pgvector` cosine similarity merged using Reciprocal Rank Fusion).
-   - **Cancellations (`request_cancellation`):** Auto-approved only when status is `pending_payment` or `confirmed` and `totalAmount <= 25000`; otherwise escalated to the `approvals` table (`pendingApproval`).
-   - **Returns (`request_return`):** Auto-approved only when the item is non-perishable/non-loose, unopened, within 48 hours of delivery, and has a valid damage/wrong-item reason; otherwise escalated to the owner.
-   - **Complaints (`create_complaint`):** Verifies the item belongs to the customer's order and sends every complaint directly to the store owner's complaint queue.
+   - Policies in `backend/data/policies/*.md` are indexed into `policy_chunks` (`1024`-dim Cohere embeddings) and queried via Supabase **Hybrid Search** (FTS + `pgvector` merged with RRF).
+   - Policy-clear cancellations (`pending_payment` / `confirmed`, `<= ₹25,000`) and unopened damaged returns (`<= 48h`) auto-approve; everything else escalates to `approvals`. Complaints always go to the owner.
 
----
-
-### 2.2 Admin / Owner Capabilities
-1. **Manual Control Dashboard (`/dashboard`) + Admin Chat (`/chat`)**
-   - Both interfaces share the same backend capabilities and Supabase JWT + DB role protection (`req.user.role === "admin"`):
-   - **Catalog Management:** View/add products, edit prices/thresholds, soft-delete products (`is_deleted = true`), and restock inventory.
-   - **Explicit Confirmation Guard:** Admin write tools and endpoints (`updateProductPrice`, `softDeleteProduct`, `restockProduct`) enforce `confirmed === true` in backend code (`CONFIRMATION_REQUIRED`).
-   - **Low-Stock Alerts:** Flags active products where `current_stock <= low_stock_threshold` (seeded with low-stock examples such as Black Gram, Cumin seeds, Ball Pen Box, and out-of-stock Kidney beans).
-   - **Complaints Inbox & Escalation Queue (`/approvals`):** Reply to open customer complaints (`status: "replied"`) and approve/reject pending cancellation/return escalations (`decideApproval`), automatically syncing `returns.status` and cancelling linked orders when a cancellation is approved.
-   - **IST Daily Summary:** Reports `orders`, `paidOrdersCount`, `pendingPayments`, INR `revenue`, `complaints`, `returns`, `pendingApprovalsCount`, and `lowStockItems` for any `YYYY-MM-DD` IST date.
-   - **Live Audit & Efficiency Metrics (`/audit`, `/dashboard`):** Real-time Server-Sent Events (`GET /api/admin/events/stream`) plus `computeAuditMetrics()` showing `tasksHandled`, measured `averageAgentTimeSeconds` vs `MANUAL_BASELINE_SECONDS` (default `180s`), `estimatedTimeSavedSeconds`, and `timeSavedPercent`.
+### 2.3 Admin / Owner Capabilities
+1. **Manual Control Dashboard (`/dashboard`) + Admin Chat (`/chat`):**
+   - Catalog CRUD, confirmed price updates/restocks (`confirmed: true` guard), soft deletes (`is_deleted = true`), non-repeating low-stock alerts, complaint replies, and IST daily business summaries.
+2. **Approvals & Idempotent Razorpay Refunds (`/approvals`):**
+   - Approving a cancellation or return for a paid order automatically triggers an idempotent Razorpay test-mode refund (`refundPaidOrder`), records `refund_id` / `refund_status` / `refund_amount` across `orders`, `returns`, `OrderDetail.js`, `ReturnsList.js`, and chat steps, and atomically restores stock (`restore_order_stock`) when policy permits.
+3. **Abuse Controls, Live Audit & Efficiency Metrics (`/audit`, `/dashboard`):**
+   - Rate limiting via `express-rate-limit` (`20/min` chat, `10/min` payments & auth), per-user daily chat cap (`DAILY_CHAT_LIMIT=100`), `1000`-char message limit, `64kb` body cap, `helmet`, strict CORS, live SSE audit feed, and `computeAuditMetrics()` comparing measured agent duration against configurable `MANUAL_BASELINE_SECONDS` (`180s`).
 
 ---
 
 ## 3. Seeded Demo Dataset (`backend/db/seed.js` & `seedAliase.js`)
 
-- **Single Wholesale Store Catalog:** All **22 products** belong to **Asha Traders** (`ef07e1bb-168b-4087-a30b-d95df621c62d`), spanning groceries (Rice, Sugar, Oil, Wheat, Salt, Bengal/Green/Red/Black Gram, spices, flours, Jaggery, Honey, Kidney beans) and stationery (`A4 sheets`, `Ball Pen Box`).
-- **Demo Users (4 total):** `Asha Traders`, `Ravi Stores`, `Meena Kirana Store`, `Kiran Stationery Mart`.
-- **Intentional Edge Cases Seeded:**
-  - Out-of-stock item: `Kidney beans` (`stock: 0`, `threshold: 10`).
-  - Low-stock alerts: `Black Gram` (`8 <= 10`), `Cumin seeds` (`6 <= 10`), `Ball Pen Box` (`5 <= 10`).
-  - Multilingual aliases: English, Hindi, Hinglish, Kannada, and Kanglish variants in `product_alias`.
+- **Single Wholesale Store Catalog:** All **22 products** belong to **Asha Traders** (`ef07e1bb-168b-4087-a30b-d95df621c62d`), spanning groceries and stationery (`A4 sheets`, `Ball Pen Box`).
+- **Demo Users (4 total):** `Asha Traders` (owner/admin), `Ravi Stores`, `Meena Kirana Store`, `Kiran Stationery Mart`.
+- **Intentional Edge Cases:** Out-of-stock `Kidney beans` (`0`), low-stock `Black Gram` (`8`), `Cumin seeds` (`6`), `Ball Pen Box` (`5`), plus multilingual Hindi/Hinglish/Kannada/Kanglish aliases.
 
 ---
 
-## 4. End-to-End Demo Scenarios Verified by `backend/scripts/e2e-demo.js`
+## 4. Verified Test & E2E Coverage
 
-1. **Happy Path (Hinglish Order → Razorpay → PDF Invoice → Stock & Transaction Update):**
-   - Customer asks in Hinglish -> agent confirms price/stock -> order created -> Razorpay payment verified -> stock decremented exactly once -> `INV-*` invoice PDF downloaded (`%PDF-1.x`) -> duplicate verification remains idempotent.
-2. **Error Recovery (Out-of-Stock / Ambiguous Item):**
-   - Out-of-stock order returns structured `INSUFFICIENT_STOCK` / alternative guidance; ambiguous query returns `ambiguous` with top 3 candidates rather than guessing.
-3. **Complaint & Policy-Checked Return → Owner Action:**
-   - Customer files complaint and return/cancellation -> policy retrieved with citation -> escalated to `approvals` -> owner replies to complaint and approves/rejects in dashboard.
-4. **Admin Operations:**
-   - Low-stock item appears in `/api/admin/alerts` -> admin restocks with confirmation -> alert clears -> IST daily summary reflects metrics -> audit log captures every step.
-5. **Security & Isolation Checks:**
-   - Customer role blocked (`403`) on `/api/admin/*` and blocked from reading another customer's orders/invoices.
+- **Offline Unit Tests (`npm run test:unit` — 14/14 passed):** Secret redaction, LLM rate-limit/model mapping, policy chunking, trigram similarity, order/admin mappers, PDFKit generation, `scrypt` + HS256 JWT verification, `createRequireAuth` DB role & spoof-rejection checks, Zod `createTool` validation, `429` daily chat quota enforcement, and zero `userId` exposure in customer tools.
+- **30-Case Prompt & Safety Eval (`npm run eval:prompts` — 30/30 passed offline):** Covers English, Hinglish, Kannada, Kanglish, partial quantities, ambiguous items, missing order IDs, out-of-stock recovery, and prompt-injection / discount / mark-paid / system-prompt-leak refusal invariants.
+- **Integration & E2E Suites (`test:b2` 7/7, `test:b4` 10/10, `test:b5` 9/9, `e2e` 7/7):** Verify fuzzy search, Hinglish order -> Razorpay verify -> PDF invoice -> atomic stock update, out-of-stock error recovery, complaint + policy-checked return -> owner reply/approval, low-stock alerts -> restock -> IST summary -> SSE audit, `404` cross-user isolation + `403` session protection + `1000`-char limit + idempotent refund, and `signup -> login -> update password -> Google OAuth status`.
 
 ---
 
@@ -85,17 +71,17 @@ Every action is schema-validated (**Zod**), role-isolated, logged to a secret-re
 
 | Criteria | Status | Details & Honest Caveats |
 | :--- | :--- | :--- |
-| **End-to-end task completion** | **Met** | Full loop from Hinglish/English chat to locked order, Razorpay test payment, atomic DB update, and PDF invoice download; plus complaints, policy-checked returns/approvals, restocking, and IST daily summary. *Caveat:* Quote is presented conversationally in chat rather than as a separate pre-order Quotation PDF. |
-| **Voice or multilingual input** | **Met via Multilingual Text (No Voice)** | Satisfies the *"or"* condition: English, Hinglish, Hindi, Kannada/Kanglish text and alias matching work end-to-end. Voice/microphone STT is not implemented (`backend.md` marks voice out of scope). |
-| **Messy & incomplete business data** | **Met for queries; no file/OCR upload** | Trigram fuzzy matching + multilingual aliases + clarifying questions handle messy text and incomplete requests; legacy `transactions` rows map cleanly. Does not parse uploaded CSV/Excel sheets or paper bill photos. |
-| **Audit trails, correction & approval** | **Met (minor schema caveat)** | Secret-redacted audit DB + JSONL + live SSE + LangSmith traces; `confirmed: true` enforced in code for admin price/restock/delete; non-eligible returns/cancellations escalate to `approvals`. *Caveat:* `create_order` pre-confirmation is prompt-enforced rather than a `confirmed` boolean parameter in `orders.tool.js`. |
-| **Measurable time saved** | **Met** | `computeAuditMetrics()` calculates real `duration_ms` across agent/tool/order/payment events and compares against configurable `MANUAL_BASELINE_SECONDS` (`180s` default assumption). |
-| **Error recovery & owner control** | **Met** | Multi-key + rate-limit-model LLM failover (`llm.js`), Zod-validated `createTool` timeouts/retries (`toolWrapper.js`), `ops_fallback.json` if optional tables are missing, idempotent Razorpay verify + webhook polling (`useCheckout.js`), backend role isolation, soft deletes, and owner approval queue. |
+| **End-to-end task completion** | **Met** | Complete customer & admin workflows including Google OAuth/password auth, Hinglish ordering, Razorpay test payment, PDF invoice, policy returns, idempotent test-mode refunds, restocking, and IST daily summary. *Caveat:* Pre-order quote is shown in chat rather than a standalone Quotation PDF. |
+| **Voice or multilingual input** | **Met via Multilingual Text (No Voice)** | Satisfies the *"or"* criterion via English, Hinglish, Hindi, Kannada, and Kanglish text + alias matching. Voice/microphone STT is out of scope. |
+| **Messy & incomplete business data** | **Met for queries; no file/OCR upload** | Unicode trigram fuzzy matching, regional aliases, and single-question clarification handle messy queries and partial quantities cleanly. Does not parse uploaded CSV/Excel sheets or bill photos. |
+| **Audit trails, correction & approval** | **Met (minor schema caveat)** | Redacted DB + JSONL + live SSE audit logs, LangSmith tracing, `confirmed: true` enforcement on admin mutations, escalation to `approvals`, and password updates on `/account`. *Caveat:* Customer pre-order confirmation before `create_order` is prompt-enforced (while payment still requires Checkout + signature verify). |
+| **Measurable time saved** | **Met** | `computeAuditMetrics()` tracks real measured `duration_ms` across agent/tool/order/payment events against configurable `MANUAL_BASELINE_SECONDS` (`180s` assumption). |
+| **Error recovery & owner control** | **Met** | Multi-key + rate-limit-model LLM failover, `createTool` timeouts/retries, `ops_fallback.json` & `auth_fallback.json` schema resilience, idempotent payment & refund handlers, rate limiting + `helmet` + strict CORS, `404` isolation, and admin route guards. |
 
 ---
 
 ## 6. Intentional Scope Boundaries
 
-- **Authentication & Role Model:** Authenticated via backend HS256 JWT (Email/Password login/signup for customer & admin with configurable default admin password, plus Direct Google OAuth 2.0 for customers, and `/account` password updates for both roles), sending `Authorization: Bearer <JWT>`, with `role` (`customer | admin`) enforced server-side from `public.users`. Role switcher has been removed from the UI, and `/dashboard`, `/approvals`, `/audit` enforce admin-only route guards.
-- **Test Payments Only:** Configured strictly for Razorpay test mode (`rzp_test_` keys; UPI `success@razorpay` / `failure@razorpay` or test cards).
-- **No External Messaging Channels:** WhatsApp/SMS/email integrations are intentionally out of scope (`backend.md`); complaint replies and approval outcomes are served in-app.
+- **Test Payments & Test Refunds Only:** Razorpay runs strictly in test mode (`rzp_test_` keys; test UPI `success@razorpay` / `failure@razorpay` or test cards).
+- **No External Messaging Channels:** WhatsApp/SMS/email notifications are out of scope (`backend.md`); complaint replies, approvals, and refund statuses are surfaced in-app.
+- **Database Migrations:** Proposed extensions live in `backend/sql/proposed/*.sql` for owner review and execution in Supabase SQL Editor.

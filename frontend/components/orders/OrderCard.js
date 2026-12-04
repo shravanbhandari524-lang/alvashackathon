@@ -4,6 +4,7 @@ import Link from "next/link";
 import InvoiceButton from "@/components/orders/InvoiceButton";
 import PayButton from "@/components/orders/PayButton";
 import PaymentStatusBadge from "@/components/orders/PaymentStatusBadge";
+import { formatOrderId } from "@/lib/formatId";
 import { formatINR } from "@/lib/money";
 
 function formatOrderDate(iso) {
@@ -39,9 +40,10 @@ export default function OrderCard({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Link
             href={`/orders/${encodeURIComponent(order.id)}`}
+            title={order.id}
             className="text-base font-semibold tracking-tight tabular-nums text-on-surface hover:text-primary"
           >
-            {order.id}
+            {formatOrderId(order.id)}
           </Link>
           {order.createdAt ? (
             <span className="text-xs tabular-nums text-on-surface-variant">
