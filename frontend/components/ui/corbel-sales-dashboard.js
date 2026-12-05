@@ -20,7 +20,6 @@ import {
   motion,
   useMotionValue,
   useMotionValueEvent,
-  useReducedMotion,
   useTransform,
 } from "motion/react";
 import {
@@ -360,7 +359,6 @@ const STYLE = `
 .cb-dock-btn[data-on="true"]{opacity:1;background:rgba(255,255,255,.13)}
 .cb-dock-btn[data-on="true"]::after{content:'';position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--cb-mint)}
 .cb[data-palette="mono"]:not([data-theme="dark"]) .cb-dock-btn[data-on="true"]::after{background:#fff}
-@media (prefers-reduced-motion:reduce){.cb-mesh i,.cb-ping::after{animation:none}}
 }
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 `;
@@ -395,7 +393,7 @@ function Avatar({ m, size = 36, ring = false }) {
 
 /** A figure that counts to its value, through a formatter, from where it is. */
 function Count({ value, format, duration = 1.2, delay = 0, className }) {
-  const reduce = useReducedMotion();
+  const reduce = false;
   const mv = useMotionValue(0);
   const text = useTransform(mv, (v) => format(v));
   useEffect(() => {
@@ -596,7 +594,7 @@ function PillTabs({ items, value, onSelect, label, variant }) {
   const op = useMotionValue(0);
   const clip = useTransform([l, r, t, b], ([a, c, d, e]) => `inset(${d}px ${c}px ${e}px ${a}px round 999px)`);
   const prev = useRef(null);
-  const reduce = useReducedMotion();
+  const reduce = false;
   const itemsSig = items.map((it) => `${it.id}:${it.count ?? ""}:${it.label}`).join("|");
   const place = useCallback((animated) => {
     const box = track.current;
@@ -855,7 +853,7 @@ const TICK_LINES = Array.from({ length: TICKS }, (_, i) => {
 /** Renders numeric score when defined; shows N/A cleanly when no formula is configured. */
 function Gauge({ score, scoreD }) {
   const id = useId().replace(/:/g, "");
-  const reduce = useReducedMotion();
+  const reduce = false;
   const hasScore = score !== null && score !== undefined && Number.isFinite(Number(score));
   const target = hasScore ? Number(score) : 0;
   const v = useMotionValue(0);
@@ -932,7 +930,7 @@ function RevenueChart({ chart }) {
   const [plotRef, plot] = useSize();
   const colsRef = useRef(null);
   const btns = useRef([]);
-  const reduce = useReducedMotion();
+  const reduce = false;
   useEffect(() => { const t = window.setTimeout(() => setEntered(true), reduce ? 0 : 1200); return () => window.clearTimeout(t); }, [reduce]);
 
   const max = computeChartMax(data);
@@ -2293,7 +2291,7 @@ const CHAT_PROMPTS = [
 
 function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", palette = "mono", onGo, onRefreshAfterChat, toast }) {
   const displayStore = account?.storeName ?? storeName;
-  const reduce = useReducedMotion();
+  const reduce = false;
   const msgSeq = useRef(1);
   const [sessionId, setSessionId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -2757,7 +2755,7 @@ export default function CorbelDashboard({
   const router = useRouter();
   const { status: authStatus, user, role, signInWithEmail, signOut } = useAuth();
   const isAdmin = role === "admin";
-  const reduce = useReducedMotion();
+  const reduce = false;
 
   useEffect(() => {
     if (authStatus === "authenticated" && user && !isAdmin) {
@@ -3114,7 +3112,7 @@ export default function CorbelDashboard({
   }
 
   return (
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion="never">
       <div
         ref={rootRef}
         data-theme={theme}

@@ -444,21 +444,7 @@
       100% { opacity: 1; filter: blur(0); }
     }
 
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
-        transition: none !important;
-        animation: none !important;
-      }
-      .appear,
-      .hero-photo,
-      .hero h1 em,
-      .badge-star {
-        opacity: 1 !important;
-        transform: none !important;
-        clip-path: none !important;
-        filter: none !important;
-      }
-    }
+    /* Keep landing entrance animations visible across desktop reduced-motion defaults */
 
     /* Responsive breakpoints */
     @media (min-width: 1280px) and (max-width: 1599px) {
