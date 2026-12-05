@@ -33,7 +33,7 @@ pushRouter.use(requireAuth(["customer", "admin"]));
 notificationsRouter.get("/", async (req, res, next) => {
   try {
     const unread = req.query.unread === "true";
-    const limit = z.coerce.number().int().min(1).max(100).default(50).parse(req.query.limit ?? 50);
+    const limit = z.coerce.number().int().min(1).max(200).default(100).parse(req.query.limit ?? 100);
     const data = await listNotificationsForUser(req.auth.userId, { unread, limit });
     return res.json(data);
   } catch (err) {

@@ -51,12 +51,19 @@ import {
   Sun,
   Trash2,
   TriangleAlert,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { BorderBeam } from "@/components/ui/border-beam";
 import MarkdownContent from "@/components/chat/MarkdownContent";
 import { useAuth } from "@/lib/role-context";
+import {
+  isNotificationSoundMuted,
+  playNotificationChime,
+  setNotificationSoundMuted,
+} from "@/lib/sound";
 import { SPEECH_LANGUAGES, useSpeechToText } from "@/lib/useSpeechToText";
 import {
   createAdminProduct,
@@ -74,11 +81,15 @@ import {
   getAdminReturns,
   getChatSessionHistory,
   getChatSessions,
+  getNotifications,
   getOrders,
   getProducts,
+  markAllNotificationsRead,
+  markNotificationRead,
   replyToComplaint,
   restockProduct,
   sendChatMessage,
+  subscribeAdminEvents,
   toErrorInfo,
   updateAdminOrderStatus,
   updateAdminProduct,
@@ -1865,6 +1876,7 @@ function ProductSheet({ product, creating, onClose, onSave }) {
   const [threshold, setThreshold] = useState("10");
   const [restockQty, setRestockQty] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmPriceChange, setConfirmPriceChange] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -1872,6 +1884,7 @@ function ProductSheet({ product, creating, onClose, onSave }) {
     setPrevTag(keyTag);
     setErr(null);
     setConfirmDelete(false);
+    setConfirmPriceChange(false);
     setRestockQty("");
     if (creating) {
       setName("");
@@ -1888,12 +1901,24 @@ function ProductSheet({ product, creating, onClose, onSave }) {
     }
   }
 
+  const parsedPriceNum = Number(unitPrice);
+  const priceChanged =
+    !creating &&
+    Boolean(product) &&
+    Number.isFinite(parsedPriceNum) &&
+    parsedPriceNum > 0 &&
+    parsedPriceNum !== Number(product.unitPrice ?? 0);
+
   const handleSave = async (e) => {
     e.preventDefault();
     setErr(null);
     const priceNum = Number(unitPrice);
     if (!name.trim()) { setErr("Product name is required."); return; }
     if (!Number.isFinite(priceNum) || priceNum <= 0) { setErr("Unit price must be greater than 0."); return; }
+    if (priceChanged && !confirmPriceChange) {
+      setErr("Please confirm the price change below before saving.");
+      return;
+    }
     setBusy(true);
     try {
       if (creating) {
@@ -1916,6 +1941,7 @@ function ProductSheet({ product, creating, onClose, onSave }) {
             unit: unit.trim() || "unit",
             unitPrice: priceNum,
             lowStockThreshold: Math.max(0, Number(threshold) || 10),
+            ...(priceChanged ? { confirmed: true } : {}),
           },
         });
       }
@@ -1965,6 +1991,19 @@ function ProductSheet({ product, creating, onClose, onSave }) {
           {creating && <Field label="Opening stock"><input className={INPUT} type="number" min="0" value={stock} onChange={(e) => setStock(e.target.value)} /></Field>}
           <Field label="Low-stock alert threshold"><input className={INPUT} type="number" min="0" value={threshold} onChange={(e) => setThreshold(e.target.value)} /></Field>
         </div>
+        {priceChanged && (
+          <label className="flex items-start gap-2.5 rounded-[14px] border border-[var(--cb-warn)]/40 bg-[var(--cb-warn-soft)] px-3 py-2.5 text-xs font-medium text-[var(--cb-text)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={confirmPriceChange}
+              onChange={(e) => setConfirmPriceChange(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[var(--cb-primary)]"
+            />
+            <span>
+              Confirm price update from {money2(product.unitPrice)} to {money2(parsedPriceNum)} (existing orders keep their locked prices).
+            </span>
+          </label>
+        )}
         <button type="submit" disabled={busy} className="cb-btn cb-btn-ink w-full disabled:opacity-50">
           {busy ? "Saving..." : creating ? "Create product" : "Save changes"}
         </button>
@@ -2946,8 +2985,11 @@ export default function CorbelDashboard({
   const [complaintsState, setComplaintsState] = useState({ loading: true, items: [], error: null });
   const [returnsState, setReturnsState] = useState({ loading: true, items: [], error: null });
   const [notices, setNotices] = useState([]);
-  const [readIds, setReadIds] = useState(() => new Set());
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [soundMuted, setSoundMuted] = useState(() => isNotificationSoundMuted());
   const [reloadTick, setReloadTick] = useState(0);
+  const knownNotifIdsRef = useRef(new Set());
+  const notifInitRef = useRef(false);
 
   const [openOrder, setOpenOrder] = useState(null);
   const [bell, setBell] = useState(false);
@@ -3021,15 +3063,13 @@ export default function CorbelDashboard({
     const timer = window.setTimeout(async () => {
       if (cancelled) return;
       if (isAdmin) {
-        const [anRes, ordRes, prodRes, cmpRes, retRes, alertsRes, appRes, audRes] = await Promise.allSettled([
+        const [anRes, ordRes, prodRes, cmpRes, retRes, notifRes] = await Promise.allSettled([
           getCorbelAnalytics({ userId: scopedUserId }),
           getAdminOrders({ userId: scopedUserId || "", limit: 200 }),
           getAdminProducts(),
           getAdminComplaints({ userId: scopedUserId }),
           getAdminReturns({ userId: scopedUserId }),
-          getAdminAlerts(),
-          getAdminApprovals(),
-          getAdminAudit(5),
+          getNotifications({ limit: 200 }),
         ]);
         if (cancelled) return;
 
@@ -3059,40 +3099,30 @@ export default function CorbelDashboard({
             : { loading: false, items: [], error: retRes.reason },
         );
 
-        const nextNotices = [];
-        if (alertsRes.status === "fulfilled" && Array.isArray(alertsRes.value)) {
-          for (const a of alertsRes.value.slice(0, 3)) {
-            nextNotices.push({
-              id: `alert-${a.id}`,
-              icon: TriangleAlert,
-              text: a.stock <= 0 ? `${a.name} is out of stock` : `${a.name} low stock (${a.stock} left)`,
-              at: a.firstAlertedAt,
-            });
+        if (notifRes.status === "fulfilled") {
+          const rows = Array.isArray(notifRes.value?.notifications) ? notifRes.value.notifications : [];
+          if (notifInitRef.current) {
+            const incoming = rows.filter(
+              (n) => n?.id && !n.readAt && !knownNotifIdsRef.current.has(n.id),
+            );
+            if (incoming.length > 0) {
+              playNotificationChime();
+              toast(incoming[0].title || "New notification");
+            }
           }
-        }
-        if (appRes.status === "fulfilled" && Array.isArray(appRes.value)) {
-          for (const ap of appRes.value.filter((x) => x.status === "pending").slice(0, 2)) {
-            nextNotices.push({
-              id: `app-${ap.id}`,
-              icon: RotateCcw,
-              text: `Pending ${ap.kind} approval`,
-              at: ap.createdAt,
-            });
+          for (const n of rows) {
+            if (n?.id) knownNotifIdsRef.current.add(n.id);
           }
+          notifInitRef.current = true;
+          setNotices(rows);
+          setUnreadCount(Number(notifRes.value?.unreadCount ?? rows.filter((n) => !n.readAt).length));
         }
-        if (audRes.status === "fulfilled" && Array.isArray(audRes.value)) {
-          for (const ev of audRes.value.slice(0, 2)) {
-            nextNotices.push({
-              id: `aud-${ev.timestamp}-${ev.action}`,
-              icon: Package,
-              text: `${ev.action} (${ev.status})`,
-              at: ev.timestamp,
-            });
-          }
-        }
-        setNotices(nextNotices);
       } else {
-        const [ordRes, prodRes] = await Promise.allSettled([getOrders(), getProducts("")]);
+        const [ordRes, prodRes, notifRes] = await Promise.allSettled([
+          getOrders(),
+          getProducts(""),
+          getNotifications({ limit: 200 }),
+        ]);
         if (cancelled) return;
         const ordersList = ordRes.status === "fulfilled" && Array.isArray(ordRes.value) ? ordRes.value : [];
         setOrdersState(
@@ -3112,12 +3142,81 @@ export default function CorbelDashboard({
         });
         setComplaintsState({ loading: false, items: [], error: new Error("Admin access required for all-customer complaints.") });
         setReturnsState({ loading: false, items: [], error: new Error("Admin access required for returns management.") });
-        setNotices([]);
+        if (notifRes.status === "fulfilled") {
+          const rows = Array.isArray(notifRes.value?.notifications) ? notifRes.value.notifications : [];
+          for (const n of rows) {
+            if (n?.id) knownNotifIdsRef.current.add(n.id);
+          }
+          notifInitRef.current = true;
+          setNotices(rows);
+          setUnreadCount(Number(notifRes.value?.unreadCount ?? rows.filter((n) => !n.readAt).length));
+        } else {
+          setNotices([]);
+          setUnreadCount(0);
+        }
       }
     }, 0);
 
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [authStatus, user?.id, isAdmin, effectiveAccountId, reloadTick]);
+  }, [authStatus, user?.id, isAdmin, effectiveAccountId, reloadTick, toast]);
+
+  // Real-time SSE + periodic polling for incoming notifications with "ting" chime
+  useEffect(() => {
+    if (authStatus !== "authenticated" || !user?.id) return undefined;
+    let active = true;
+
+    const pollTimer = window.setInterval(() => {
+      getNotifications({ limit: 200 })
+        .then((data) => {
+          if (!active) return;
+          const rows = Array.isArray(data?.notifications) ? data.notifications : [];
+          if (notifInitRef.current) {
+            const incoming = rows.filter(
+              (n) => n?.id && !n.readAt && !knownNotifIdsRef.current.has(n.id),
+            );
+            if (incoming.length > 0) {
+              playNotificationChime();
+              toast(incoming[0].title || "New notification");
+            }
+          }
+          for (const n of rows) {
+            if (n?.id) knownNotifIdsRef.current.add(n.id);
+          }
+          notifInitRef.current = true;
+          setNotices(rows);
+          setUnreadCount(Number(data?.unreadCount ?? rows.filter((n) => !n.readAt).length));
+        })
+        .catch(() => {});
+    }, 20_000);
+
+    let unsubscribeSse = () => {};
+    if (isAdmin) {
+      unsubscribeSse = subscribeAdminEvents({
+        onNotification: (notif) => {
+          if (!active || !notif?.id) return;
+          const isNew = !knownNotifIdsRef.current.has(notif.id);
+          knownNotifIdsRef.current.add(notif.id);
+          if (isNew && !notif.readAt) {
+            playNotificationChime();
+            toast(notif.title || "New notification");
+          }
+          setNotices((prev) => {
+            if (prev.some((n) => n.id === notif.id)) return prev;
+            return [notif, ...prev];
+          });
+          if (isNew && !notif.readAt) {
+            setUnreadCount((c) => c + 1);
+          }
+        },
+      });
+    }
+
+    return () => {
+      active = false;
+      window.clearInterval(pollTimer);
+      unsubscribeSse();
+    };
+  }, [authStatus, user?.id, isAdmin, toast]);
 
   const handleAccountChange = useCallback((nextId) => {
     setAccountId(nextId);
@@ -3221,7 +3320,45 @@ export default function CorbelDashboard({
   const displayOwnerName = activeAccount?.ownerName ?? ownerName;
   const totalOrders = ordersState.items.length;
   const me = { initials: initialsOf(displayOwnerName), name: displayOwnerName, hue: effectiveAccountId === "admin" ? 206 : hueFromStr(displayOwnerName) };
-  const unreadN = notices.filter((n) => !readIds.has(n.id)).length;
+  const unreadN = unreadCount;
+
+  const notificationIconFor = (type) => {
+    const t = String(type || "").toLowerCase();
+    if (t.includes("stock")) return TriangleAlert;
+    if (t.includes("approval") || t.includes("return") || t.includes("refund")) return RotateCcw;
+    if (t.includes("complaint")) return MessageSquareWarning;
+    if (t.includes("order") || t.includes("payment")) return ShoppingCart;
+    return Bell;
+  };
+
+  const handleSelectNotice = async (item) => {
+    if (item?.id && !item.readAt) {
+      setNotices((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, readAt: new Date().toISOString() } : n)),
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+      markNotificationRead(item.id).catch(() => {});
+    }
+    setBell(false);
+    const link = String(item?.link || "");
+    if (link.startsWith("/approvals") || link.includes("returns")) go("returns");
+    else if (link.startsWith("/orders")) go("orders");
+    else if (link.includes("complaints")) go("complaints");
+    else if (link.includes("products") || String(item?.type || "").includes("stock")) go("products");
+    else if (link && link !== "/dashboard") router.push(link);
+  };
+
+  const handleMarkAllNoticesRead = async () => {
+    const now = new Date().toISOString();
+    setNotices((prev) => prev.map((n) => ({ ...n, readAt: n.readAt || now })));
+    setUnreadCount(0);
+    try {
+      await markAllNotificationsRead();
+      toast("All notifications marked as read");
+    } catch (error) {
+      toast(toErrorInfo(error).message);
+    }
+  };
 
   const curTab = tabOf(view);
   const tabItems = TABS.map((id) => ({
@@ -3338,19 +3475,54 @@ export default function CorbelDashboard({
                       exit={{ opacity: 0, scale: 0.97, y: 4, transition: { duration: 0.15 } }}
                       transition={{ duration: 0.35, ease: BACK }}
                     >
-                      <div className="flex items-center justify-between border-b border-[var(--cb-line)] px-4 py-3.5">
-                        <b className="text-sm font-bold">Notifications</b>
-                        <button type="button" className="text-[12.5px] font-semibold text-[var(--cb-primary-ink)] hover:underline" onClick={() => setReadIds(new Set(notices.map((n) => n.id)))}>Mark all read</button>
+                      <div className="flex items-center justify-between gap-2 border-b border-[var(--cb-line)] px-4 py-3.5">
+                        <b className="text-sm font-bold">Notifications {unreadN > 0 ? `(${unreadN})` : ""}</b>
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextMuted = !soundMuted;
+                              setSoundMuted(nextMuted);
+                              setNotificationSoundMuted(nextMuted);
+                              if (!nextMuted) {
+                                playNotificationChime({ force: true });
+                              }
+                            }}
+                            title={soundMuted ? "Unmute chime sound" : "Mute chime sound"}
+                            aria-label={soundMuted ? "Unmute notification sound" : "Mute notification sound"}
+                            className="cb-muted inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs font-semibold hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)]"
+                          >
+                            {soundMuted ? <VolumeX size={13} aria-hidden="true" /> : <Volume2 size={13} aria-hidden="true" />}
+                            <span>{soundMuted ? "Muted" : "Ting"}</span>
+                          </button>
+                          {unreadN > 0 && (
+                            <button type="button" className="text-[12.5px] font-semibold text-[var(--cb-primary-ink)] hover:underline" onClick={handleMarkAllNoticesRead}>Mark all read</button>
+                          )}
+                        </div>
                       </div>
-                      <ul className="m-0 list-none p-0">
+                      <ul className="cb-scroll m-0 max-h-[380px] list-none overflow-y-auto p-0">
                         {notices.length === 0 ? (
                           <li className="cb-muted px-4 py-6 text-center text-xs">No recent alerts or pending notifications.</li>
                         ) : notices.map((n, i) => {
-                          const on = !readIds.has(n.id);
+                          const on = !n.readAt;
+                          const IconComp = notificationIconFor(n.type);
                           return (
-                            <motion.li key={n.id} className={`flex gap-[11px] border-b border-[var(--cb-line)] px-4 py-3 transition-colors last:border-b-0 ${on ? "bg-[color-mix(in_srgb,var(--cb-primary-soft)_55%,transparent)]" : ""}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 + i * 0.04, duration: 0.4 }}>
-                              <span className="cb-well grid h-8 w-8 flex-none place-items-center rounded-full text-[var(--cb-primary)]"><n.icon size={16} aria-hidden="true" /></span>
-                              <span className="min-w-0"><p className="text-[13.5px]">{n.text}</p><small className="cb-faint text-xs">{relTimeIso(n.at)}{on ? " · new" : ""}</small></span>
+                            <motion.li key={n.id} className={`border-b border-[var(--cb-line)] last:border-b-0 ${on ? "bg-[color-mix(in_srgb,var(--cb-primary-soft)_55%,transparent)]" : ""}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03, duration: 0.35 }}>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectNotice(n)}
+                                className="flex w-full gap-[11px] px-4 py-3 text-left transition-colors hover:bg-[var(--cb-surface-2)]"
+                              >
+                                <span className="cb-well grid h-8 w-8 flex-none place-items-center rounded-full text-[var(--cb-primary)]"><IconComp size={16} aria-hidden="true" /></span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex items-start justify-between gap-2">
+                                    <b className="block text-[13px] font-semibold leading-snug">{n.title || n.text || "Notification"}</b>
+                                    {on && <span className="mt-1.5 h-2 w-2 flex-none rounded-full bg-[var(--cb-primary)]" aria-label="Unread" />}
+                                  </span>
+                                  {n.body && <p className="cb-muted mt-0.5 line-clamp-2 text-[12px] leading-snug">{n.body}</p>}
+                                  <small className="cb-faint mt-0.5 block text-[11px]">{relTimeIso(n.createdAt || n.at)}{on ? " · new" : ""}</small>
+                                </span>
+                              </button>
                             </motion.li>
                           );
                         })}

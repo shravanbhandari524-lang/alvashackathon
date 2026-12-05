@@ -1206,7 +1206,7 @@ export async function mockGetAdminAnalytics({ from, to } = {}, identity) {
   };
 }
 
-export async function mockGetNotifications({ unread = false, limit = 50 } = {}, identity) {
+export async function mockGetNotifications({ unread = false, limit = 200 } = {}, identity) {
   await delay(100);
   const mine = state.notifications.filter((n) => n.userId === identity?.userId);
   const unreadCount = mine.filter((n) => !n.readAt).length;

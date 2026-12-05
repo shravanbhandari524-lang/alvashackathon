@@ -333,9 +333,9 @@ export async function notifyAdmin(type, payload, options = {}) {
 
 export async function listNotificationsForUser(
   userId,
-  { unread = false, limit = 50 } = {},
+  { unread = false, limit = 100 } = {},
 ) {
-  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 200);
 
   if (tableAvailability.get("notifications") !== false) {
     const res = await runExternal(() => {

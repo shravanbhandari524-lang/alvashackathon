@@ -8,6 +8,11 @@ import {
   markNotificationRead,
   subscribeAdminEvents,
 } from "@/lib/api";
+import {
+  isNotificationSoundMuted,
+  playNotificationChime,
+  setNotificationSoundMuted,
+} from "@/lib/sound";
 
 function formatTime(iso) {
   if (!iso) return "";
@@ -29,13 +34,21 @@ export default function NotificationBell({ role, userId }) {
   const [error, setError] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [soundMuted, setSoundMuted] = useState(() => isNotificationSoundMuted());
   const containerRef = useRef(null);
+  const seenIdsRef = useRef(new Set());
+  const initializedRef = useRef(false);
 
   const loadNotifications = useCallback(async () => {
     if (!userId) return;
     try {
-      const data = await getNotifications({ limit: 30 });
-      setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
+      const data = await getNotifications({ limit: 200 });
+      const rows = Array.isArray(data?.notifications) ? data.notifications : [];
+      for (const n of rows) {
+        if (n?.id) seenIdsRef.current.add(n.id);
+      }
+      initializedRef.current = true;
+      setNotifications(rows);
       setUnreadCount(Number(data?.unreadCount || 0));
       setError(null);
     } catch (err) {
@@ -48,14 +61,27 @@ export default function NotificationBell({ role, userId }) {
   useEffect(() => {
     if (!userId) return undefined;
     let active = true;
+    seenIdsRef.current = new Set();
+    initializedRef.current = false;
 
     const refresh = () => {
-      getNotifications({ limit: 30 })
+      getNotifications({ limit: 200 })
         .then((data) => {
           if (!active) return;
-          setNotifications(
-            Array.isArray(data?.notifications) ? data.notifications : [],
-          );
+          const rows = Array.isArray(data?.notifications) ? data.notifications : [];
+          if (initializedRef.current) {
+            const hasNewUnread = rows.some(
+              (n) => n?.id && !n.readAt && !seenIdsRef.current.has(n.id),
+            );
+            if (hasNewUnread) {
+              playNotificationChime();
+            }
+          }
+          for (const n of rows) {
+            if (n?.id) seenIdsRef.current.add(n.id);
+          }
+          initializedRef.current = true;
+          setNotifications(rows);
           setUnreadCount(Number(data?.unreadCount || 0));
           setError(null);
           setLoading(false);
@@ -68,18 +94,25 @@ export default function NotificationBell({ role, userId }) {
     };
 
     refresh();
-    const timer = setInterval(refresh, 25_000);
+    const timer = setInterval(refresh, 20_000);
 
     let unsubscribeSse = () => {};
     if (role === "admin") {
       unsubscribeSse = subscribeAdminEvents({
         onNotification: (notif) => {
           if (!active || !notif?.id) return;
+          const isNew = !seenIdsRef.current.has(notif.id);
+          seenIdsRef.current.add(notif.id);
+          if (isNew && !notif.readAt) {
+            playNotificationChime();
+          }
           setNotifications((prev) => {
             if (prev.some((n) => n.id === notif.id)) return prev;
-            return [notif, ...prev].slice(0, 30);
+            return [notif, ...prev].slice(0, 200);
           });
-          setUnreadCount((c) => c + (notif.readAt ? 0 : 1));
+          if (isNew) {
+            setUnreadCount((c) => c + (notif.readAt ? 0 : 1));
+          }
         },
       });
     }
@@ -170,22 +203,39 @@ export default function NotificationBell({ role, userId }) {
           aria-label="Notifications list"
           className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg sm:w-96"
         >
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
               Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
             </span>
-            {unreadCount > 0 ? (
+            <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={handleMarkAllRead}
-                className="text-xs font-medium text-teal-700 hover:underline"
+                onClick={() => {
+                  const nextMuted = !soundMuted;
+                  setSoundMuted(nextMuted);
+                  setNotificationSoundMuted(nextMuted);
+                  if (!nextMuted) {
+                    playNotificationChime({ force: true });
+                  }
+                }}
+                title={soundMuted ? "Unmute notification chime" : "Mute notification chime"}
+                className="text-xs font-medium text-slate-600 hover:text-slate-900"
               >
-                Mark all read
+                {soundMuted ? "Muted" : "Sound On"}
               </button>
-            ) : null}
+              {unreadCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleMarkAllRead}
+                  className="text-xs font-medium text-teal-700 hover:underline"
+                >
+                  Mark all read
+                </button>
+              ) : null}
+            </div>
           </div>
 
-          <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+          <div className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
             {loading ? (
               <p className="px-4 py-6 text-center text-xs text-slate-500">
                 Loading notifications...
