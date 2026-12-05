@@ -1,4 +1,4 @@
-// seed.js -> node ./db/seed.js          (idempotent: seeds users, 48+ categorized products + 2 soft-deleted items, 260+ multilingual aliases, and 3+ months of realistic Asha Traders business data when empty)
+// seed.js -> node ./db/seed.js          (idempotent: seeds users, 48+ categorized products + 2 soft-deleted items, 260+ multilingual aliases, and 3+ months of realistic Vendora AI business data when empty)
 //            node ./db/seed.js --reset  (clears operational & catalog data in FK-safe order while preserving real registered customer accounts & owner admin ID, then seeds everything cleanly)
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
@@ -20,10 +20,10 @@ const SECONDARY_OWNER_ID = "43ed05df-6a6f-4186-800f-8412190bc6d9";
 const DEMO_USERS = [
   {
     id: PRIMARY_OWNER_ID,
-    business_name: "Asha Traders",
-    owner_name: "Asha",
+    business_name: "Vendora AI",
+    owner_name: "Vendora Owner",
     phone: "9999900001",
-    email: "owner@ashatraders.in",
+    email: "owner@vendora.ai",
     role: "admin",
   },
   {
@@ -351,7 +351,7 @@ async function main() {
     ]) {
       await safeDeleteAll(tbl, key, excl);
     }
-    // Clean stale E2E/B2 test users while preserving Asha Traders + real customers
+    // Clean stale E2E/B2 test users while preserving Vendora AI owner + real customers
     await supabase.from("users").delete().ilike("email", "%@example.test");
 
     await fs.mkdir(LOGS_DIR, { recursive: true });
@@ -380,7 +380,7 @@ async function main() {
     console.log("✅ Cleared existing operational & catalog tables for clean reset");
   }
 
-  // 1. Ensure Asha Traders owner + demo customers (never overwrites real users)
+  // 1. Ensure Vendora AI owner + demo customers (never overwrites real users)
   const resolvedUsers = [];
   for (const u of DEMO_USERS) {
     let existing = null;
@@ -411,7 +411,7 @@ async function main() {
   const ravi = customers.find((u) => /ravi/i.test(u.owner_name || "")) || customers[0];
   const buyersPool = customers.length > 0 ? customers : resolvedUsers.filter((u) => u.id !== PRIMARY_OWNER_ID);
 
-  // 2. Seed all 50 catalog items (48 active + 2 soft-deleted) under Asha Traders
+  // 2. Seed all 50 catalog items (48 active + 2 soft-deleted) under Vendora AI
   const { data: existingProducts } = await supabase.from("products").select("*");
   const existingByName = new Map((existingProducts || []).map((p) => [p.name.toLowerCase(), p]));
   const productByName = {};
@@ -452,7 +452,7 @@ async function main() {
       productByName[name] = inserted;
     }
   }
-  console.log(`✅ Seeded ${Object.keys(productByName).length} wholesale products under Asha Traders`);
+  console.log(`✅ Seeded ${Object.keys(productByName).length} wholesale products under Vendora AI`);
 
   // 3. Seed comprehensive multilingual aliases (groceryDataset + SUPPLEMENT + EXTRA_ALIASES)
   const aliasCatalog = new Map();
@@ -963,7 +963,7 @@ async function main() {
   }
 
   refreshIndex();
-  console.log("\nAsha Traders multi-month seed complete!");
+  console.log("\nVendora AI multi-month seed complete!");
   process.exit(0);
 }
 

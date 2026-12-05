@@ -1,6 +1,6 @@
-# Architecture — Vendora Assistant (Demo Store: Asha Traders)
+# Architecture — Vendora AI
 
-This document describes the final technical architecture of **Vendora Assistant** (demo wholesale store: **Asha Traders**), built with a **Next.js (App Router, JavaScript)** frontend, an **Express 5 + LangGraph.js** backend, **Supabase Postgres (`pg_trgm` + `pgvector`)**, **Direct Google OAuth 2.0 + HS256 JWT Auth**, **Razorpay (Test Mode + Refunds)**, **`web-push`**, **`node-cron`**, and **PDFKit**.
+This document describes the final technical architecture of **Vendora AI**, built with a **Next.js (App Router, JavaScript)** frontend, an **Express 5 + LangGraph.js** backend, **Supabase Postgres (`pg_trgm` + `pgvector`)**, **Direct Google OAuth 2.0 + HS256 JWT Auth**, **Razorpay (Test Mode + Refunds)**, **`web-push`**, **`node-cron`**, and **PDFKit**.
 
 ---
 
@@ -226,7 +226,7 @@ sequenceDiagram
 3. **`policy_chunks.sql`:** `pgvector`, `public.policy_chunks`, HNSW + FTS indexes, and `public.hybrid_search` RRF RPC.
 4. **`b4_orders_and_atomic_stock.sql`:** `public.orders`, `transactions.order_id`, atomic `public.complete_order_payment` RPC.
 5. **`b5_complaints_returns_approvals.sql`:** `public.approvals`, `public.complaints`, `public.returns`, `public.chat_sessions`.
-6. **`auth_users_and_roles.sql`:** Adds `role` (`'customer' | 'admin'`), `email`, `password_hash`, `google_id`, `updated_at` on `public.users` + promotes Asha Traders owner row.
+6. **`auth_users_and_roles.sql`:** Adds `role` (`'customer' | 'admin'`), `email`, `password_hash`, `google_id`, `updated_at` on `public.users` + promotes Vendora AI owner row.
 7. **`isolation_and_rls.sql`:** Creates `public.chat_messages` and enables **deny-by-default RLS** across core tables with owner-scoped `auth.uid()` policies.
 8. **`refunds_and_order_expiry.sql`:** Adds refund tracking columns (`refund_id`, `refund_status`, `refund_amount`, `refunded_at`, `stock_restored`, `expires_at`) and idempotent `public.restore_order_stock` RPC.
 9. **`notifications_and_analytics.sql`:** Adds `public.notifications`, `public.push_subscriptions`, `public.daily_summaries`, `archived_at` on `complaints`/`returns`, `returns.quantity`, `products.category`, and deny-by-default RLS policies.

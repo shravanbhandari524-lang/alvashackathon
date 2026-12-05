@@ -32,7 +32,7 @@ const state = {
   notifications: [
     {
       id: "notif-mock-001",
-      userId: "admin-asha-001",
+      userId: "admin-vendora-001",
       type: "low_stock",
       title: "Low Stock: Camlin Permanent Marker",
       body: "Camlin Permanent Marker Black (Box of 10) is down to 8 units.",
@@ -104,9 +104,9 @@ export async function mockGetAuthMe(identity) {
   const role = identity?.role === "admin" ? "admin" : "customer";
   return {
     id: identity?.userId || "cust-1",
-    email: role === "admin" ? "owner@ashatraders.in" : "buyer@example.test",
-    name: role === "admin" ? "Asha (Owner)" : "Demo Buyer",
-    businessName: role === "admin" ? "Asha Traders" : "Demo Kirana Store",
+    email: role === "admin" ? "owner@vendora.ai" : "buyer@example.test",
+    name: role === "admin" ? "Vendora Owner" : "Demo Buyer",
+    businessName: role === "admin" ? "Vendora AI" : "Demo Kirana Store",
     role,
     hasPassword: true,
     googleLinked: false,
@@ -120,8 +120,8 @@ export async function mockLoginWithPassword({ email }) {
   const user = {
     id: isAdmin ? "admin-1" : "cust-1",
     email: String(email || "buyer@example.test").toLowerCase(),
-    name: isAdmin ? "Asha (Owner)" : "Demo Buyer",
-    businessName: isAdmin ? "Asha Traders" : "Demo Kirana Store",
+    name: isAdmin ? "Vendora Owner" : "Demo Buyer",
+    businessName: isAdmin ? "Vendora AI" : "Demo Kirana Store",
     role: isAdmin ? "admin" : "customer",
     hasPassword: true,
     googleLinked: false,
@@ -1438,7 +1438,7 @@ const SIMULATED_STREAM_EVENTS = [
   {
     action: "low_stock_check",
     role: "admin",
-    actor: "admin-asha-001",
+    actor: "admin-vendora-001",
     inputSummary: "threshold <= lowStockThreshold",
     outputSummary: "Flagged 5 SKUs needing restock",
     status: "pending_approval",

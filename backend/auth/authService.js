@@ -355,7 +355,7 @@ async function updateUserFields(userId, patch) {
 }
 
 /**
- * Ensure the seeded store owner account (Asha Traders) has role='admin', email,
+ * Ensure the seeded store owner account (Vendora AI) has role='admin', email,
  * and an initial default password from ADMIN_DEFAULT_PASSWORD if no password is set yet.
  * Never overwrites an owner-updated password.
  */

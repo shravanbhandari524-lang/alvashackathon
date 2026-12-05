@@ -1604,7 +1604,7 @@ function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave
   const [tab, setTab] = useState("profile");
   const seed = useCallback(() => ({
     name: owner,
-    email: "owner@ashatraders.in",
+    email: "owner@vendora.ai",
     notify: { orders: true, stock: true, messages: true, weekly: true, marketing: false },
   }), [owner]);
   const [saved, setSaved] = useState(seed);
@@ -2809,7 +2809,7 @@ function AuthGateCard({ signInWithEmail }) {
         <form onSubmit={onSubmit} className="grid gap-3.5">
           {err && <p className="text-[12.5px] font-semibold text-[var(--cb-down)]">{err}</p>}
           <Field label="Email">
-            <input className={INPUT} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="owner@ashatraders.in" required autoComplete="email" />
+            <input className={INPUT} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="owner@vendora.ai" required autoComplete="email" />
           </Field>
           <Field label="Password">
             <input className={INPUT} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required autoComplete="current-password" />

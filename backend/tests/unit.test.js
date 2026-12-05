@@ -89,7 +89,7 @@ test("mapOrderRow & mapLegacyTransactionRow include items[].name and invoiceUrl"
   const paid = mapOrderRow({
     id: "00000000-0000-4000-8000-000000000001",
     user_id: "00000000-0000-4000-8000-000000000002",
-    customer_name: "Asha",
+    customer_name: "Vendora Buyer",
     status: "paid",
     payment_status: "paid",
     subtotal: 100,
@@ -129,10 +129,10 @@ test("Admin row mappers emit frontend camelCase fields alongside DB fields", () 
       replied_at: "2026-12-04T11:00:00Z",
       created_at: "2026-12-04T10:00:00Z",
     },
-    new Map([["u1", "Asha Traders"]]),
+    new Map([["u1", "Vendora AI"]]),
   );
   assert.equal(comp.orderId, "o1");
-  assert.equal(comp.customerName, "Asha Traders");
+  assert.equal(comp.customerName, "Vendora AI");
   assert.equal(comp.item, "Rice");
   assert.deepEqual(comp.replies, [{ message: "Replaced", at: "2026-12-04T11:00:00Z" }]);
 
@@ -205,9 +205,9 @@ test("createRequireAuth verifies JWT, ignores spoofed x-role/x-user-id headers, 
   };
   const loadUser = async (uid) => ({
     id: uid,
-    email: uid === adminUid ? "owner@ashatraders.in" : "c@example.com",
+    email: uid === adminUid ? "owner@vendora.ai" : "c@example.com",
     name: "Test User",
-    businessName: "Asha Traders",
+    businessName: "Vendora AI",
     role: uid === adminUid ? "admin" : "customer",
     hasPassword: true,
     googleLinked: false,

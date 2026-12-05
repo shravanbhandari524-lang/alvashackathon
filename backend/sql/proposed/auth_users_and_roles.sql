@@ -29,10 +29,10 @@ create unique index if not exists idx_users_google_id_unique
   on public.users (google_id)
   where google_id is not null;
 
--- Promote the seeded Asha Traders store owner row to admin.
+-- Promote the seeded Vendora AI store owner row to admin.
 -- The backend sets the initial password hash from ADMIN_DEFAULT_EMAIL + ADMIN_DEFAULT_PASSWORD
 -- on startup if password_hash is still null; both user and admin can update their password via /account.
 update public.users
 set role = 'admin',
-    email = coalesce(email, 'owner@ashatraders.in')
+    email = coalesce(email, 'owner@vendora.ai')
 where id = 'ef07e1bb-168b-4087-a30b-d95df621c62d';
