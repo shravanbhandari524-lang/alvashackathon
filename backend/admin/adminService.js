@@ -884,6 +884,27 @@ export async function replyComplaint({ complaintId, message, actor = "admin" }) 
   return mapComplaintRow(updated, userMap);
 }
 
+export async function archiveComplaint({ complaintId, actor = "admin" }) {
+  const existing = await getRowById("complaints", complaintId);
+  if (!existing) {
+    throw new AppError(404, "COMPLAINT_NOT_FOUND", "Complaint not found");
+  }
+  const nowIso = new Date().toISOString();
+  await updateRowById("complaints", complaintId, { archived_at: nowIso });
+
+  await logEvent({
+    actor,
+    role: "admin",
+    action: "admin:archive_complaint",
+    source: "adminService",
+    input: { complaintId },
+    output: { archivedAt: nowIso },
+    status: "ok",
+  });
+
+  return { ok: true, id: complaintId, archivedAt: nowIso };
+}
+
 export async function listReturns({ status, userId = null, from = null, to = null } = {}) {
   const eq = {};
   if (status) eq.status = status;
@@ -892,6 +913,27 @@ export async function listReturns({ status, userId = null, from = null, to = nul
   const filtered = filterByRange(rows, { from, to, excludeArchived: true });
   const userMap = await loadCustomerNameMap(filtered);
   return filtered.map((r) => mapReturnRow(r, userMap));
+}
+
+export async function archiveReturn({ returnId, actor = "admin" }) {
+  const existing = await getRowById("returns", returnId);
+  if (!existing) {
+    throw new AppError(404, "RETURN_NOT_FOUND", "Return record not found");
+  }
+  const nowIso = new Date().toISOString();
+  await updateRowById("returns", returnId, { archived_at: nowIso });
+
+  await logEvent({
+    actor,
+    role: "admin",
+    action: "admin:archive_return",
+    source: "adminService",
+    input: { returnId },
+    output: { archivedAt: nowIso },
+    status: "ok",
+  });
+
+  return { ok: true, id: returnId, archivedAt: nowIso };
 }
 
 export async function decideApproval({

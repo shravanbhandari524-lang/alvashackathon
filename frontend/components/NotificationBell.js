@@ -148,18 +148,14 @@ export default function NotificationBell({ role, userId }) {
   }, [open]);
 
   async function handleSelect(item) {
+    setNotifications((prev) => prev.filter((n) => n.id !== item.id));
     if (!item.readAt) {
-      try {
-        await markNotificationRead(item.id);
-        setNotifications((prev) =>
-          prev.map((n) =>
-            n.id === item.id ? { ...n, readAt: new Date().toISOString() } : n,
-          ),
-        );
-        setUnreadCount((c) => Math.max(0, c - 1));
-      } catch {
-        // ignore read sync error cleanly
-      }
+      setUnreadCount((c) => Math.max(0, c - 1));
+    }
+    try {
+      await markNotificationRead(item.id);
+    } catch {
+      // ignore sync error cleanly
     }
     setOpen(false);
     if (item.link) {
@@ -167,12 +163,24 @@ export default function NotificationBell({ role, userId }) {
     }
   }
 
+  async function handleDismissOne(item, e) {
+    e?.stopPropagation();
+    setNotifications((prev) => prev.filter((n) => n.id !== item.id));
+    if (!item.readAt) {
+      setUnreadCount((c) => Math.max(0, c - 1));
+    }
+    try {
+      await markNotificationRead(item.id);
+    } catch {
+      // ignore sync error cleanly
+    }
+  }
+
   async function handleMarkAllRead() {
+    setNotifications([]);
+    setUnreadCount(0);
     try {
       await markAllNotificationsRead();
-      const now = new Date().toISOString();
-      setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt || now })));
-      setUnreadCount(0);
     } catch {
       // ignore
     }
@@ -271,7 +279,7 @@ export default function NotificationBell({ role, userId }) {
               >
                 {soundMuted ? "Muted" : "Sound On"}
               </button>
-              {unreadCount > 0 ? (
+              {notifications.length > 0 ? (
                 <button
                   type="button"
                   onClick={handleMarkAllRead}
@@ -307,32 +315,45 @@ export default function NotificationBell({ role, userId }) {
               notifications.map((item) => {
                 const isUnread = !item.readAt;
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    onClick={() => handleSelect(item)}
-                    className={`block w-full px-4 py-3 text-left transition-colors hover:bg-slate-50 ${
+                    className={`flex items-start gap-1 pr-2 transition-colors hover:bg-slate-50 ${
                       isUnread ? "bg-teal-50/45" : "bg-white"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900">
-                        {item.title}
-                      </span>
-                      {isUnread ? (
-                        <span
-                          aria-label="Unread"
-                          className="mt-1 h-2 w-2 shrink-0 rounded-full bg-teal-600"
-                        />
-                      ) : null}
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-600 line-clamp-2">
-                      {item.body}
-                    </p>
-                    <p className="mt-1 text-[11px] tabular-nums text-slate-400">
-                      {formatTime(item.createdAt)} IST
-                    </p>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(item)}
+                      className="min-w-0 flex-1 px-4 py-3 text-left"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-900">
+                          {item.title}
+                        </span>
+                        {isUnread ? (
+                          <span
+                            aria-label="Unread"
+                            className="mt-1 h-2 w-2 shrink-0 rounded-full bg-teal-600"
+                          />
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-600 line-clamp-2">
+                        {item.body}
+                      </p>
+                      <p className="mt-1 text-[11px] tabular-nums text-slate-400">
+                        {formatTime(item.createdAt)} IST
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Mark read and delete notification ${item.title || ""}`}
+                      title="Mark read & delete"
+                      onClick={(e) => handleDismissOne(item, e)}
+                      className="mt-2.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 );
               })
             )}

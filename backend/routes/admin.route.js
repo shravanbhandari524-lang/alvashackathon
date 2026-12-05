@@ -2,6 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import {
   addProduct,
+  archiveComplaint,
+  archiveReturn,
   bulkProducts,
   decideApproval,
   getCorbelAnalytics,
@@ -37,10 +39,12 @@ import { AppError } from "../middleware/error.middleware.js";
 import { requireAuth } from "../middleware/role.middleware.js";
 import { subscribeNotifications } from "../notifications/notify.js";
 import {
+  deleteOrArchiveOrder,
   listOrdersScoped,
   simulateOrderDelivery,
   updateOrderFulfillmentStatus,
 } from "../orders/orderService.js";
+import { simulateOrderPayment } from "../payments/razorpayService.js";
 
 const adminRouter = Router();
 
@@ -295,6 +299,19 @@ adminRouter.post("/complaints/:id/reply", async (req, res, next) => {
   }
 });
 
+adminRouter.delete("/complaints/:id", async (req, res, next) => {
+  try {
+    const complaintId = UuidSchema.parse(req.params.id);
+    const result = await archiveComplaint({
+      complaintId,
+      actor: req.auth.userId || "admin",
+    });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 adminRouter.get("/returns", async (req, res, next) => {
   try {
     const status = typeof req.query.status === "string" ? req.query.status : undefined;
@@ -302,6 +319,19 @@ adminRouter.get("/returns", async (req, res, next) => {
     const { from, to } = parseRangeQuery(req.query);
     const rows = await listReturns({ status, userId, from, to });
     return res.json(rows);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.delete("/returns/:id", async (req, res, next) => {
+  try {
+    const returnId = UuidSchema.parse(req.params.id);
+    const result = await archiveReturn({
+      returnId,
+      actor: req.auth.userId || "admin",
+    });
+    return res.json(result);
   } catch (err) {
     return next(err);
   }
@@ -457,6 +487,36 @@ adminRouter.post("/orders/:id/simulate-delivery", async (req, res, next) => {
     const orderId = UuidSchema.parse(req.params.id);
     const result = await simulateOrderDelivery({
       orderId,
+      actor: req.auth.userId || "admin",
+    });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post("/orders/:id/simulate-payment", async (req, res, next) => {
+  try {
+    const orderId = UuidSchema.parse(req.params.id);
+    const result = await simulateOrderPayment({
+      orderId,
+      actor: req.auth.userId || "admin",
+    });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.delete("/orders/:id", async (req, res, next) => {
+  try {
+    const orderId = UuidSchema.parse(req.params.id);
+    const confirmed =
+      req.body?.confirmed === true ||
+      String(req.query.confirmed || "").toLowerCase() === "true";
+    const result = await deleteOrArchiveOrder({
+      orderId,
+      confirmed,
       actor: req.auth.userId || "admin",
     });
     return res.json(result);

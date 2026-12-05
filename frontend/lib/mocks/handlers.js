@@ -625,8 +625,8 @@ export async function mockGetOrders(identity, { from, to } = {}) {
 
   const scoped =
     identity.role === "admin"
-      ? state.orders
-      : state.orders.filter((o) => o.userId === identity.userId);
+      ? state.orders.filter((o) => !o.archivedAt)
+      : state.orders.filter((o) => o.userId === identity.userId && !o.archivedAt);
   return clone(filterMockByRange(scoped, from, to));
 }
 
@@ -1237,22 +1237,19 @@ export async function mockGetNotifications({ unread = false, limit = 200 } = {},
 }
 
 export async function mockMarkNotificationRead(id, identity) {
-  const n = state.notifications.find((item) => item.id === id && item.userId === identity?.userId);
-  if (!n) throw new ApiError("NOT_FOUND", "Notification not found.", 404);
-  n.readAt = n.readAt || new Date().toISOString();
-  return clone(n);
+  const idx = state.notifications.findIndex(
+    (item) => item.id === id && item.userId === identity?.userId,
+  );
+  if (idx === -1) throw new ApiError("NOT_FOUND", "Notification not found.", 404);
+  const [removed] = state.notifications.splice(idx, 1);
+  return { ...clone(removed), deleted: true, deletedId: removed.id };
 }
 
 export async function mockMarkAllNotificationsRead(identity) {
-  let updatedCount = 0;
-  const now = new Date().toISOString();
-  for (const n of state.notifications) {
-    if (n.userId === identity?.userId && !n.readAt) {
-      n.readAt = now;
-      updatedCount++;
-    }
-  }
-  return { updatedCount };
+  const before = state.notifications.length;
+  state.notifications = state.notifications.filter((n) => n.userId !== identity?.userId);
+  const count = before - state.notifications.length;
+  return { deletedCount: count, updatedCount: count };
 }
 
 export async function mockGetVapidPublicKey() {
@@ -1431,10 +1428,83 @@ export async function mockCreateCustomerCancellation({ orderId, reason }, identi
 export async function mockGetAdminOrders(identity, { from, to, status } = {}) {
   await delay(160);
   assertAdmin(identity);
-  const filtered = filterMockByRange(state.orders, from, to).filter((o) =>
+  const filtered = filterMockByRange(
+    state.orders.filter((o) => !o.archivedAt),
+    from,
+    to,
+  ).filter((o) =>
     status ? String(o.status || "").toLowerCase() === status.toLowerCase() : true,
   );
   return clone(filtered);
+}
+
+export async function mockSimulateAdminOrderPayment(id, identity) {
+  await delay(180);
+  assertAdmin(identity);
+  const order = state.orders.find((o) => o.id === id);
+  if (!order) throw new ApiError("ORDER_NOT_FOUND", "Order not found.", 404);
+  if (order.paymentStatus === "paid") {
+    throw new ApiError("ALREADY_PAID", "Order is already paid.", 409);
+  }
+  if (order.status !== "pending_payment") {
+    throw new ApiError("ORDER_NOT_PAYABLE", "Only pending payment orders can be simulated.", 409);
+  }
+  order.paymentStatus = "paid";
+  order.status = "paid";
+  order.paidAt = new Date().toISOString();
+  order.razorpayPaymentId = `pay_sim_${order.id.slice(0, 8)}`;
+  order.invoiceNumber = `INV-SIM-${order.id.slice(0, 4).toUpperCase()}`;
+  order.invoiceUrl = `/api/invoices/${order.id}`;
+  recordMockAudit(identity, "simulate_payment", id, "Simulated Razorpay test payment");
+  return { order: clone(order), invoiceUrl: order.invoiceUrl, invoiceNumber: order.invoiceNumber };
+}
+
+export async function mockDeleteAdminOrder(id, identity) {
+  await delay(160);
+  assertAdmin(identity);
+  const idx = state.orders.findIndex((o) => o.id === id);
+  if (idx === -1) throw new ApiError("ORDER_NOT_FOUND", "Order not found.", 404);
+  const order = state.orders[idx];
+  if (order.paymentStatus === "refunded" || order.status === "refunded") {
+    throw new ApiError("REFUNDED_ORDER_PROTECTED", "Refunded orders cannot be deleted.", 409);
+  }
+  if (order.paymentStatus === "paid") {
+    order.archivedAt = new Date().toISOString();
+    recordMockAudit(identity, "archive_order", id, "Archived paid order from active list");
+    return {
+      ok: true,
+      mode: "archived",
+      orderId: id,
+      archivedAt: order.archivedAt,
+      message: "Paid order archived from active orders list (invoice & analytics preserved).",
+    };
+  }
+  if (order.status === "cancelled" || order.status === "expired") {
+    state.orders.splice(idx, 1);
+    recordMockAudit(identity, "delete_order", id, "Permanently deleted cancelled order");
+    return { ok: true, mode: "deleted", orderId: id, message: "Cancelled order deleted." };
+  }
+  throw new ApiError("INVALID_ORDER_STATE", "Only paid or cancelled orders can be deleted or archived.", 409);
+}
+
+export async function mockDeleteAdminComplaint(id, identity) {
+  await delay(150);
+  assertAdmin(identity);
+  const complaint = state.complaints.find((c) => c.id === id);
+  if (!complaint) throw new ApiError("COMPLAINT_NOT_FOUND", "Complaint not found.", 404);
+  complaint.archivedAt = new Date().toISOString();
+  recordMockAudit(identity, "archive_complaint", id, "Archived complaint from active list");
+  return { ok: true, id, archivedAt: complaint.archivedAt };
+}
+
+export async function mockDeleteAdminReturn(id, identity) {
+  await delay(150);
+  assertAdmin(identity);
+  const ret = state.returns.find((r) => r.id === id);
+  if (!ret) throw new ApiError("RETURN_NOT_FOUND", "Return record not found.", 404);
+  ret.archivedAt = new Date().toISOString();
+  recordMockAudit(identity, "archive_return", id, "Archived return from active list");
+  return { ok: true, id, archivedAt: ret.archivedAt };
 }
 
 export async function mockUpdateAdminOrderStatus(id, { status, note = "" }, identity) {

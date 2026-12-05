@@ -28,6 +28,7 @@ async function readFallback() {
       complaints: parsed.complaints || [],
       returns: parsed.returns || [],
       approvals: parsed.approvals || [],
+      archived_ids: parsed.archived_ids || { complaints: [], returns: [] },
       chat_sessions: parsed.chat_sessions || {},
       admin_chat_history: parsed.admin_chat_history || [],
       customer_chat_history: parsed.customer_chat_history || [],
@@ -37,6 +38,7 @@ async function readFallback() {
       complaints: [],
       returns: [],
       approvals: [],
+      archived_ids: { complaints: [], returns: [] },
       chat_sessions: {},
       admin_chat_history: [],
       customer_chat_history: [],
@@ -109,7 +111,25 @@ export async function listRows(table, { eq = {}, limit = 100 } = {}) {
     }
     return q;
   });
-  if (!res.fallback) return res.data || [];
+  if (!res.fallback) {
+    const fb = await readFallback();
+    const archivedMap = new Map(
+      (fb.archived_ids?.[table] || []).map((entry) =>
+        typeof entry === "string" ? [entry, true] : [entry.id, entry.archived_at],
+      ),
+    );
+    return (res.data || []).map((row) =>
+      !row.archived_at && archivedMap.has(row.id)
+        ? {
+            ...row,
+            archived_at:
+              archivedMap.get(row.id) === true
+                ? new Date().toISOString()
+                : archivedMap.get(row.id),
+          }
+        : row,
+    );
+  }
 
   const state = await readFallback();
   return (state[table] || [])
@@ -123,7 +143,20 @@ export async function getRowById(table, id) {
   const res = await trySupabase(table, () =>
     supabase.from(table).select("*").eq("id", id).maybeSingle(),
   );
-  if (!res.fallback) return res.data || null;
+  if (!res.fallback) {
+    if (!res.data) return null;
+    const fb = await readFallback();
+    const match = (fb.archived_ids?.[table] || []).find((entry) =>
+      typeof entry === "string" ? entry === id : entry?.id === id,
+    );
+    if (!res.data.archived_at && match) {
+      return {
+        ...res.data,
+        archived_at: typeof match === "string" ? new Date().toISOString() : match.archived_at,
+      };
+    }
+    return res.data;
+  }
 
   const state = await readFallback();
   return (state[table] || []).find((r) => r.id === id) || null;
@@ -134,6 +167,27 @@ export async function updateRowById(table, id, patch) {
     supabase.from(table).update(patch).eq("id", id).select().maybeSingle(),
   ).catch(async (err) => {
     if (/quantity|archived_at/i.test(err?.message || "")) {
+      if (patch && Object.prototype.hasOwnProperty.call(patch, "archived_at")) {
+        const fb = await readFallback();
+        fb.archived_ids = fb.archived_ids || {};
+        const list = Array.isArray(fb.archived_ids[table]) ? fb.archived_ids[table] : [];
+        const existingRow = await supabase.from(table).select("*").eq("id", id).maybeSingle();
+        if (!list.some((e) => (typeof e === "string" ? e === id : e?.id === id))) {
+          list.push({ id, archived_at: patch.archived_at });
+          fb.archived_ids[table] = list;
+          await writeFallback(fb);
+        }
+        const cleaned = stripOptionalV1Columns(patch);
+        if (Object.keys(cleaned).length === 0) {
+          return {
+            fallback: false,
+            data: existingRow.data ? { ...existingRow.data, archived_at: patch.archived_at } : { id, archived_at: patch.archived_at },
+          };
+        }
+        return trySupabase(table, () =>
+          supabase.from(table).update(cleaned).eq("id", id).select().maybeSingle(),
+        );
+      }
       const cleaned = stripOptionalV1Columns(patch);
       if (Object.keys(cleaned).length === 0) return { fallback: false, data: null };
       return trySupabase(table, () =>

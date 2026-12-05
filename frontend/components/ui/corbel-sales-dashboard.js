@@ -31,6 +31,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Copy,
   Download,
   Info,
   LayoutGrid,
@@ -69,7 +70,10 @@ import { SPEECH_LANGUAGES, useSpeechToText } from "@/lib/useSpeechToText";
 import {
   createAdminProduct,
   decideApproval,
+  deleteAdminComplaint,
+  deleteAdminOrder,
   deleteAdminProduct,
+  deleteAdminReturn,
   downloadAndSaveInvoice,
   getAdminAlerts,
   getCorbelAnalytics,
@@ -90,6 +94,7 @@ import {
   replyToComplaint,
   restockProduct,
   sendChatMessage,
+  simulateAdminOrderPayment,
   subscribeAdminEvents,
   toErrorInfo,
   updateAdminOrderStatus,
@@ -1373,22 +1378,67 @@ function Sheet({ open, onClose, title, children, footer }) {
 
 const ORDER_STEPS = ["pending_payment", "paid", "processing", "dispatched", "delivered"];
 
-function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoice }) {
+function OrderSheet({
+  order,
+  isAdmin,
+  onClose,
+  onAdvanceStatus,
+  onSimulatePayment,
+  onDeleteOrder,
+  onDownloadInvoice,
+  toast,
+}) {
   const [held, setHeld] = useState(order);
   const [prevOrder, setPrevOrder] = useState(order);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   if (order !== prevOrder) {
     setPrevOrder(order);
     if (order) setHeld(order);
+    setConfirmDelete(false);
+    setBusyAction(null);
   }
   const o = order ?? held;
   const reach = o ? Math.max(0, ORDER_STEPS.indexOf(o.status)) : 0;
   const nextStatus = isAdmin && o?.paymentStatus === "paid" ? FULFILMENT_NEXT[o.status] : null;
+  const isPendingPayment = isAdmin && o && o.status === "pending_payment" && o.paymentStatus !== "paid";
+  const canDeleteOrArchive = isAdmin && o && (o.paymentStatus === "paid" || o.status === "cancelled");
+  const isPaidOrder = o?.paymentStatus === "paid";
+
   const handleAdvance = async () => {
     if (!o || !nextStatus) return;
-    setBusy(true);
-    try { await onAdvanceStatus(o.id, nextStatus); } finally { setBusy(false); }
+    setBusyAction("advance");
+    try { await onAdvanceStatus(o.id, nextStatus); } finally { setBusyAction(null); }
   };
+
+  const handleSimulatePay = async () => {
+    if (!o || !onSimulatePayment) return;
+    setBusyAction("pay");
+    try { await onSimulatePayment(o.id); } finally { setBusyAction(null); }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!o || !onDeleteOrder) return;
+    setBusyAction("delete");
+    try {
+      await onDeleteOrder(o.id);
+      setConfirmDelete(false);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCopyPayLink = async () => {
+    if (!o || typeof window === "undefined") return;
+    const payUrl = `${window.location.origin}/orders/${o.id}`;
+    try {
+      await navigator.clipboard.writeText(payUrl);
+      toast?.("Copied customer payment link");
+    } catch {
+      toast?.(`Payment link: ${payUrl}`);
+    }
+  };
+
   return (
     <Sheet
       open={!!order}
@@ -1396,6 +1446,43 @@ function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoic
       title={o ? `Order ${shortOrderId(o.id)}` : "Order"}
       footer={o && (
         <>
+          {canDeleteOrArchive && (
+            confirmDelete ? (
+              <div className="mr-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!!busyAction}
+                  onClick={handleDeleteConfirm}
+                  className="cb-btn text-[var(--cb-down)] disabled:opacity-50"
+                >
+                  {busyAction === "delete"
+                    ? "Working..."
+                    : isPaidOrder
+                      ? "Confirm archive"
+                      : "Confirm delete"}
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busyAction}
+                  onClick={() => setConfirmDelete(false)}
+                  className="cb-btn"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={!!busyAction}
+                onClick={() => setConfirmDelete(true)}
+                className="cb-btn mr-auto text-[var(--cb-down)] disabled:opacity-50"
+                title={isPaidOrder ? "Archive paid order from active list (keeps invoice & analytics)" : "Delete cancelled order"}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                {isPaidOrder ? "Archive" : "Delete"}
+              </button>
+            )
+          )}
           {o.invoiceUrl && (
             <button type="button" className="cb-btn" onClick={() => onDownloadInvoice(o.id)}>
               <Download size={15} aria-hidden="true" />
@@ -1403,8 +1490,8 @@ function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoic
             </button>
           )}
           {nextStatus ? (
-            <button type="button" disabled={busy} className="cb-btn cb-btn-ink disabled:opacity-50" onClick={handleAdvance}>
-              {busy ? "Saving..." : `Mark as ${ORDER_STATUS_LABEL[nextStatus].toLowerCase()}`}
+            <button type="button" disabled={!!busyAction} className="cb-btn cb-btn-ink disabled:opacity-50" onClick={handleAdvance}>
+              {busyAction === "advance" ? "Saving..." : `Mark as ${ORDER_STATUS_LABEL[nextStatus].toLowerCase()}`}
             </button>
           ) : (
             <button type="button" className="cb-btn cb-btn-ink" onClick={onClose}>Done</button>
@@ -1418,6 +1505,38 @@ function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoic
             <StatusDot s={o.status} /><span>Placed {relTimeIso(o.createdAt)}</span>
             {o.invoiceNumber && <span>{o.invoiceNumber}</span>}
           </div>
+          {isPendingPayment && (
+            <div className="cb-well grid gap-2.5 rounded-[14px] p-3.5 text-[12.5px]">
+              <div className="grid gap-0.5">
+                <b className="font-semibold text-[var(--cb-text)]">Pending Customer Payment</b>
+                <p className="cb-muted">
+                  Customer can complete Razorpay test checkout at{" "}
+                  <code className="font-mono text-[11.5px]">/orders/{o.id.slice(0, 8)}...</code>{" "}
+                  (UPI <code className="font-mono text-[11.5px]">success@razorpay</code> to pay or{" "}
+                  <code className="font-mono text-[11.5px]">failure@razorpay</code> to simulate failure), or simulate payment here:
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!!busyAction}
+                  onClick={handleSimulatePay}
+                  className="cb-btn cb-btn-ink h-8 text-xs disabled:opacity-50"
+                >
+                  {busyAction === "pay" ? "Simulating payment..." : "Simulate test payment"}
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busyAction}
+                  onClick={handleCopyPayLink}
+                  className="cb-btn h-8 text-xs"
+                >
+                  <Copy size={13} aria-hidden="true" />
+                  Copy customer pay link
+                </button>
+              </div>
+            </div>
+          )}
           {ORDER_STEPS.includes(o.status) && (
             <ol className="relative m-0 grid list-none grid-cols-5 p-0" aria-label={`Fulfilment: ${ORDER_STATUS_LABEL[o.status]}`}>
               <span className="cb-well absolute left-[10%] right-[10%] top-[13px] h-[3px] rounded-full" aria-hidden="true">
@@ -2042,12 +2161,13 @@ function ProductSheet({ product, creating, onClose, onSave }) {
   );
 }
 
-function ComplaintsView({ complaintsState, onRetry, onReply }) {
+function ComplaintsView({ complaintsState, isAdmin, onRetry, onReply, onDelete }) {
   const list = useMemo(() => (Array.isArray(complaintsState?.items) ? complaintsState.items : []), [complaintsState]);
   const [filter, setFilter] = useState("all");
   const [active, setActive] = useState(null);
   const [replyText, setReplyText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [err, setErr] = useState(null);
 
   const shown = list.filter((c) => filter === "all" || c.status === filter);
@@ -2059,6 +2179,20 @@ function ComplaintsView({ complaintsState, onRetry, onReply }) {
     try {
       await onReply(active.id, replyText.trim());
       setReplyText("");
+      setActive(null);
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleDelete = async () => {
+    if (!active || !onDelete) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await onDelete(active.id);
+      setConfirmDelete(false);
       setActive(null);
     } catch (error) {
       setErr(toErrorInfo(error).message);
@@ -2145,7 +2279,7 @@ function ComplaintsView({ complaintsState, onRetry, onReply }) {
         </Land>
       )}
 
-      <Sheet open={!!active} onClose={() => setActive(null)} title={active ? `Complaint ${shortOrderId(active.id)}` : "Complaint"}>
+      <Sheet open={!!active} onClose={() => { setActive(null); setConfirmDelete(false); setErr(null); }} title={active ? `Complaint ${shortOrderId(active.id)}` : "Complaint"}>
         {active && (
           <>
             <div className="cb-well grid gap-1 rounded-[14px] p-3.5 text-[13px]">
@@ -2173,6 +2307,25 @@ function ComplaintsView({ complaintsState, onRetry, onReply }) {
                 {busy ? "Sending..." : "Send reply"}
               </button>
             </form>
+            {isAdmin && onDelete && (
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--cb-line)] pt-4">
+                {confirmDelete ? (
+                  <div className="flex w-full gap-2">
+                    <button type="button" disabled={busy} onClick={handleDelete} className="cb-btn flex-1 text-[var(--cb-down)] disabled:opacity-50">
+                      {busy ? "Removing..." : "Confirm delete"}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)} className="cb-btn flex-1">
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className="cb-btn w-full text-[var(--cb-down)] disabled:opacity-50">
+                    <Trash2 size={14} aria-hidden="true" />
+                    Delete complaint
+                  </button>
+                )}
+              </div>
+            )}
           </>
         )}
       </Sheet>
@@ -2187,12 +2340,13 @@ const RETURN_STATUS_LABEL = {
   refunded: "Refunded",
 };
 
-function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
+function ReturnsView({ returnsState, isAdmin, onRetry, onDecideApproval, onDelete }) {
   const list = useMemo(() => (Array.isArray(returnsState?.items) ? returnsState.items : []), [returnsState]);
   const [filter, setFilter] = useState("all");
   const [active, setActive] = useState(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [err, setErr] = useState(null);
 
   const shown = list.filter((r) => filter === "all" || r.status === filter || (filter === "refunded" && r.refundStatus === "processed"));
@@ -2204,6 +2358,20 @@ function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
       await onDecideApproval(active.approval_id, { decision, note: note.trim() });
       setActive(null);
       setNote("");
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleDelete = async () => {
+    if (!active || !onDelete) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await onDelete(active.id);
+      setConfirmDelete(false);
+      setActive(null);
     } catch (error) {
       setErr(toErrorInfo(error).message);
     } finally {
@@ -2295,7 +2463,7 @@ function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
         </Land>
       )}
 
-      <Sheet open={!!active} onClose={() => setActive(null)} title={active ? `Return ${shortOrderId(active.id)}` : "Return"}>
+      <Sheet open={!!active} onClose={() => { setActive(null); setConfirmDelete(false); setErr(null); }} title={active ? `Return ${shortOrderId(active.id)}` : "Return"}>
         {active && (
           <>
             <div className="cb-well grid gap-1.5 rounded-[14px] p-3.5 text-[13px]">
@@ -2307,9 +2475,9 @@ function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
                 <span className="font-semibold">Refund: {money2(active.refundAmount)} ({active.refundStatus || "processed"})</span>
               )}
             </div>
+            {err && <p className="text-xs font-semibold text-[var(--cb-down)]">{err}</p>}
             {active.status === "pending_approval" && active.approval_id && (
               <div className="grid gap-2.5 border-t border-[var(--cb-line)] pt-4">
-                {err && <p className="text-xs font-semibold text-[var(--cb-down)]">{err}</p>}
                 <Field label="Decision note (optional)">
                   <input className={INPUT} placeholder="Note for audit log & customer" value={note} onChange={(e) => setNote(e.target.value)} />
                 </Field>
@@ -2317,6 +2485,25 @@ function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
                   <button type="button" disabled={busy} onClick={() => decide("approve")} className="cb-btn cb-btn-ink flex-1 disabled:opacity-50">Approve</button>
                   <button type="button" disabled={busy} onClick={() => decide("reject")} className="cb-btn flex-1 text-[var(--cb-down)] disabled:opacity-50">Reject</button>
                 </div>
+              </div>
+            )}
+            {isAdmin && onDelete && (
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--cb-line)] pt-4">
+                {confirmDelete ? (
+                  <div className="flex w-full gap-2">
+                    <button type="button" disabled={busy} onClick={handleDelete} className="cb-btn flex-1 text-[var(--cb-down)] disabled:opacity-50">
+                      {busy ? "Removing..." : "Confirm delete"}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)} className="cb-btn flex-1">
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className="cb-btn w-full text-[var(--cb-down)] disabled:opacity-50">
+                    <Trash2 size={14} aria-hidden="true" />
+                    Delete return
+                  </button>
+                )}
               </div>
             )}
           </>
@@ -3297,6 +3484,27 @@ export default function CorbelDashboard({
     }
   };
 
+  const handleSimulateOrderPayment = async (orderId) => {
+    try {
+      const res = await simulateAdminOrderPayment(orderId);
+      toast(`Simulated test payment for ${shortOrderId(orderId)}${res?.invoiceNumber ? ` · ${res.invoiceNumber}` : ""}`);
+      reloadAll();
+    } catch (error) {
+      toast(toErrorInfo(error).message);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId) => {
+    try {
+      const res = await deleteAdminOrder(orderId);
+      setOpenOrder(null);
+      toast(res?.message || `Updated order ${shortOrderId(orderId)}`);
+      reloadAll();
+    } catch (error) {
+      toast(toErrorInfo(error).message);
+    }
+  };
+
   const handleDownloadInvoice = async (orderId) => {
     try {
       await downloadAndSaveInvoice(orderId);
@@ -3329,9 +3537,21 @@ export default function CorbelDashboard({
     reloadAll();
   };
 
+  const handleDeleteComplaint = async (complaintId) => {
+    await deleteAdminComplaint(complaintId);
+    toast("Complaint deleted from active list");
+    reloadAll();
+  };
+
   const handleDecideApproval = async (approvalId, decisionPayload) => {
     await decideApproval(approvalId, decisionPayload);
     toast(`Return ${decisionPayload.decision === "approve" ? "approved" : "rejected"}`);
+    reloadAll();
+  };
+
+  const handleDeleteReturn = async (returnId) => {
+    await deleteAdminReturn(returnId);
+    toast("Return record deleted from active list");
     reloadAll();
   };
 
@@ -3359,11 +3579,11 @@ export default function CorbelDashboard({
   };
 
   const handleSelectNotice = async (item) => {
-    if (item?.id && !item.readAt) {
-      setNotices((prev) =>
-        prev.map((n) => (n.id === item.id ? { ...n, readAt: new Date().toISOString() } : n)),
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
+    if (item?.id) {
+      setNotices((prev) => prev.filter((n) => n.id !== item.id));
+      if (!item.readAt) {
+        setUnreadCount((c) => Math.max(0, c - 1));
+      }
       markNotificationRead(item.id).catch(() => {});
     }
     setBell(false);
@@ -3375,13 +3595,26 @@ export default function CorbelDashboard({
     else if (link && link !== "/dashboard") router.push(link);
   };
 
+  const handleDismissNotice = async (item, e) => {
+    e?.stopPropagation();
+    if (!item?.id) return;
+    setNotices((prev) => prev.filter((n) => n.id !== item.id));
+    if (!item.readAt) {
+      setUnreadCount((c) => Math.max(0, c - 1));
+    }
+    try {
+      await markNotificationRead(item.id);
+    } catch {
+      // ignore cleanly
+    }
+  };
+
   const handleMarkAllNoticesRead = async () => {
-    const now = new Date().toISOString();
-    setNotices((prev) => prev.map((n) => ({ ...n, readAt: n.readAt || now })));
+    setNotices([]);
     setUnreadCount(0);
     try {
       await markAllNotificationsRead();
-      toast("All notifications marked as read");
+      toast("Cleared all notifications");
     } catch (error) {
       toast(toErrorInfo(error).message);
     }
@@ -3522,7 +3755,7 @@ export default function CorbelDashboard({
                             {soundMuted ? <VolumeX size={13} aria-hidden="true" /> : <Volume2 size={13} aria-hidden="true" />}
                             <span>{soundMuted ? "Muted" : "Ting"}</span>
                           </button>
-                          {unreadN > 0 && (
+                          {notices.length > 0 && (
                             <button type="button" className="text-[12.5px] font-semibold text-[var(--cb-primary-ink)] hover:underline" onClick={handleMarkAllNoticesRead}>Mark all read</button>
                           )}
                         </div>
@@ -3534,11 +3767,11 @@ export default function CorbelDashboard({
                           const on = !n.readAt;
                           const IconComp = notificationIconFor(n.type);
                           return (
-                            <motion.li key={n.id} className={`border-b border-[var(--cb-line)] last:border-b-0 ${on ? "bg-[color-mix(in_srgb,var(--cb-primary-soft)_55%,transparent)]" : ""}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03, duration: 0.35 }}>
+                            <motion.li key={n.id} className={`flex items-start border-b border-[var(--cb-line)] last:border-b-0 ${on ? "bg-[color-mix(in_srgb,var(--cb-primary-soft)_55%,transparent)]" : ""}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03, duration: 0.35 }}>
                               <button
                                 type="button"
                                 onClick={() => handleSelectNotice(n)}
-                                className="flex w-full gap-[11px] px-4 py-3 text-left transition-colors hover:bg-[var(--cb-surface-2)]"
+                                className="flex min-w-0 flex-1 gap-[11px] px-4 py-3 text-left transition-colors hover:bg-[var(--cb-surface-2)]"
                               >
                                 <span className="cb-well grid h-8 w-8 flex-none place-items-center rounded-full text-[var(--cb-primary)]"><IconComp size={16} aria-hidden="true" /></span>
                                 <span className="min-w-0 flex-1">
@@ -3549,6 +3782,15 @@ export default function CorbelDashboard({
                                   {n.body && <p className="cb-muted mt-0.5 line-clamp-2 text-[12px] leading-snug">{n.body}</p>}
                                   <small className="cb-faint mt-0.5 block text-[11px]">{relTimeIso(n.createdAt || n.at)}{on ? " · new" : ""}</small>
                                 </span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Mark read and delete notification ${n.title || ""}`}
+                                title="Mark read & delete"
+                                onClick={(e) => handleDismissNotice(n, e)}
+                                className="cb-faint mr-2 mt-2.5 grid h-7 w-7 flex-none place-items-center rounded-full transition-colors hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)]"
+                              >
+                                <X size={13} aria-hidden="true" />
                               </button>
                             </motion.li>
                           );
@@ -3651,15 +3893,19 @@ export default function CorbelDashboard({
                 {view === "complaints" && (
                   <ComplaintsView
                     complaintsState={complaintsState}
+                    isAdmin={isAdmin}
                     onRetry={reloadAll}
                     onReply={handleReplyComplaint}
+                    onDelete={handleDeleteComplaint}
                   />
                 )}
                 {view === "returns" && (
                   <ReturnsView
                     returnsState={returnsState}
+                    isAdmin={isAdmin}
                     onRetry={reloadAll}
                     onDecideApproval={handleDecideApproval}
+                    onDelete={handleDeleteReturn}
                   />
                 )}
                 {view === "settings" && (
@@ -3688,7 +3934,10 @@ export default function CorbelDashboard({
           isAdmin={isAdmin}
           onClose={() => setOpenOrder(null)}
           onAdvanceStatus={handleAdvanceOrderStatus}
+          onSimulatePayment={handleSimulateOrderPayment}
+          onDeleteOrder={handleDeleteOrder}
           onDownloadInvoice={handleDownloadInvoice}
+          toast={toast}
         />
 
         {/* toasts */}

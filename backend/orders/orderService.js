@@ -14,6 +14,10 @@ const FULFILLMENT_FALLBACK_FILE = path.resolve(
   __dirname,
   "../logs/order_fulfillment_fallback.json",
 );
+const ARCHIVED_ORDERS_FALLBACK_FILE = path.resolve(
+  __dirname,
+  "../logs/order_archived_fallback.json",
+);
 const FULFILLMENT_ORDER = {
   paid: 0,
   confirmed: 0,
@@ -36,6 +40,21 @@ async function readFulfillmentFallback() {
 async function writeFulfillmentFallback(map) {
   await fs.mkdir(path.dirname(FULFILLMENT_FALLBACK_FILE), { recursive: true });
   await fs.writeFile(FULFILLMENT_FALLBACK_FILE, JSON.stringify(map, null, 2), "utf8");
+}
+
+async function readArchivedOrdersFallback() {
+  try {
+    const raw = await fs.readFile(ARCHIVED_ORDERS_FALLBACK_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeArchivedOrdersFallback(map) {
+  await fs.mkdir(path.dirname(ARCHIVED_ORDERS_FALLBACK_FILE), { recursive: true });
+  await fs.writeFile(ARCHIVED_ORDERS_FALLBACK_FILE, JSON.stringify(map, null, 2), "utf8");
 }
 
 const DEFAULT_GST_RATE = 0.05;
@@ -90,6 +109,7 @@ export function mapOrderRow(row) {
     refundedAt: row.refunded_at ?? null,
     stockRestored: Boolean(row.stock_restored),
     expiresAt: row.expires_at ?? null,
+    archivedAt: row.archived_at ?? null,
     fulfillmentHistory: Array.isArray(row.fulfillment_history)
       ? row.fulfillment_history
       : [],
@@ -388,7 +408,11 @@ export async function expireStalePendingOrders({ force = false, expiryMinutes = 
   return { expiredCount: expiredRows.length };
 }
 
-export async function listOrdersScoped(auth, limit = 50, { userId = null, from = null, to = null } = {}) {
+export async function listOrdersScoped(
+  auth,
+  limit = 50,
+  { userId = null, from = null, to = null, includeArchived = false } = {},
+) {
   assertOrderScope(auth);
   await expireStalePendingOrders();
   const range = parseOptionalIstRange(from, to);
@@ -444,16 +468,24 @@ export async function listOrdersScoped(auth, limit = 50, { userId = null, from =
     }
   }
 
-  const fallbackHistory = await readFulfillmentFallback();
+  const [fallbackHistory, archivedFallback] = await Promise.all([
+    readFulfillmentFallback(),
+    readArchivedOrdersFallback(),
+  ]);
   const hydrate = (ord) => {
-    if ((!ord.fulfillmentHistory || ord.fulfillmentHistory.length === 0) && fallbackHistory[ord.id]) {
-      return { ...ord, fulfillmentHistory: fallbackHistory[ord.id] };
+    let next = ord;
+    if ((!next.fulfillmentHistory || next.fulfillmentHistory.length === 0) && fallbackHistory[next.id]) {
+      next = { ...next, fulfillmentHistory: fallbackHistory[next.id] };
     }
-    return ord;
+    if (!next.archivedAt && archivedFallback[next.id]) {
+      next = { ...next, archivedAt: archivedFallback[next.id] };
+    }
+    return next;
   };
 
   return orders
     .map(hydrate)
+    .filter((ord) => includeArchived || !ord.archivedAt)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, limit);
 }
@@ -665,4 +697,129 @@ export async function simulateOrderDelivery({ orderId, actor = "admin" }) {
     }
   }
   return { order: latest, simulatedSteps: steps };
+}
+
+/**
+ * Permanently delete cancelled orders (unpaid) or soft-archive paid orders so
+ * invoices, transactions, and analytics remain intact per AGENTS.md.
+ */
+export async function deleteOrArchiveOrder({
+  orderId,
+  confirmed = false,
+  actor = "admin",
+}) {
+  if (confirmed !== true) {
+    throw new AppError(
+      400,
+      "CONFIRMATION_REQUIRED",
+      "Deleting or archiving an order requires explicit confirmation (confirmed: true)",
+    );
+  }
+
+  const order = await getOrderByIdScoped(orderId, { role: "admin", userId: null });
+  if (order.paymentStatus === "refunded" || order.status === "refunded") {
+    throw new AppError(
+      409,
+      "REFUNDED_ORDER_PROTECTED",
+      "Refunded orders and refund records cannot be deleted.",
+    );
+  }
+
+  if (order.paymentStatus === "paid") {
+    const nowIso = new Date().toISOString();
+    const { error } = await runExternal(
+      () =>
+        supabase
+          .from("orders")
+          .update({ archived_at: nowIso })
+          .eq("id", orderId)
+          .select("id")
+          .maybeSingle(),
+      { label: "supabase:archive_paid_order" },
+    );
+    if (error) {
+      if (!/archived_at|orders/i.test(error.message || "")) {
+        throw new AppError(502, "DB_ERROR", `Failed to archive paid order: ${error.message}`);
+      }
+    }
+    // Always record fallback when archived_at column is not yet added in Supabase
+    if (error && /archived_at/i.test(error.message || "")) {
+      const fb = await readArchivedOrdersFallback();
+      fb[orderId] = nowIso;
+      await writeArchivedOrdersFallback(fb);
+    }
+
+    await logEvent({
+      actor,
+      role: "admin",
+      action: "admin:archive_order",
+      source: "orderService",
+      input: { orderId, status: order.status, paymentStatus: order.paymentStatus },
+      output: { mode: "archived", archivedAt: nowIso },
+      status: "ok",
+    });
+
+    return {
+      ok: true,
+      mode: "archived",
+      orderId,
+      archivedAt: nowIso,
+      message:
+        "Paid order archived from active orders list (invoice, transactions & analytics preserved).",
+    };
+  }
+
+  if (order.status === "cancelled" || (order.status === "expired" && order.paymentStatus !== "paid")) {
+    const { data, error } = await runExternal(
+      () =>
+        supabase
+          .from("orders")
+          .delete()
+          .eq("id", orderId)
+          .neq("payment_status", "paid")
+          .neq("payment_status", "refunded")
+          .select("id")
+          .maybeSingle(),
+      { label: "supabase:delete_cancelled_order" },
+    );
+    if (error) {
+      throw new AppError(502, "DB_ERROR", `Failed to delete order: ${error.message}`);
+    }
+    if (!data) {
+      throw new AppError(
+        409,
+        "ORDER_DELETE_BLOCKED",
+        "Order could not be deleted (may be paid, refunded, or legacy transaction).",
+      );
+    }
+
+    const fb = await readArchivedOrdersFallback();
+    if (fb[orderId]) {
+      delete fb[orderId];
+      await writeArchivedOrdersFallback(fb);
+    }
+
+    await logEvent({
+      actor,
+      role: "admin",
+      action: "admin:delete_order",
+      source: "orderService",
+      input: { orderId, status: order.status, paymentStatus: order.paymentStatus },
+      output: { mode: "deleted" },
+      status: "ok",
+    });
+
+    return {
+      ok: true,
+      mode: "deleted",
+      orderId,
+      message: "Cancelled order permanently deleted.",
+    };
+  }
+
+  throw new AppError(
+    409,
+    "INVALID_ORDER_STATE",
+    "Only paid or cancelled orders can be deleted or archived.",
+  );
 }

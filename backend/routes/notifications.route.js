@@ -79,7 +79,26 @@ notificationsRouter.post("/read-all", async (req, res, next) => {
   }
 });
 
+notificationsRouter.delete("/", async (req, res, next) => {
+  try {
+    const data = await markAllNotificationsRead(req.auth.userId);
+    return res.json(data);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 notificationsRouter.post("/:id/read", async (req, res, next) => {
+  try {
+    const notificationId = UuidSchema.parse(req.params.id);
+    const data = await markNotificationRead(req.auth.userId, notificationId);
+    return res.json(data);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+notificationsRouter.delete("/:id", async (req, res, next) => {
   try {
     const notificationId = UuidSchema.parse(req.params.id);
     const data = await markNotificationRead(req.auth.userId, notificationId);

@@ -384,31 +384,33 @@ export async function listNotificationsForUser(
 }
 
 export async function markNotificationRead(userId, notificationId) {
-  const nowIso = new Date().toISOString();
-
   if (tableAvailability.get("notifications") !== false) {
     const res = await runExternal(
       () =>
         supabase
           .from("notifications")
-          .update({ read_at: nowIso })
+          .delete()
           .eq("id", notificationId)
           .eq("user_id", userId)
           .select("*")
           .maybeSingle(),
-      { label: "supabase:mark_notification_read" },
+      { label: "supabase:delete_notification_on_read" },
     );
     if (!res.error) {
       tableAvailability.set("notifications", true);
       if (!res.data) {
         throw new AppError(404, "NOTIFICATION_NOT_FOUND", "Notification not found");
       }
-      return mapNotification(res.data);
+      return {
+        ...mapNotification(res.data),
+        deleted: true,
+        deletedId: res.data.id,
+      };
     }
     if (isMissingTable(res.error)) {
       tableAvailability.set("notifications", false);
     } else {
-      throw new AppError(502, "DB_ERROR", `Failed to update notification: ${res.error.message}`);
+      throw new AppError(502, "DB_ERROR", `Failed to delete notification: ${res.error.message}`);
     }
   }
 
@@ -419,50 +421,44 @@ export async function markNotificationRead(userId, notificationId) {
   if (idx === -1) {
     throw new AppError(404, "NOTIFICATION_NOT_FOUND", "Notification not found");
   }
-  state.notifications[idx] = {
-    ...state.notifications[idx],
-    read_at: state.notifications[idx].read_at || nowIso,
-  };
+  const [removed] = state.notifications.splice(idx, 1);
   await writeFallback(state);
-  return mapNotification(state.notifications[idx]);
+  return {
+    ...mapNotification(removed),
+    deleted: true,
+    deletedId: removed.id,
+  };
 }
 
 export async function markAllNotificationsRead(userId) {
-  const nowIso = new Date().toISOString();
-
   if (tableAvailability.get("notifications") !== false) {
     const res = await runExternal(
       () =>
         supabase
           .from("notifications")
-          .update({ read_at: nowIso })
+          .delete()
           .eq("user_id", userId)
-          .is("read_at", null)
           .select("id"),
-      { label: "supabase:mark_all_notifications_read" },
+      { label: "supabase:delete_all_notifications_on_read" },
     );
     if (!res.error) {
       tableAvailability.set("notifications", true);
-      return { updatedCount: (res.data || []).length };
+      const count = (res.data || []).length;
+      return { deletedCount: count, updatedCount: count };
     }
     if (isMissingTable(res.error)) {
       tableAvailability.set("notifications", false);
     } else {
-      throw new AppError(502, "DB_ERROR", `Failed to mark notifications read: ${res.error.message}`);
+      throw new AppError(502, "DB_ERROR", `Failed to delete notifications: ${res.error.message}`);
     }
   }
 
   const state = await readFallback();
-  let updatedCount = 0;
-  state.notifications = state.notifications.map((n) => {
-    if (n.user_id === userId && !n.read_at) {
-      updatedCount++;
-      return { ...n, read_at: nowIso };
-    }
-    return n;
-  });
+  const before = state.notifications.length;
+  state.notifications = state.notifications.filter((n) => n.user_id !== userId);
+  const count = before - state.notifications.length;
   await writeFallback(state);
-  return { updatedCount };
+  return { deletedCount: count, updatedCount: count };
 }
 
 export async function savePushSubscription(userId, subscription) {

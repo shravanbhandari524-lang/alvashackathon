@@ -10,7 +10,10 @@ import {
   mockCreateManualOrder,
   mockCreatePayment,
   mockDecideApproval,
+  mockDeleteAdminComplaint,
+  mockDeleteAdminOrder,
   mockDeleteAdminProduct,
+  mockDeleteAdminReturn,
   mockDownloadInvoice,
   mockGenerateAdminSummary,
   mockGetAdminAlerts,
@@ -45,6 +48,7 @@ import {
   mockSendChatMessage,
   mockSignupWithPassword,
   mockSimulateAdminOrderDelivery,
+  mockSimulateAdminOrderPayment,
   mockSubscribeAdminEvents,
   mockSubscribePush,
   mockSubscribeUserNotifications,
@@ -693,6 +697,15 @@ export async function replyToComplaint(id, { message }) {
   });
 }
 
+export async function deleteAdminComplaint(id) {
+  if (isMockMode()) {
+    return mockDeleteAdminComplaint(id, getApiIdentity());
+  }
+  return request(`/api/admin/complaints/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
 export async function getAdminReturns({ from = "", to = "", status = "", userId = "" } = {}) {
   if (isMockMode()) {
     return mockGetAdminReturns(getApiIdentity(), { from, to, status });
@@ -704,6 +717,15 @@ export async function getAdminReturns({ from = "", to = "", status = "", userId 
   if (status) params.set("status", status);
   const qs = params.toString();
   return request(`/api/admin/returns${qs ? `?${qs}` : ""}`);
+}
+
+export async function deleteAdminReturn(id) {
+  if (isMockMode()) {
+    return mockDeleteAdminReturn(id, getApiIdentity());
+  }
+  return request(`/api/admin/returns/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }
 
 export async function getAdminApprovals({ from = "", to = "", status = "" } = {}) {
@@ -963,6 +985,25 @@ export async function simulateAdminOrderDelivery(id) {
   }
   return request(`/api/admin/orders/${encodeURIComponent(id)}/simulate-delivery`, {
     method: "POST",
+  });
+}
+
+export async function simulateAdminOrderPayment(id) {
+  if (isMockMode()) {
+    return mockSimulateAdminOrderPayment(id, getApiIdentity());
+  }
+  return request(`/api/admin/orders/${encodeURIComponent(id)}/simulate-payment`, {
+    method: "POST",
+  });
+}
+
+export async function deleteAdminOrder(id) {
+  if (isMockMode()) {
+    return mockDeleteAdminOrder(id, getApiIdentity());
+  }
+  return request(`/api/admin/orders/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    body: { confirmed: true },
   });
 }
 

@@ -182,16 +182,16 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 - `GET /api/invoices/:orderId` → PDF download
 - `GET /api/notifications?unread=&limit=` → user-scoped notifications & unread count
 - `GET /api/notifications/stream` → user-scoped live SSE notification stream (`event: notification`)
-- `POST /api/notifications/:id/read`, `POST /api/notifications/read-all` → mark own notifications read
+- `POST /api/notifications/:id/read` / `DELETE /api/notifications/:id`, `POST /api/notifications/read-all` / `DELETE /api/notifications` → mark read & delete own individual notification or delete all own notifications
 - `GET /api/push/public-key`, `POST /api/push/subscribe`, `DELETE /api/push/subscribe` → browser Web Push VAPID registration
 
 **Admin**
-- `GET /api/admin/orders?from=&to=&status=`, `POST /api/admin/orders/:id/status` body `{ status: "processing" | "dispatched" | "delivered", note? }`, `POST /api/admin/orders/:id/simulate-delivery` → view all orders & advance/simulate delivery lifecycle
+- `GET /api/admin/orders?from=&to=&status=`, `POST /api/admin/orders/:id/status` body `{ status: "processing" | "dispatched" | "delivered", note? }`, `POST /api/admin/orders/:id/simulate-delivery`, `POST /api/admin/orders/:id/simulate-payment`, `DELETE /api/admin/orders/:id` body `{ confirmed: true }` (permanently deletes cancelled/unpaid orders; soft-archives `paid` orders) → view all orders, simulate/advance payment & delivery, delete/archive paid or cancelled orders
 - `GET /api/admin/products` (`?deleted=true` or `?includeDeleted=true`), `POST /api/admin/products`, `PATCH /api/admin/products/:id` (edit name, category, unit, threshold, aliases, price with `confirmed:true`), `DELETE /api/admin/products/:id` (soft delete), `POST /api/admin/products/:id/restore`, `POST /api/admin/products/bulk` (`restock` | `set_threshold` | `soft_delete`, max 50, `confirmed:true`)
 - `POST /api/admin/restock` body `{ productId, quantity }`
 - `GET /api/admin/alerts` (low stock)
-- `GET /api/admin/complaints?from=&to=&status=`, `POST /api/admin/complaints/:id/reply` body `{ message }`
-- `GET /api/admin/returns?from=&to=&status=`
+- `GET /api/admin/complaints?from=&to=&status=`, `POST /api/admin/complaints/:id/reply` body `{ message }`, `DELETE /api/admin/complaints/:id` (soft-archive)
+- `GET /api/admin/returns?from=&to=&status=`, `DELETE /api/admin/returns/:id` (soft-archive)
 - `GET /api/admin/approvals?from=&to=&status=`, `POST /api/admin/approvals/:id/decision` body `{ decision: "approve" | "reject", note }`
 - `GET /api/admin/summary?date=` → extended IST daily summary (orders, grossRevenue, refunds, netRevenue, unitsSold, averageOrderValue, returnRate, topProducts, complaints, returns, pendingPayments, lowStock)
 - `POST /api/admin/summary/generate` body `{ date? }`, `GET /api/admin/summary/history?from=&to=` → generate & inspect persisted IST daily summaries
@@ -202,6 +202,7 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 - `GET /api/admin/events/stream` → Server-Sent Events of live audit & admin notification events
 
 **Contract changelog**
+- 2026-12-05 (Notifications Delete-on-Read & Order/Support Cleanup Actions): Updated `POST /api/notifications/:id/read` (and `DELETE /api/notifications/:id`) to delete that single notification, and `POST /api/notifications/read-all` (and `DELETE /api/notifications`) to delete all notifications for that user; added `DELETE /api/admin/orders/:id` (deletes `cancelled`, archives `paid` per AGENTS.md financial safety rules), `POST /api/admin/orders/:id/simulate-payment`, `DELETE /api/admin/complaints/:id`, and `DELETE /api/admin/returns/:id`.
 - 2026-12-05 (Live Real-Time Push Notifications): Added user-scoped SSE `GET /api/notifications/stream`, expanded `notify`/`notifyAdmin` triggers across order creation, status updates, auto/escalated cancellations & returns, complaints, catalog/price/restock updates, and approvals, plus `"ting"` Web Audio chime and live dashboard refresh.
 - 2026-12-05 (Split Role Chat History): Added `GET /api/chat/sessions` and `GET /api/chat/sessions/:sessionId` backed by separate role tables (`admin_chat_history` and `customer_chat_history` + `chat_sessions`/`ops_fallback.json` dual-write fallback) and chat history selectors on `/chat` and `/dashboard` `ChatView`.
 - 2026-12-05 (Fulfillment & Manual Customer Flows): Added order fulfillment lifecycle (`GET /api/admin/orders`, `POST /api/admin/orders/:id/status`, `POST /api/admin/orders/:id/simulate-delivery`, `update_order_status` admin tool, `OrderProgressTracker`), customer manual order & support endpoints (`POST /api/orders`, `GET/POST /api/complaints`, `GET/POST /api/returns`, `POST /api/cancellations`) + `/support` UI, and Markdown table rendering in chat.

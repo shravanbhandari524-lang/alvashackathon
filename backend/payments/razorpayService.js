@@ -658,3 +658,39 @@ export async function refundPaidOrder({
     stockRestored,
   };
 }
+
+/**
+ * Simulate completing a Razorpay test-mode payment for a pending_payment order
+ * (admin demo/QA flow). Executes recheckOrderStock + finalizePaidOrder atomically.
+ */
+export async function simulateOrderPayment({ orderId, actor = "admin" }) {
+  const order = await getOrderByIdScoped(orderId, { role: "admin", userId: null });
+  if (order.paymentStatus === "paid") {
+    throw new AppError(409, "ALREADY_PAID", "This order is already marked as paid");
+  }
+  if (order.status !== "pending_payment") {
+    throw new AppError(
+      409,
+      "ORDER_NOT_PAYABLE",
+      `Cannot simulate payment on an order with status '${order.status}'`,
+    );
+  }
+
+  await recheckOrderStock(order);
+  const simPaymentId = `pay_sim_${order.id.replace(/-/g, "").slice(0, 12)}`;
+  const finalized = await finalizePaidOrder({
+    orderId: order.id,
+    razorpayPaymentId: simPaymentId,
+    actor,
+    role: "admin",
+    source: "admin_simulate_payment",
+  });
+
+  const updated = await getOrderByIdScoped(order.id, { role: "admin", userId: null });
+  return {
+    order: updated,
+    simulatedPaymentId: simPaymentId,
+    invoiceNumber: finalized.invoiceNumber,
+    invoiceUrl: finalized.invoiceUrl,
+  };
+}
