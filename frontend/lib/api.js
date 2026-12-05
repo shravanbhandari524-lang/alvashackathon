@@ -47,6 +47,7 @@ import {
   mockSimulateAdminOrderDelivery,
   mockSubscribeAdminEvents,
   mockSubscribePush,
+  mockSubscribeUserNotifications,
   mockUnsubscribePush,
   mockUpdateAdminOrderStatus,
   mockUpdateAdminProduct,
@@ -965,11 +966,7 @@ export async function simulateAdminOrderDelivery(id) {
   });
 }
 
-export function subscribeAdminEvents({ onEvent, onNotification, onError, onOpen } = {}) {
-  if (isMockMode()) {
-    return mockSubscribeAdminEvents({ onEvent, onError, onOpen }, getApiIdentity());
-  }
-
+function openEventStream(path, { onEvent, onNotification, onError, onOpen, reconnectMs = 2500 } = {}) {
   const baseUrl = getBaseUrl();
   if (!baseUrl) {
     if (onError) {
@@ -984,12 +981,17 @@ export function subscribeAdminEvents({ onEvent, onNotification, onError, onOpen 
     return () => {};
   }
 
-  const controller = new AbortController();
-  const url = `${baseUrl}/api/admin/events/stream`;
+  const url = `${baseUrl}${path}`;
   let closedByCaller = false;
-  let connectTimedOut = false;
+  let activeController = null;
+  let reconnectTimer = null;
 
-  (async () => {
+  const connect = async () => {
+    if (closedByCaller) return;
+    const controller = new AbortController();
+    activeController = controller;
+    let connectTimedOut = false;
+
     const connectTimer = setTimeout(() => {
       connectTimedOut = true;
       controller.abort();
@@ -1018,7 +1020,7 @@ export function subscribeAdminEvents({ onEvent, onNotification, onError, onOpen 
       const decoder = new TextDecoder();
       let buffer = "";
 
-      while (true) {
+      while (!closedByCaller) {
         const { value, done } = await reader.read();
         if (done) break;
 
@@ -1050,27 +1052,65 @@ export function subscribeAdminEvents({ onEvent, onNotification, onError, onOpen 
         }
       }
 
-      if (!controller.signal.aborted && onError) {
-        onError(new ApiError("STREAM_CLOSED", "Live audit stream disconnected.", 0));
+      if (!closedByCaller && !controller.signal.aborted) {
+        if (onError) {
+          onError(new ApiError("STREAM_CLOSED", "Live stream disconnected. Reconnecting...", 0));
+        }
+        if (reconnectMs > 0) {
+          reconnectTimer = setTimeout(connect, reconnectMs);
+        }
       }
     } catch (err) {
       clearTimeout(connectTimer);
       if (closedByCaller) return;
       if (connectTimedOut) {
         if (onError) {
-          onError(new ApiError("TIMEOUT", "Live audit stream connection timed out.", 408));
+          onError(new ApiError("TIMEOUT", "Live stream connection timed out. Reconnecting...", 408));
+        }
+        if (reconnectMs > 0) {
+          reconnectTimer = setTimeout(connect, reconnectMs);
         }
         return;
       }
       if (err?.name === "AbortError") return;
-      if (onError) onError(normaliseThrownError(err));
+      const mapped = normaliseThrownError(err);
+      if (onError) onError(mapped);
+      if (reconnectMs > 0 && mapped?.status !== 401 && mapped?.status !== 403) {
+        reconnectTimer = setTimeout(connect, reconnectMs);
+      }
     }
-  })();
+  };
+
+  connect();
 
   return () => {
     closedByCaller = true;
-    controller.abort();
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    if (activeController) activeController.abort();
   };
+}
+
+export function subscribeUserNotifications({ onNotification, onError, onOpen } = {}) {
+  if (isMockMode()) {
+    return mockSubscribeUserNotifications({ onNotification, onOpen }, getApiIdentity());
+  }
+  return openEventStream("/api/notifications/stream", {
+    onNotification,
+    onError,
+    onOpen,
+  });
+}
+
+export function subscribeAdminEvents({ onEvent, onNotification, onError, onOpen } = {}) {
+  if (isMockMode()) {
+    return mockSubscribeAdminEvents({ onEvent, onError, onOpen }, getApiIdentity());
+  }
+  return openEventStream("/api/admin/events/stream", {
+    onEvent,
+    onNotification,
+    onError,
+    onOpen,
+  });
 }
 
 export { ApiError, toErrorInfo, setMockStreamFailure, isMockStreamFailure };

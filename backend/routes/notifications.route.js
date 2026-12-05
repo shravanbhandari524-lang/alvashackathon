@@ -8,6 +8,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   savePushSubscription,
+  subscribeNotifications,
 } from "../notifications/notify.js";
 
 export const notificationsRouter = Router();
@@ -39,6 +40,34 @@ notificationsRouter.get("/", async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
+});
+
+notificationsRouter.get("/stream", (req, res) => {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+
+  res.write(`: connected ${new Date().toISOString()}\n\n`);
+
+  const unsubscribe = subscribeNotifications(({ userId, notification }) => {
+    if (!res.writableEnded && userId === req.auth.userId) {
+      res.write(`event: notification\ndata: ${JSON.stringify(notification)}\n\n`);
+    }
+  });
+
+  const keepAlive = setInterval(() => {
+    if (!res.writableEnded) {
+      res.write(": ping\n\n");
+    }
+  }, 20000);
+
+  req.on("close", () => {
+    clearInterval(keepAlive);
+    unsubscribe();
+  });
 });
 
 notificationsRouter.post("/read-all", async (req, res, next) => {

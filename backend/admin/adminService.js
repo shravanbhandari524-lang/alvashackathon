@@ -176,6 +176,12 @@ export async function updateProductPrice({
     status: "ok",
   });
 
+  await notifyAdmin("catalog_updated", {
+    title: `Price Updated: ${data.name}`,
+    body: `Unit price updated from ₹${Number(before.unit_price ?? 0).toFixed(2)} to ₹${Number(data.unit_price).toFixed(2)}.`,
+    link: "/dashboard",
+  });
+
   return {
     id: data.id,
     name: data.name,
@@ -247,6 +253,12 @@ export async function addProduct({
     status: "ok",
   });
 
+  await notifyAdmin("catalog_updated", {
+    title: `New Product Added: ${data.name}`,
+    body: `Price ₹${Number(data.unit_price ?? 0).toFixed(2)} · Stock ${Number(data.current_stock ?? 0)}.`,
+    link: "/dashboard",
+  });
+
   return mapAdminProduct(data);
 }
 
@@ -290,6 +302,12 @@ export async function softDeleteProduct({
       isDeleted: true,
     },
     status: "ok",
+  });
+
+  await notifyAdmin("catalog_updated", {
+    title: `Product Removed: ${data.name}`,
+    body: "Product soft-deleted from active catalog.",
+    link: "/dashboard",
   });
 
   return { id: data.id, name: data.name, isDeleted: true };
@@ -393,6 +411,12 @@ export async function restockProduct({
       newStock: Number(updated.current_stock),
     },
     status: "ok",
+  });
+
+  await notifyAdmin("catalog_updated", {
+    title: `Inventory Restocked: ${updated.name}`,
+    body: `Added +${quantity} (${prevStock} -> ${Number(updated.current_stock)} in stock).`,
+    link: "/dashboard",
   });
 
   // Clear low-stock alert tracking once restocked strictly above threshold
@@ -556,6 +580,14 @@ export async function updateAdminProduct({
       },
     },
     status: "ok",
+  });
+
+  await notifyAdmin("catalog_updated", {
+    title: priceActuallyChanged ? `Price Updated: ${mapped.name}` : `Product Updated: ${mapped.name}`,
+    body: priceActuallyChanged
+      ? `Unit price changed from ₹${oldValues.unitPrice.toFixed(2)} to ₹${mapped.unitPrice.toFixed(2)}.`
+      : "Product catalog details updated.",
+    link: "/dashboard",
   });
 
   return mapped;
@@ -987,6 +1019,11 @@ export async function decideApproval({
       link: orderId ? `/orders/${orderId}` : "/orders",
     });
   }
+  await notifyAdmin("approval_decided", {
+    title: `${approval.kind === "cancellation" ? "Cancellation" : "Return"} ${nextStatus === "approved" ? "Approved" : "Rejected"}`,
+    body: `${orderId ? `Order ORD-${orderId.slice(0, 6).toUpperCase()} ` : ""}request marked ${nextStatus}.`,
+    link: "/approvals",
+  });
 
   const mapped = mapApprovalRow(updated);
   if (refund) mapped.refund = refund;

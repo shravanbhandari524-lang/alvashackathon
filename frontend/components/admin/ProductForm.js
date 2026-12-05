@@ -30,7 +30,15 @@ export default function ProductForm({
       : "",
   );
   const [stock, setStock] = useState("0");
+  const [confirmPriceChange, setConfirmPriceChange] = useState(false);
   const [validationError, setValidationError] = useState("");
+
+  const parsedPriceNum = Number(unitPrice);
+  const priceChanged =
+    isEdit &&
+    unitPrice !== "" &&
+    Number.isFinite(parsedPriceNum) &&
+    parsedPriceNum !== Number(initialProduct.unitPrice ?? 0);
 
   function handleSubmit(e) {
     e.preventDefault();
@@ -65,6 +73,10 @@ export default function ProductForm({
       setValidationError("Initial stock must be a non-negative whole number.");
       return;
     }
+    if (priceChanged && !confirmPriceChange) {
+      setValidationError("Please confirm the price change below before saving.");
+      return;
+    }
 
     setValidationError("");
     onSubmit({
@@ -74,6 +86,7 @@ export default function ProductForm({
       unitPrice: parsedPrice,
       lowStockThreshold: parsedThreshold,
       aliases,
+      ...(priceChanged ? { confirmed: true } : {}),
       ...(isEdit ? {} : { stock: parsedStock }),
     });
   }
@@ -235,6 +248,21 @@ export default function ProductForm({
                 className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm tabular-nums text-on-surface focus:border-primary-container focus:outline-none focus:ring-1 focus:ring-primary-container"
               />
             </div>
+          ) : null}
+
+          {priceChanged ? (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2.5 text-xs font-medium text-on-surface">
+              <input
+                type="checkbox"
+                checked={confirmPriceChange}
+                disabled={loading}
+                onChange={(e) => setConfirmPriceChange(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-primary-container"
+              />
+              <span>
+                Confirm changing unit price from ₹{Number(initialProduct.unitPrice ?? 0).toFixed(2)} to ₹{parsedPriceNum.toFixed(2)} (existing orders keep their locked prices).
+              </span>
+            </label>
           ) : null}
 
           {validationError ? (

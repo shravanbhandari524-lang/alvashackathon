@@ -6,7 +6,7 @@ import { env } from "../config/env.js";
 import { runExternal } from "../db/query.js";
 import { logEvent } from "../audit/logger.js";
 import { AppError } from "../middleware/error.middleware.js";
-import { notify } from "../notifications/notify.js";
+import { notify, notifyAdmin } from "../notifications/notify.js";
 import { parseOptionalIstRange } from "../utils/istDate.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -275,6 +275,20 @@ export async function createOrder({
     output: { orderId: order.id, totalAmount: order.totalAmount, status: order.status },
     status: "ok",
   });
+
+  const shortOrderId = order.id.slice(0, 6).toUpperCase();
+  await notifyAdmin("new_order", {
+    title: `New Order ORD-${shortOrderId}`,
+    body: `${resolvedCustomerName} placed an order for ₹${Number(order.totalAmount || 0).toFixed(2)} (${lockedItems.length} item(s)).`,
+    link: "/dashboard",
+  });
+  if (userId) {
+    await notify(userId, "order_placed", {
+      title: `Order ORD-${shortOrderId} Placed`,
+      body: `Order total ₹${Number(order.totalAmount || 0).toFixed(2)} is awaiting payment.`,
+      link: `/orders/${order.id}`,
+    });
+  }
 
   return order;
 }
@@ -603,14 +617,19 @@ export async function updateOrderFulfillmentStatus({
     status: "ok",
   });
 
+  const shortId = order.id.slice(0, 6).toUpperCase();
   if (order.userId) {
-    const shortId = order.id.slice(0, 6).toUpperCase();
     await notify(order.userId, "order_status_updated", {
       title: `Order ORD-${shortId}: ${STATUS_DISPLAY_LABELS[status]}`,
       body: nextEntry.note,
       link: `/orders/${order.id}`,
     });
   }
+  await notifyAdmin("order_status_updated", {
+    title: `Order ORD-${shortId} → ${STATUS_DISPLAY_LABELS[status]}`,
+    body: `${order.customerName || "Customer"} order marked as ${status}.`,
+    link: `/orders/${order.id}`,
+  });
 
   const updated = mapOrderRow(res.data);
   updated.fulfillmentHistory = nextHistory;

@@ -1,6 +1,7 @@
 const SOUND_MUTE_STORAGE_KEY = "vendora_notif_sound_muted";
 
 let sharedAudioCtx = null;
+let unlockInstalled = false;
 
 function getAudioContext() {
   if (typeof window === "undefined") return null;
@@ -10,6 +11,27 @@ function getAudioContext() {
     sharedAudioCtx = new Ctx();
   }
   return sharedAudioCtx;
+}
+
+/**
+ * Resume Web Audio on the user's first pointer/key gesture so subsequent
+ * real-time SSE notification chimes ("ting") never get blocked by autoplay rules.
+ */
+export function installAudioUnlock() {
+  if (typeof window === "undefined" || unlockInstalled) return;
+  unlockInstalled = true;
+  const unlock = () => {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    if (ctx && ctx.state === "running") {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    }
+  };
+  window.addEventListener("pointerdown", unlock, { passive: true });
+  window.addEventListener("keydown", unlock, { passive: true });
 }
 
 export function isNotificationSoundMuted() {

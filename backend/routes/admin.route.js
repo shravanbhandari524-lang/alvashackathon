@@ -496,6 +496,7 @@ adminRouter.get("/events/stream", (req, res) => {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
   });
 
   res.write(`: connected ${new Date().toISOString()}\n\n`);

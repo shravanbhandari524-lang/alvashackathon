@@ -60,6 +60,7 @@ import { BorderBeam } from "@/components/ui/border-beam";
 import MarkdownContent from "@/components/chat/MarkdownContent";
 import { useAuth } from "@/lib/role-context";
 import {
+  installAudioUnlock,
   isNotificationSoundMuted,
   playNotificationChime,
   setNotificationSoundMuted,
@@ -2990,6 +2991,7 @@ export default function CorbelDashboard({
   const [reloadTick, setReloadTick] = useState(0);
   const knownNotifIdsRef = useRef(new Set());
   const notifInitRef = useRef(false);
+  const liveRefreshTimerRef = useRef(null);
 
   const [openOrder, setOpenOrder] = useState(null);
   const [bell, setBell] = useState(false);
@@ -3000,7 +3002,20 @@ export default function CorbelDashboard({
   const toast = useCallback((text) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-2), { id, text }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
+  }, []);
+
+  const reloadAll = useCallback(() => {
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  const scheduleLiveRefresh = useCallback(() => {
+    if (liveRefreshTimerRef.current) {
+      window.clearTimeout(liveRefreshTimerRef.current);
+    }
+    liveRefreshTimerRef.current = window.setTimeout(() => {
+      setReloadTick((t) => t + 1);
+    }, 450);
   }, []);
 
   const accounts = useMemo(() => {
@@ -3160,10 +3175,17 @@ export default function CorbelDashboard({
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [authStatus, user?.id, isAdmin, effectiveAccountId, reloadTick, toast]);
 
-  // Real-time SSE + periodic polling for incoming notifications with "ting" chime
+  // Real-time SSE + periodic polling for incoming notifications & live dashboard refresh with "ting" chime
   useEffect(() => {
     if (authStatus !== "authenticated" || !user?.id) return undefined;
     let active = true;
+    installAudioUnlock();
+
+    const formatNotifToast = (notif) => {
+      const title = notif?.title || "New update";
+      const body = notif?.body ? ` — ${notif.body}` : "";
+      return `${title}${body}`;
+    };
 
     const pollTimer = window.setInterval(() => {
       getNotifications({ limit: 200 })
@@ -3176,7 +3198,8 @@ export default function CorbelDashboard({
             );
             if (incoming.length > 0) {
               playNotificationChime();
-              toast(incoming[0].title || "New notification");
+              toast(formatNotifToast(incoming[0]));
+              scheduleLiveRefresh();
             }
           }
           for (const n of rows) {
@@ -3198,7 +3221,7 @@ export default function CorbelDashboard({
           knownNotifIdsRef.current.add(notif.id);
           if (isNew && !notif.readAt) {
             playNotificationChime();
-            toast(notif.title || "New notification");
+            toast(formatNotifToast(notif));
           }
           setNotices((prev) => {
             if (prev.some((n) => n.id === notif.id)) return prev;
@@ -3207,6 +3230,13 @@ export default function CorbelDashboard({
           if (isNew && !notif.readAt) {
             setUnreadCount((c) => c + 1);
           }
+          scheduleLiveRefresh();
+        },
+        onEvent: (ev) => {
+          if (!active || !ev?.action) return;
+          if (/^(order|payment|complaint|tool:request_|admin:)/.test(String(ev.action))) {
+            scheduleLiveRefresh();
+          }
         },
       });
     }
@@ -3214,9 +3244,10 @@ export default function CorbelDashboard({
     return () => {
       active = false;
       window.clearInterval(pollTimer);
+      if (liveRefreshTimerRef.current) window.clearTimeout(liveRefreshTimerRef.current);
       unsubscribeSse();
     };
-  }, [authStatus, user?.id, isAdmin, toast]);
+  }, [authStatus, user?.id, isAdmin, toast, scheduleLiveRefresh]);
 
   const handleAccountChange = useCallback((nextId) => {
     setAccountId(nextId);
@@ -3228,10 +3259,6 @@ export default function CorbelDashboard({
     const nextAcc = accounts.find((a) => a.id === nextId);
     if (nextAcc) toast(`Switched to ${nextAcc.label}`);
   }, [accounts, toast]);
-
-  const reloadAll = useCallback(() => {
-    setReloadTick((t) => t + 1);
-  }, []);
 
   const go = useCallback((v) => {
     setView(v);

@@ -1206,6 +1206,28 @@ export async function mockGetAdminAnalytics({ from, to } = {}, identity) {
   };
 }
 
+const mockNotifSubscribers = new Set();
+
+function emitMockNotification(userId, type, title, body, link = "/dashboard") {
+  const notif = {
+    id: `notif-mock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    userId,
+    type,
+    title,
+    body,
+    link,
+    readAt: null,
+    createdAt: new Date().toISOString(),
+  };
+  state.notifications.unshift(notif);
+  for (const listener of mockNotifSubscribers) {
+    try {
+      listener(notif);
+    } catch {}
+  }
+  return notif;
+}
+
 export async function mockGetNotifications({ unread = false, limit = 200 } = {}, identity) {
   await delay(100);
   const mine = state.notifications.filter((n) => n.userId === identity?.userId);
@@ -1247,6 +1269,22 @@ export async function mockUnsubscribePush(endpoint, identity) {
     (s) => !(s.userId === identity?.userId && s.endpoint === endpoint),
   );
   return { unsubscribed: true };
+}
+
+export function mockSubscribeUserNotifications({ onNotification, onOpen } = {}, identity) {
+  const timer = setTimeout(() => {
+    if (onOpen) onOpen();
+  }, 50);
+  const listener = (notif) => {
+    if (!identity?.userId || notif.userId === identity.userId) {
+      if (onNotification) onNotification(clone(notif));
+    }
+  };
+  mockNotifSubscribers.add(listener);
+  return () => {
+    clearTimeout(timer);
+    mockNotifSubscribers.delete(listener);
+  };
 }
 
 export async function mockPreviewCleanup({ target, olderThanDays }, identity) {

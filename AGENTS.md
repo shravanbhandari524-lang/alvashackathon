@@ -181,6 +181,7 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 - `POST /api/payments/webhook` (Razorpay only)
 - `GET /api/invoices/:orderId` → PDF download
 - `GET /api/notifications?unread=&limit=` → user-scoped notifications & unread count
+- `GET /api/notifications/stream` → user-scoped live SSE notification stream (`event: notification`)
 - `POST /api/notifications/:id/read`, `POST /api/notifications/read-all` → mark own notifications read
 - `GET /api/push/public-key`, `POST /api/push/subscribe`, `DELETE /api/push/subscribe` → browser Web Push VAPID registration
 
@@ -201,6 +202,7 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 - `GET /api/admin/events/stream` → Server-Sent Events of live audit & admin notification events
 
 **Contract changelog**
+- 2026-12-05 (Live Real-Time Push Notifications): Added user-scoped SSE `GET /api/notifications/stream`, expanded `notify`/`notifyAdmin` triggers across order creation, status updates, auto/escalated cancellations & returns, complaints, catalog/price/restock updates, and approvals, plus `"ting"` Web Audio chime and live dashboard refresh.
 - 2026-12-05 (Split Role Chat History): Added `GET /api/chat/sessions` and `GET /api/chat/sessions/:sessionId` backed by separate role tables (`admin_chat_history` and `customer_chat_history` + `chat_sessions`/`ops_fallback.json` dual-write fallback) and chat history selectors on `/chat` and `/dashboard` `ChatView`.
 - 2026-12-05 (Fulfillment & Manual Customer Flows): Added order fulfillment lifecycle (`GET /api/admin/orders`, `POST /api/admin/orders/:id/status`, `POST /api/admin/orders/:id/simulate-delivery`, `update_order_status` admin tool, `OrderProgressTracker`), customer manual order & support endpoints (`POST /api/orders`, `GET/POST /api/complaints`, `GET/POST /api/returns`, `POST /api/cancellations`) + `/support` UI, and Markdown table rendering in chat.
 - 2026-12-04 (V1 — Vendora Assistant): Added notifications & Web Push (`/api/notifications*`, `/api/push/*`), extended IST daily summary + cron (`POST /api/admin/summary/generate`, `GET /api/admin/summary/history`), sales analytics (`GET /api/admin/analytics`), IST `?from=&to=` date filters across orders/returns/complaints/approvals/audit, product edit/aliases/category/bulk/restore (`/api/admin/products/bulk`, `POST /api/admin/products/:id/restore`, `?deleted=true`), and confirmed data cleanup (`/api/admin/cleanup/preview`, `/api/admin/cleanup/run`).

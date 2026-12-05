@@ -6,9 +6,10 @@ import {
   getNotifications,
   markAllNotificationsRead,
   markNotificationRead,
-  subscribeAdminEvents,
+  subscribeUserNotifications,
 } from "@/lib/api";
 import {
+  installAudioUnlock,
   isNotificationSoundMuted,
   playNotificationChime,
   setNotificationSoundMuted,
@@ -35,9 +36,18 @@ export default function NotificationBell({ role, userId }) {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [soundMuted, setSoundMuted] = useState(() => isNotificationSoundMuted());
+  const [liveToast, setLiveToast] = useState(null);
   const containerRef = useRef(null);
   const seenIdsRef = useRef(new Set());
   const initializedRef = useRef(false);
+  const toastTimerRef = useRef(null);
+
+  const showLiveToast = useCallback((notif) => {
+    if (!notif?.title && !notif?.body) return;
+    setLiveToast(notif);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setLiveToast(null), 4500);
+  }, []);
 
   const loadNotifications = useCallback(async () => {
     if (!userId) return;
@@ -61,6 +71,7 @@ export default function NotificationBell({ role, userId }) {
   useEffect(() => {
     if (!userId) return undefined;
     let active = true;
+    installAudioUnlock();
     seenIdsRef.current = new Set();
     initializedRef.current = false;
 
@@ -70,11 +81,12 @@ export default function NotificationBell({ role, userId }) {
           if (!active) return;
           const rows = Array.isArray(data?.notifications) ? data.notifications : [];
           if (initializedRef.current) {
-            const hasNewUnread = rows.some(
+            const newUnread = rows.filter(
               (n) => n?.id && !n.readAt && !seenIdsRef.current.has(n.id),
             );
-            if (hasNewUnread) {
+            if (newUnread.length > 0) {
               playNotificationChime();
+              showLiveToast(newUnread[0]);
             }
           }
           for (const n of rows) {
@@ -94,35 +106,34 @@ export default function NotificationBell({ role, userId }) {
     };
 
     refresh();
-    const timer = setInterval(refresh, 20_000);
+    const timer = setInterval(refresh, 25_000);
 
-    let unsubscribeSse = () => {};
-    if (role === "admin") {
-      unsubscribeSse = subscribeAdminEvents({
-        onNotification: (notif) => {
-          if (!active || !notif?.id) return;
-          const isNew = !seenIdsRef.current.has(notif.id);
-          seenIdsRef.current.add(notif.id);
-          if (isNew && !notif.readAt) {
-            playNotificationChime();
-          }
-          setNotifications((prev) => {
-            if (prev.some((n) => n.id === notif.id)) return prev;
-            return [notif, ...prev].slice(0, 200);
-          });
-          if (isNew) {
-            setUnreadCount((c) => c + (notif.readAt ? 0 : 1));
-          }
-        },
-      });
-    }
+    const unsubscribeSse = subscribeUserNotifications({
+      onNotification: (notif) => {
+        if (!active || !notif?.id) return;
+        const isNew = !seenIdsRef.current.has(notif.id);
+        seenIdsRef.current.add(notif.id);
+        if (isNew && !notif.readAt) {
+          playNotificationChime();
+          showLiveToast(notif);
+        }
+        setNotifications((prev) => {
+          if (prev.some((n) => n.id === notif.id)) return prev;
+          return [notif, ...prev].slice(0, 200);
+        });
+        if (isNew) {
+          setUnreadCount((c) => c + (notif.readAt ? 0 : 1));
+        }
+      },
+    });
 
     return () => {
       active = false;
       clearInterval(timer);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       unsubscribeSse();
     };
-  }, [role, userId]);
+  }, [role, userId, showLiveToast]);
 
   useEffect(() => {
     function handleOutsideClick(e) {
@@ -196,6 +207,43 @@ export default function NotificationBell({ role, userId }) {
           </span>
         ) : null}
       </button>
+
+      {liveToast && !open ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-teal-700/30 bg-slate-900 px-4 py-3 text-white shadow-xl"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const target = liveToast;
+                setLiveToast(null);
+                handleSelect(target);
+              }}
+              className="min-w-0 flex-1 text-left"
+            >
+              <p className="text-xs font-semibold text-teal-300">
+                {liveToast.title || "New notification"}
+              </p>
+              {liveToast.body ? (
+                <p className="mt-0.5 line-clamp-2 text-xs text-slate-200">
+                  {liveToast.body}
+                </p>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setLiveToast(null)}
+              className="text-xs text-slate-400 hover:text-white"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {open ? (
         <div
