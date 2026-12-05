@@ -1,10 +1,10 @@
-# Project Summary — Vendora Assistant (Demo Store: Asha Traders)
+# Project Summary — Vendora AI
 
 ## 1. Executive Summary
 
 Small Indian wholesale and retail businesses frequently run daily operations—enquiries, messy multilingual product queries, order taking, quotations, payment follow-ups, delivery updates, complaints, and stock updates—across notebooks, spreadsheets, and chat apps.
 
-**Vendora Assistant** (demo store: **Asha Traders**, an Indian grocery and stationery wholesaler) is an AI operations copilot built on a **chat-first + manual-fallback** model:
+**Vendora AI** (an AI operations copilot for an Indian grocery and stationery wholesaler) is built on a **chat-first + manual-fallback** model:
 - A **customer-facing multilingual chatbot** (`/chat`) supporting `English`, `Hinglish`, `Hindi`, and `Kannada/Kanglish` for product discovery, live INR price/stock checks, guided order placement, **Razorpay (Test Mode)** checkout, downloadable **PDF tax invoices**, complaints, and policy-backed cancellations/returns—alongside manual self-service pages (`/orders`, `/orders/[id]`, `/support`).
 - An **owner/admin dashboard & admin chatbot** for inventory & alias management, bulk actions, low-stock alerts, order fulfillment progression (`Order Placed → Paid → Processing → Dispatched → Delivered`, with one-click delivery simulation), complaint replies, escalation approvals (with automated Razorpay test-mode refunds), real-time **SSE audit logs**, efficiency metrics, retention cleanup, browser Web Push alerts, and **IST daily & multi-day sales analytics**.
 
@@ -60,10 +60,10 @@ Every action is schema-validated (**Zod**), authenticated via backend **HS256 JW
 
 ## 3. Seeded Multi-Month Demo Dataset (`backend/db/seed.js`) & Reset Tooling
 
-- **Wholesale Catalog (`50` products under Asha Traders `ef07e1bb-168b-4087-a30b-d95df621c62d`):** Spans groceries, staples, spices, beverages, packaging, and stationery (`48` active + `2` soft-deleted items for Deleted Products/Restore demos) paired with **`259` multilingual aliases** (`product_alias` via `groceryDataset.js` + `EXTRA_ALIASES`).
+- **Wholesale Catalog (`50` products under Vendora AI `ef07e1bb-168b-4087-a30b-d95df621c62d`):** Spans groceries, staples, spices, beverages, packaging, and stationery (`48` active + `2` soft-deleted items for Deleted Products/Restore demos) paired with **`259` multilingual aliases** (`product_alias` via `groceryDataset.js` + `EXTRA_ALIASES`).
 - **Multi-Month Operational History (92+ IST Days):** `46` scheduled orders (`2026-09-04` IST to `2026-12-05` IST) across `delivered`, `dispatched`, `processing`, `paid`, `pending_payment`, `refunded`, `expired`, and `cancelled`, plus `122` `transactions`, `39` `daily_summaries`, `5` `complaints`, `8` `returns`, `2` pending `approvals`, `4` `notifications`, and `3` `audit_events`.
-- **Users & Test Edge Cases:** Owner `Asha Traders` (`owner@ashatraders.in`), `5` wholesale B2B customer accounts, preserved registered customer accounts, OOS `Kidney beans` (`0`), low-stock `Black Gram` / `Cumin seeds` / `Ball Pen Box` / `Green Cardamom` / `Permanent Marker Black`, and `A4 sheets` (`A4 paper` fuzzy alias).
-- **Clean Data Reset:** `npm run clear:data` (`backend/scripts/clearAllData.js`) clears transactional/operational tables and local fallback logs (or `--all` for full catalog/test-customer reset) while preserving RAG policies and owner access; `npm run seed -- --reset` repopulates the full 3+ month Asha Traders dataset cleanly.
+- **Users & Test Edge Cases:** Admin accounts (`Vendora AI`), `5` wholesale B2B customer accounts, preserved registered customer accounts, OOS `Kidney beans` (`0`), low-stock `Black Gram` / `Cumin seeds` / `Ball Pen Box` / `Green Cardamom` / `Permanent Marker Black`, and `A4 sheets` (`A4 paper` fuzzy alias).
+- **Clean Data Reset:** `npm run clear:data` (`backend/scripts/clearAllData.js`) clears transactional/operational tables and local fallback logs (or `--all` for full catalog/test-customer reset) while preserving RAG policies and owner access; `npm run seed -- --reset` repopulates the full 3+ month Vendora AI dataset cleanly.
 
 ---
 

@@ -1,6 +1,6 @@
-# Vendora Assistant (Demo Store: Asha Traders)
+# Vendora AI
 
-An AI operations copilot for Indian micro and small businesses (wholesale grocery & stationery demo store: **Asha Traders**). Built with **Next.js (App Router, JavaScript)**, **Tailwind CSS**, **Express + LangGraph.js**, **Supabase Postgres (`pg_trgm` + `pgvector`)**, **Razorpay (Test Mode)**, **Web Push (`web-push`)**, **`node-cron`**, and **PDFKit**.
+An AI operations copilot for Indian micro and small businesses (wholesale grocery & stationery demo store: **Vendora AI**). Built with **Next.js (App Router, JavaScript)**, **Tailwind CSS**, **Express + LangGraph.js**, **Supabase Postgres (`pg_trgm` + `pgvector`)**, **Razorpay (Test Mode)**, **Web Push (`web-push`)**, **`node-cron`**, and **PDFKit**.
 
 > Detailed docs:
 > - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — System design, LangGraph diagram, notifications, analytics, schema & API contract
@@ -83,7 +83,7 @@ cd backend
 npm install
 cp .env.example .env   # then populate values
 
-# Seed demo store (Asha Traders: 22 products, 4 users) & multilingual aliases
+# Seed demo store (Vendora AI: 50 products, multi-month orders) & multilingual aliases
 npm run seed
 npm run seedAliase
 

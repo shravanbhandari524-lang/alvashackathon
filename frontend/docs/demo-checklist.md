@@ -5,11 +5,11 @@ Exact click paths for the four demo scenarios in `AGENTS.md` section 8, with act
 ## Active User Identities
 
 - **Live Mode (`NEXT_PUBLIC_USE_MOCKS=false`, backend on `http://localhost:8080`):**
-  - Customer: **Asha Traders (Asha)** (`ef07e1bb-168b-4087-a30b-d95df621c62d`) or **Ravi Stores (Ravi)** (`43ed05df-6a6f-4186-800f-8412190bc6d9`)
-  - Admin: **Asha (Asha Traders Owner)** (`ef07e1bb-168b-4087-a30b-d95df621c62d`)
+  - Customer: **Vendora AI (Owner)** (`ef07e1bb-168b-4087-a30b-d95df621c62d`) or **Ravi Stores (Ravi)** (`43ed05df-6a6f-4186-800f-8412190bc6d9`)
+  - Admin: **Vendora AI (Owner)** (`ef07e1bb-168b-4087-a30b-d95df621c62d`)
 - **Mock Mode (`NEXT_PUBLIC_USE_MOCKS=true`):**
   - Customer: **Meena Kirana Store** (`cust-meena-001`) or **Kiran Stationery Mart** (`cust-kiran-002`)
-  - Admin: **Asha (Asha Traders Owner)** (`admin-asha-001`)
+  - Admin: **Vendora AI (Owner)** (`admin-vendora-001`)
 
 ## Test Payment Details (Razorpay Test Mode)
 
@@ -21,7 +21,7 @@ Exact click paths for the four demo scenarios in `AGENTS.md` section 8, with act
 
 ## Scenario 1: Happy Path (Order -> Confirm -> Razorpay Test Payment -> Invoice Download)
 
-1. Ensure top bar is set to **Customer** (`Asha Traders (Asha)` in Live mode, `Meena Kirana Store` in Mock mode).
+1. Ensure top bar is set to **Customer** (`Vendora AI (Owner)` in Live mode, `Meena Kirana Store` in Mock mode).
 2. Open `/chat`.
 3. Send a Hinglish message: `2 bag Basmati rice bhej do` (or click the suggestion chip).
    - **Expected:** Assistant summarizes items, quantities, locked unit price, total, and asks for explicit confirmation.

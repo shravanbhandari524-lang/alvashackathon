@@ -32,7 +32,7 @@ const state = {
   notifications: [
     {
       id: "notif-mock-001",
-      userId: "admin-asha-001",
+      userId: "admin-vendora-001",
       type: "low_stock",
       title: "Low Stock: Camlin Permanent Marker",
       body: "Camlin Permanent Marker Black (Box of 10) is down to 8 units.",
@@ -53,6 +53,8 @@ const state = {
   ],
   pushSubscriptions: [],
   summaryHistory: [],
+  adminChatHistory: {},
+  customerChatHistory: {},
   forcedError: null,
   simulateStreamFailure: false,
 };
@@ -102,9 +104,9 @@ export async function mockGetAuthMe(identity) {
   const role = identity?.role === "admin" ? "admin" : "customer";
   return {
     id: identity?.userId || "cust-1",
-    email: role === "admin" ? "owner@ashatraders.in" : "buyer@example.test",
-    name: role === "admin" ? "Asha (Owner)" : "Demo Buyer",
-    businessName: role === "admin" ? "Asha Traders" : "Demo Kirana Store",
+    email: role === "admin" ? "owner@vendora.ai" : "buyer@example.test",
+    name: role === "admin" ? "Vendora Owner" : "Demo Buyer",
+    businessName: role === "admin" ? "Vendora AI" : "Demo Kirana Store",
     role,
     hasPassword: true,
     googleLinked: false,
@@ -118,8 +120,8 @@ export async function mockLoginWithPassword({ email }) {
   const user = {
     id: isAdmin ? "admin-1" : "cust-1",
     email: String(email || "buyer@example.test").toLowerCase(),
-    name: isAdmin ? "Asha (Owner)" : "Demo Buyer",
-    businessName: isAdmin ? "Asha Traders" : "Demo Kirana Store",
+    name: isAdmin ? "Vendora Owner" : "Demo Buyer",
+    businessName: isAdmin ? "Vendora AI" : "Demo Kirana Store",
     role: isAdmin ? "admin" : "customer",
     hasPassword: true,
     googleLinked: false,
@@ -181,7 +183,95 @@ function recordMockAudit(identity, action, inputSummary, outputSummary, status =
   return entry;
 }
 
+function recordMockChatTurn(identity, text, response) {
+  const role = identity?.role === "admin" ? "admin" : "customer";
+  const bucket = role === "admin" ? state.adminChatHistory : state.customerChatHistory;
+  const userId = identity?.userId || role;
+  const sid = response?.sessionId;
+  if (!sid) return;
+  const existing = bucket[sid] || {
+    sessionId: sid,
+    userId,
+    role,
+    title: text.slice(0, 60),
+    messages: [],
+    updatedAt: new Date().toISOString(),
+  };
+  const nowUser = new Date().toISOString();
+  const nowBot = new Date(Date.now() + 1).toISOString();
+  existing.messages.push(
+    {
+      id: `u-${existing.messages.length + 1}`,
+      sender: "user",
+      text,
+      steps: [],
+      pendingApproval: null,
+      paymentRequest: null,
+      attachments: [],
+      createdAt: nowUser,
+    },
+    {
+      id: `a-${existing.messages.length + 2}`,
+      sender: "assistant",
+      text: response.reply || "",
+      steps: response.steps || [],
+      pendingApproval: response.pendingApproval || null,
+      paymentRequest: response.paymentRequest || null,
+      attachments: response.attachments || [],
+      createdAt: nowBot,
+    }
+  );
+  existing.updatedAt = nowBot;
+  bucket[sid] = existing;
+}
+
+export async function mockGetChatSessions(identity, { limit = 25 } = {}) {
+  await delay(100);
+  maybeThrowForcedError();
+  const role = identity?.role === "admin" ? "admin" : "customer";
+  const bucket = role === "admin" ? state.adminChatHistory : state.customerChatHistory;
+  const userId = identity?.userId || role;
+  return Object.values(bucket)
+    .filter((s) => s.userId === userId && s.role === role)
+    .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+    .slice(0, limit)
+    .map((s) => ({
+      sessionId: s.sessionId,
+      role: s.role,
+      title: s.title || "Chat session",
+      lastMessage: (s.messages.at(-1)?.text || "").slice(0, 64),
+      messageCount: s.messages.length,
+      updatedAt: s.updatedAt,
+    }));
+}
+
+export async function mockGetChatSessionHistory(sessionId, identity) {
+  await delay(100);
+  maybeThrowForcedError();
+  const role = identity?.role === "admin" ? "admin" : "customer";
+  const bucket = role === "admin" ? state.adminChatHistory : state.customerChatHistory;
+  const otherBucket = role === "admin" ? state.customerChatHistory : state.adminChatHistory;
+  const userId = identity?.userId || role;
+  if (otherBucket[sessionId]) {
+    throw new ApiError("FORBIDDEN", "You do not have access to this chat session.", 403);
+  }
+  const sess = bucket[sessionId];
+  if (!sess) {
+    throw new ApiError("CHAT_SESSION_NOT_FOUND", "Chat session not found.", 404);
+  }
+  if (sess.userId !== userId || sess.role !== role) {
+    throw new ApiError("FORBIDDEN", "You do not have access to this chat session.", 403);
+  }
+  return { sessionId: sess.sessionId, role: sess.role, messages: sess.messages };
+}
+
 export async function mockSendChatMessage({ sessionId, message }, identity) {
+  const response = await generateMockChatResponse({ sessionId, message }, identity);
+  recordMockChatTurn(identity, String(message || "").trim(), response);
+  return response;
+}
+
+async function generateMockChatResponse({ sessionId, message }, identity) {
   await delay(240);
   maybeThrowForcedError();
 
@@ -535,8 +625,8 @@ export async function mockGetOrders(identity, { from, to } = {}) {
 
   const scoped =
     identity.role === "admin"
-      ? state.orders
-      : state.orders.filter((o) => o.userId === identity.userId);
+      ? state.orders.filter((o) => !o.archivedAt)
+      : state.orders.filter((o) => o.userId === identity.userId && !o.archivedAt);
   return clone(filterMockByRange(scoped, from, to));
 }
 
@@ -1116,7 +1206,29 @@ export async function mockGetAdminAnalytics({ from, to } = {}, identity) {
   };
 }
 
-export async function mockGetNotifications({ unread = false, limit = 50 } = {}, identity) {
+const mockNotifSubscribers = new Set();
+
+function emitMockNotification(userId, type, title, body, link = "/dashboard") {
+  const notif = {
+    id: `notif-mock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    userId,
+    type,
+    title,
+    body,
+    link,
+    readAt: null,
+    createdAt: new Date().toISOString(),
+  };
+  state.notifications.unshift(notif);
+  for (const listener of mockNotifSubscribers) {
+    try {
+      listener(notif);
+    } catch {}
+  }
+  return notif;
+}
+
+export async function mockGetNotifications({ unread = false, limit = 200 } = {}, identity) {
   await delay(100);
   const mine = state.notifications.filter((n) => n.userId === identity?.userId);
   const unreadCount = mine.filter((n) => !n.readAt).length;
@@ -1125,22 +1237,19 @@ export async function mockGetNotifications({ unread = false, limit = 50 } = {}, 
 }
 
 export async function mockMarkNotificationRead(id, identity) {
-  const n = state.notifications.find((item) => item.id === id && item.userId === identity?.userId);
-  if (!n) throw new ApiError("NOT_FOUND", "Notification not found.", 404);
-  n.readAt = n.readAt || new Date().toISOString();
-  return clone(n);
+  const idx = state.notifications.findIndex(
+    (item) => item.id === id && item.userId === identity?.userId,
+  );
+  if (idx === -1) throw new ApiError("NOT_FOUND", "Notification not found.", 404);
+  const [removed] = state.notifications.splice(idx, 1);
+  return { ...clone(removed), deleted: true, deletedId: removed.id };
 }
 
 export async function mockMarkAllNotificationsRead(identity) {
-  let updatedCount = 0;
-  const now = new Date().toISOString();
-  for (const n of state.notifications) {
-    if (n.userId === identity?.userId && !n.readAt) {
-      n.readAt = now;
-      updatedCount++;
-    }
-  }
-  return { updatedCount };
+  const before = state.notifications.length;
+  state.notifications = state.notifications.filter((n) => n.userId !== identity?.userId);
+  const count = before - state.notifications.length;
+  return { deletedCount: count, updatedCount: count };
 }
 
 export async function mockGetVapidPublicKey() {
@@ -1157,6 +1266,22 @@ export async function mockUnsubscribePush(endpoint, identity) {
     (s) => !(s.userId === identity?.userId && s.endpoint === endpoint),
   );
   return { unsubscribed: true };
+}
+
+export function mockSubscribeUserNotifications({ onNotification, onOpen } = {}, identity) {
+  const timer = setTimeout(() => {
+    if (onOpen) onOpen();
+  }, 50);
+  const listener = (notif) => {
+    if (!identity?.userId || notif.userId === identity.userId) {
+      if (onNotification) onNotification(clone(notif));
+    }
+  };
+  mockNotifSubscribers.add(listener);
+  return () => {
+    clearTimeout(timer);
+    mockNotifSubscribers.delete(listener);
+  };
 }
 
 export async function mockPreviewCleanup({ target, olderThanDays }, identity) {
@@ -1303,10 +1428,83 @@ export async function mockCreateCustomerCancellation({ orderId, reason }, identi
 export async function mockGetAdminOrders(identity, { from, to, status } = {}) {
   await delay(160);
   assertAdmin(identity);
-  const filtered = filterMockByRange(state.orders, from, to).filter((o) =>
+  const filtered = filterMockByRange(
+    state.orders.filter((o) => !o.archivedAt),
+    from,
+    to,
+  ).filter((o) =>
     status ? String(o.status || "").toLowerCase() === status.toLowerCase() : true,
   );
   return clone(filtered);
+}
+
+export async function mockSimulateAdminOrderPayment(id, identity) {
+  await delay(180);
+  assertAdmin(identity);
+  const order = state.orders.find((o) => o.id === id);
+  if (!order) throw new ApiError("ORDER_NOT_FOUND", "Order not found.", 404);
+  if (order.paymentStatus === "paid") {
+    throw new ApiError("ALREADY_PAID", "Order is already paid.", 409);
+  }
+  if (order.status !== "pending_payment") {
+    throw new ApiError("ORDER_NOT_PAYABLE", "Only pending payment orders can be simulated.", 409);
+  }
+  order.paymentStatus = "paid";
+  order.status = "paid";
+  order.paidAt = new Date().toISOString();
+  order.razorpayPaymentId = `pay_sim_${order.id.slice(0, 8)}`;
+  order.invoiceNumber = `INV-SIM-${order.id.slice(0, 4).toUpperCase()}`;
+  order.invoiceUrl = `/api/invoices/${order.id}`;
+  recordMockAudit(identity, "simulate_payment", id, "Simulated Razorpay test payment");
+  return { order: clone(order), invoiceUrl: order.invoiceUrl, invoiceNumber: order.invoiceNumber };
+}
+
+export async function mockDeleteAdminOrder(id, identity) {
+  await delay(160);
+  assertAdmin(identity);
+  const idx = state.orders.findIndex((o) => o.id === id);
+  if (idx === -1) throw new ApiError("ORDER_NOT_FOUND", "Order not found.", 404);
+  const order = state.orders[idx];
+  if (order.paymentStatus === "refunded" || order.status === "refunded") {
+    throw new ApiError("REFUNDED_ORDER_PROTECTED", "Refunded orders cannot be deleted.", 409);
+  }
+  if (order.paymentStatus === "paid") {
+    order.archivedAt = new Date().toISOString();
+    recordMockAudit(identity, "archive_order", id, "Archived paid order from active list");
+    return {
+      ok: true,
+      mode: "archived",
+      orderId: id,
+      archivedAt: order.archivedAt,
+      message: "Paid order archived from active orders list (invoice & analytics preserved).",
+    };
+  }
+  if (order.status === "cancelled" || order.status === "expired") {
+    state.orders.splice(idx, 1);
+    recordMockAudit(identity, "delete_order", id, "Permanently deleted cancelled order");
+    return { ok: true, mode: "deleted", orderId: id, message: "Cancelled order deleted." };
+  }
+  throw new ApiError("INVALID_ORDER_STATE", "Only paid or cancelled orders can be deleted or archived.", 409);
+}
+
+export async function mockDeleteAdminComplaint(id, identity) {
+  await delay(150);
+  assertAdmin(identity);
+  const complaint = state.complaints.find((c) => c.id === id);
+  if (!complaint) throw new ApiError("COMPLAINT_NOT_FOUND", "Complaint not found.", 404);
+  complaint.archivedAt = new Date().toISOString();
+  recordMockAudit(identity, "archive_complaint", id, "Archived complaint from active list");
+  return { ok: true, id, archivedAt: complaint.archivedAt };
+}
+
+export async function mockDeleteAdminReturn(id, identity) {
+  await delay(150);
+  assertAdmin(identity);
+  const ret = state.returns.find((r) => r.id === id);
+  if (!ret) throw new ApiError("RETURN_NOT_FOUND", "Return record not found.", 404);
+  ret.archivedAt = new Date().toISOString();
+  recordMockAudit(identity, "archive_return", id, "Archived return from active list");
+  return { ok: true, id, archivedAt: ret.archivedAt };
 }
 
 export async function mockUpdateAdminOrderStatus(id, { status, note = "" }, identity) {
@@ -1348,7 +1546,7 @@ const SIMULATED_STREAM_EVENTS = [
   {
     action: "low_stock_check",
     role: "admin",
-    actor: "admin-asha-001",
+    actor: "admin-vendora-001",
     inputSummary: "threshold <= lowStockThreshold",
     outputSummary: "Flagged 5 SKUs needing restock",
     status: "pending_approval",

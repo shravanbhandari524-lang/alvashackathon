@@ -229,7 +229,7 @@ async function scanTarget(target, olderThanDays) {
   }
 
   if (target === "chat_messages_and_sessions") {
-    const [msgRes, sessRes] = await Promise.all([
+    const [msgRes, sessRes, adminHistRes, custHistRes] = await Promise.all([
       runExternal(
         () =>
           supabase
@@ -248,15 +248,37 @@ async function scanTarget(target, olderThanDays) {
             .limit(1000),
         { label: "supabase:cleanup_chat_sessions_preview" },
       ),
+      runExternal(
+        () =>
+          supabase
+            .from("admin_chat_history")
+            .select("id, session_id, created_at")
+            .lt("created_at", cutoffIso)
+            .limit(1000),
+        { label: "supabase:cleanup_admin_chat_history_preview" },
+      ),
+      runExternal(
+        () =>
+          supabase
+            .from("customer_chat_history")
+            .select("id, session_id, created_at")
+            .lt("created_at", cutoffIso)
+            .limit(1000),
+        { label: "supabase:cleanup_customer_chat_history_preview" },
+      ),
     ]);
 
     if (!sessRes.error) {
       const msgCount = msgRes.error ? 0 : (msgRes.data || []).length;
+      const adminHistIds = adminHistRes.error ? [] : (adminHistRes.data || []).map((r) => r.id);
+      const custHistIds = custHistRes.error ? [] : (custHistRes.data || []).map((r) => r.id);
       const sessions = sessRes.data || [];
       return {
         mode: "db",
-        count: msgCount + sessions.length,
+        count: msgCount + sessions.length + adminHistIds.length + custHistIds.length,
         messageIds: (msgRes.data || []).map((m) => m.id),
+        adminHistoryIds: adminHistIds,
+        customerHistoryIds: custHistIds,
         sessionIds: sessions.map((s) => s.session_id),
         sample: sessions.slice(0, 10).map((s) => ({
           id: s.session_id,
@@ -266,14 +288,26 @@ async function scanTarget(target, olderThanDays) {
       };
     }
 
-    const fallback = await readJsonSafe(OPS_FALLBACK_FILE, { chat_sessions: {} });
+    const fallback = await readJsonSafe(OPS_FALLBACK_FILE, {
+      chat_sessions: {},
+      admin_chat_history: [],
+      customer_chat_history: [],
+    });
     const entries = Object.values(fallback.chat_sessions || {}).filter(
       (s) => s.updated_at && s.updated_at < cutoffIso,
     );
+    const adminOld = (fallback.admin_chat_history || []).filter(
+      (r) => r.created_at && r.created_at < cutoffIso,
+    );
+    const custOld = (fallback.customer_chat_history || []).filter(
+      (r) => r.created_at && r.created_at < cutoffIso,
+    );
     return {
       mode: "fallback",
-      count: entries.length,
+      count: entries.length + adminOld.length + custOld.length,
       sessionIds: entries.map((s) => s.session_id),
+      adminHistoryIds: adminOld.map((r) => r.id),
+      customerHistoryIds: custOld.map((r) => r.id),
       sample: entries.slice(0, 10).map((s) => ({
         id: s.session_id,
         label: `Chat session`,
@@ -439,6 +473,20 @@ export async function runCleanup({
     }
   } else if (parsed.target === "chat_messages_and_sessions") {
     if (scan.mode === "db") {
+      if (scan.adminHistoryIds?.length > 0) {
+        const { error: aErr } = await runExternal(
+          () => supabase.from("admin_chat_history").delete().in("id", scan.adminHistoryIds),
+          { label: "supabase:cleanup_admin_chat_history_delete" },
+        );
+        if (!aErr) affected += scan.adminHistoryIds.length;
+      }
+      if (scan.customerHistoryIds?.length > 0) {
+        const { error: cErr } = await runExternal(
+          () => supabase.from("customer_chat_history").delete().in("id", scan.customerHistoryIds),
+          { label: "supabase:cleanup_customer_chat_history_delete" },
+        );
+        if (!cErr) affected += scan.customerHistoryIds.length;
+      }
       if (scan.messageIds?.length > 0) {
         const { error: mErr } = await runExternal(
           () => supabase.from("chat_messages").delete().in("id", scan.messageIds),
@@ -453,18 +501,36 @@ export async function runCleanup({
         );
         if (!sErr) affected += scan.sessionIds.length;
       }
-    } else if (scan.sessionIds?.length > 0) {
+    } else if (
+      scan.sessionIds?.length > 0 ||
+      scan.adminHistoryIds?.length > 0 ||
+      scan.customerHistoryIds?.length > 0
+    ) {
       const fallback = await readJsonSafe(OPS_FALLBACK_FILE, {
         complaints: [],
         returns: [],
         approvals: [],
         chat_sessions: {},
+        admin_chat_history: [],
+        customer_chat_history: [],
       });
-      for (const sid of scan.sessionIds) {
+      for (const sid of scan.sessionIds || []) {
         if (fallback.chat_sessions?.[sid]) {
           delete fallback.chat_sessions[sid];
           affected++;
         }
+      }
+      if (scan.adminHistoryIds?.length > 0 && Array.isArray(fallback.admin_chat_history)) {
+        const aSet = new Set(scan.adminHistoryIds);
+        const before = fallback.admin_chat_history.length;
+        fallback.admin_chat_history = fallback.admin_chat_history.filter((r) => !aSet.has(r.id));
+        affected += before - fallback.admin_chat_history.length;
+      }
+      if (scan.customerHistoryIds?.length > 0 && Array.isArray(fallback.customer_chat_history)) {
+        const cSet = new Set(scan.customerHistoryIds);
+        const before = fallback.customer_chat_history.length;
+        fallback.customer_chat_history = fallback.customer_chat_history.filter((r) => !cSet.has(r.id));
+        affected += before - fallback.customer_chat_history.length;
       }
       await writeJsonSafe(OPS_FALLBACK_FILE, fallback);
     }

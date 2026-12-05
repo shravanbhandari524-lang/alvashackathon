@@ -6,7 +6,7 @@ import { getOrderByIdScoped } from "../orders/orderService.js";
 import { retrieve } from "../rag/retrieve.js";
 import supabase from "../db/db.js";
 import { runExternal } from "../db/query.js";
-import { notifyAdmin } from "../notifications/notify.js";
+import { notify, notifyAdmin } from "../notifications/notify.js";
 import { createTool } from "./toolWrapper.js";
 
 const NON_RETURNABLE_RE = /\b(loose|grain|pulse|gram|rice|wheat|oil|sugar|salt|flour|atta|besan|clearance)\b/i;
@@ -83,6 +83,18 @@ export const requestCancellationTool = createTool({
         approval_id: null,
       });
 
+      const shortOrd = order.id.slice(0, 6).toUpperCase();
+      await notifyAdmin("cancellation_auto_approved", {
+        title: `Order Cancelled: ORD-${shortOrd}`,
+        body: `Customer cancellation auto-approved (${reason.slice(0, 80)}).`,
+        link: "/dashboard",
+      });
+      await notify(context.userId, "cancellation_approved", {
+        title: `Order ORD-${shortOrd} Cancelled`,
+        body: "Your cancellation was auto-approved under store policy.",
+        link: `/orders/${order.id}`,
+      });
+
       return {
         status: "auto_approved",
         orderId: order.id,
@@ -123,8 +135,13 @@ export const requestCancellationTool = createTool({
 
     await notifyAdmin("new_pending_approval", {
       title: "Cancellation Approval Needed",
-      body: `Order ${order.id.slice(0, 6).toUpperCase()} cancellation awaiting owner decision.`,
+      body: `Order ORD-${order.id.slice(0, 6).toUpperCase()} cancellation awaiting owner decision.`,
       link: "/approvals",
+    });
+    await notify(context.userId, "cancellation_requested", {
+      title: `Cancellation Requested: ORD-${order.id.slice(0, 6).toUpperCase()}`,
+      body: "Your cancellation request was escalated to the store owner.",
+      link: "/support",
     });
 
     return {
@@ -213,6 +230,18 @@ export const requestReturnTool = createTool({
         approval_id: null,
       });
 
+      const shortOrd = order.id.slice(0, 6).toUpperCase();
+      await notifyAdmin("return_auto_approved", {
+        title: `Return Auto-Approved: ${matchedItem.productName}`,
+        body: `${returnQty} unit(s) for ORD-${shortOrd} auto-approved (${reason.slice(0, 80)}).`,
+        link: "/dashboard",
+      });
+      await notify(context.userId, "return_approved", {
+        title: `Return Approved: ${matchedItem.productName}`,
+        body: `Your return for ORD-${shortOrd} was auto-approved under 48h store policy.`,
+        link: "/support",
+      });
+
       return {
         status: "auto_approved",
         orderId: order.id,
@@ -257,8 +286,13 @@ export const requestReturnTool = createTool({
 
     await notifyAdmin("new_pending_approval", {
       title: "Return Approval Needed",
-      body: `${matchedItem.productName} (${returnQty}) return awaiting owner review.`,
+      body: `${matchedItem.productName} (${returnQty}) return for ORD-${order.id.slice(0, 6).toUpperCase()} awaiting owner review.`,
       link: "/approvals",
+    });
+    await notify(context.userId, "return_requested", {
+      title: `Return Requested: ${matchedItem.productName}`,
+      body: `Your return request for ORD-${order.id.slice(0, 6).toUpperCase()} was sent to the store owner.`,
+      link: "/support",
     });
 
     return {
@@ -322,9 +356,14 @@ export const createComplaintTool = createTool({
     });
 
     await notifyAdmin("new_complaint", {
-      title: "New Customer Complaint",
-      body: `${matchedItem.productName}: ${issue}`,
+      title: `New Complaint: ${matchedItem.productName}`,
+      body: `ORD-${order.id.slice(0, 6).toUpperCase()} — ${issue}`,
       link: "/dashboard?tab=complaints",
+    });
+    await notify(context.userId, "complaint_logged", {
+      title: `Complaint Logged: ${matchedItem.productName}`,
+      body: `Your complaint for ORD-${order.id.slice(0, 6).toUpperCase()} has been sent to the store owner.`,
+      link: "/support",
     });
 
     return {

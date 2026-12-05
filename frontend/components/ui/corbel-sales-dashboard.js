@@ -31,6 +31,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Copy,
   Download,
   Info,
   LayoutGrid,
@@ -51,17 +52,28 @@ import {
   Sun,
   Trash2,
   TriangleAlert,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { BorderBeam } from "@/components/ui/border-beam";
 import MarkdownContent from "@/components/chat/MarkdownContent";
 import { useAuth } from "@/lib/role-context";
+import {
+  installAudioUnlock,
+  isNotificationSoundMuted,
+  playNotificationChime,
+  setNotificationSoundMuted,
+} from "@/lib/sound";
 import { SPEECH_LANGUAGES, useSpeechToText } from "@/lib/useSpeechToText";
 import {
   createAdminProduct,
   decideApproval,
+  deleteAdminComplaint,
+  deleteAdminOrder,
   deleteAdminProduct,
+  deleteAdminReturn,
   downloadAndSaveInvoice,
   getAdminAlerts,
   getCorbelAnalytics,
@@ -72,11 +84,18 @@ import {
   getAdminOrders,
   getAdminProducts,
   getAdminReturns,
+  getChatSessionHistory,
+  getChatSessions,
+  getNotifications,
   getOrders,
   getProducts,
+  markAllNotificationsRead,
+  markNotificationRead,
   replyToComplaint,
   restockProduct,
   sendChatMessage,
+  simulateAdminOrderPayment,
+  subscribeAdminEvents,
   toErrorInfo,
   updateAdminOrderStatus,
   updateAdminProduct,
@@ -1359,22 +1378,67 @@ function Sheet({ open, onClose, title, children, footer }) {
 
 const ORDER_STEPS = ["pending_payment", "paid", "processing", "dispatched", "delivered"];
 
-function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoice }) {
+function OrderSheet({
+  order,
+  isAdmin,
+  onClose,
+  onAdvanceStatus,
+  onSimulatePayment,
+  onDeleteOrder,
+  onDownloadInvoice,
+  toast,
+}) {
   const [held, setHeld] = useState(order);
   const [prevOrder, setPrevOrder] = useState(order);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   if (order !== prevOrder) {
     setPrevOrder(order);
     if (order) setHeld(order);
+    setConfirmDelete(false);
+    setBusyAction(null);
   }
   const o = order ?? held;
   const reach = o ? Math.max(0, ORDER_STEPS.indexOf(o.status)) : 0;
   const nextStatus = isAdmin && o?.paymentStatus === "paid" ? FULFILMENT_NEXT[o.status] : null;
+  const isPendingPayment = isAdmin && o && o.status === "pending_payment" && o.paymentStatus !== "paid";
+  const canDeleteOrArchive = isAdmin && o && (o.paymentStatus === "paid" || o.status === "cancelled");
+  const isPaidOrder = o?.paymentStatus === "paid";
+
   const handleAdvance = async () => {
     if (!o || !nextStatus) return;
-    setBusy(true);
-    try { await onAdvanceStatus(o.id, nextStatus); } finally { setBusy(false); }
+    setBusyAction("advance");
+    try { await onAdvanceStatus(o.id, nextStatus); } finally { setBusyAction(null); }
   };
+
+  const handleSimulatePay = async () => {
+    if (!o || !onSimulatePayment) return;
+    setBusyAction("pay");
+    try { await onSimulatePayment(o.id); } finally { setBusyAction(null); }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!o || !onDeleteOrder) return;
+    setBusyAction("delete");
+    try {
+      await onDeleteOrder(o.id);
+      setConfirmDelete(false);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCopyPayLink = async () => {
+    if (!o || typeof window === "undefined") return;
+    const payUrl = `${window.location.origin}/orders/${o.id}`;
+    try {
+      await navigator.clipboard.writeText(payUrl);
+      toast?.("Copied customer payment link");
+    } catch {
+      toast?.(`Payment link: ${payUrl}`);
+    }
+  };
+
   return (
     <Sheet
       open={!!order}
@@ -1382,6 +1446,43 @@ function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoic
       title={o ? `Order ${shortOrderId(o.id)}` : "Order"}
       footer={o && (
         <>
+          {canDeleteOrArchive && (
+            confirmDelete ? (
+              <div className="mr-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!!busyAction}
+                  onClick={handleDeleteConfirm}
+                  className="cb-btn text-[var(--cb-down)] disabled:opacity-50"
+                >
+                  {busyAction === "delete"
+                    ? "Working..."
+                    : isPaidOrder
+                      ? "Confirm archive"
+                      : "Confirm delete"}
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busyAction}
+                  onClick={() => setConfirmDelete(false)}
+                  className="cb-btn"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={!!busyAction}
+                onClick={() => setConfirmDelete(true)}
+                className="cb-btn mr-auto text-[var(--cb-down)] disabled:opacity-50"
+                title={isPaidOrder ? "Archive paid order from active list (keeps invoice & analytics)" : "Delete cancelled order"}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                {isPaidOrder ? "Archive" : "Delete"}
+              </button>
+            )
+          )}
           {o.invoiceUrl && (
             <button type="button" className="cb-btn" onClick={() => onDownloadInvoice(o.id)}>
               <Download size={15} aria-hidden="true" />
@@ -1389,8 +1490,8 @@ function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoic
             </button>
           )}
           {nextStatus ? (
-            <button type="button" disabled={busy} className="cb-btn cb-btn-ink disabled:opacity-50" onClick={handleAdvance}>
-              {busy ? "Saving..." : `Mark as ${ORDER_STATUS_LABEL[nextStatus].toLowerCase()}`}
+            <button type="button" disabled={!!busyAction} className="cb-btn cb-btn-ink disabled:opacity-50" onClick={handleAdvance}>
+              {busyAction === "advance" ? "Saving..." : `Mark as ${ORDER_STATUS_LABEL[nextStatus].toLowerCase()}`}
             </button>
           ) : (
             <button type="button" className="cb-btn cb-btn-ink" onClick={onClose}>Done</button>
@@ -1404,6 +1505,38 @@ function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoic
             <StatusDot s={o.status} /><span>Placed {relTimeIso(o.createdAt)}</span>
             {o.invoiceNumber && <span>{o.invoiceNumber}</span>}
           </div>
+          {isPendingPayment && (
+            <div className="cb-well grid gap-2.5 rounded-[14px] p-3.5 text-[12.5px]">
+              <div className="grid gap-0.5">
+                <b className="font-semibold text-[var(--cb-text)]">Pending Customer Payment</b>
+                <p className="cb-muted">
+                  Customer can complete Razorpay test checkout at{" "}
+                  <code className="font-mono text-[11.5px]">/orders/{o.id.slice(0, 8)}...</code>{" "}
+                  (UPI <code className="font-mono text-[11.5px]">success@razorpay</code> to pay or{" "}
+                  <code className="font-mono text-[11.5px]">failure@razorpay</code> to simulate failure), or simulate payment here:
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!!busyAction}
+                  onClick={handleSimulatePay}
+                  className="cb-btn cb-btn-ink h-8 text-xs disabled:opacity-50"
+                >
+                  {busyAction === "pay" ? "Simulating payment..." : "Simulate test payment"}
+                </button>
+                <button
+                  type="button"
+                  disabled={!!busyAction}
+                  onClick={handleCopyPayLink}
+                  className="cb-btn h-8 text-xs"
+                >
+                  <Copy size={13} aria-hidden="true" />
+                  Copy customer pay link
+                </button>
+              </div>
+            </div>
+          )}
           {ORDER_STEPS.includes(o.status) && (
             <ol className="relative m-0 grid list-none grid-cols-5 p-0" aria-label={`Fulfilment: ${ORDER_STATUS_LABEL[o.status]}`}>
               <span className="cb-well absolute left-[10%] right-[10%] top-[13px] h-[3px] rounded-full" aria-hidden="true">
@@ -1602,7 +1735,7 @@ function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave
   const [tab, setTab] = useState("profile");
   const seed = useCallback(() => ({
     name: owner,
-    email: "owner@ashatraders.in",
+    email: "owner@vendora.ai",
     notify: { orders: true, stock: true, messages: true, weekly: true, marketing: false },
   }), [owner]);
   const [saved, setSaved] = useState(seed);
@@ -1863,6 +1996,7 @@ function ProductSheet({ product, creating, onClose, onSave }) {
   const [threshold, setThreshold] = useState("10");
   const [restockQty, setRestockQty] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmPriceChange, setConfirmPriceChange] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -1870,6 +2004,7 @@ function ProductSheet({ product, creating, onClose, onSave }) {
     setPrevTag(keyTag);
     setErr(null);
     setConfirmDelete(false);
+    setConfirmPriceChange(false);
     setRestockQty("");
     if (creating) {
       setName("");
@@ -1886,12 +2021,24 @@ function ProductSheet({ product, creating, onClose, onSave }) {
     }
   }
 
+  const parsedPriceNum = Number(unitPrice);
+  const priceChanged =
+    !creating &&
+    Boolean(product) &&
+    Number.isFinite(parsedPriceNum) &&
+    parsedPriceNum > 0 &&
+    parsedPriceNum !== Number(product.unitPrice ?? 0);
+
   const handleSave = async (e) => {
     e.preventDefault();
     setErr(null);
     const priceNum = Number(unitPrice);
     if (!name.trim()) { setErr("Product name is required."); return; }
     if (!Number.isFinite(priceNum) || priceNum <= 0) { setErr("Unit price must be greater than 0."); return; }
+    if (priceChanged && !confirmPriceChange) {
+      setErr("Please confirm the price change below before saving.");
+      return;
+    }
     setBusy(true);
     try {
       if (creating) {
@@ -1914,6 +2061,7 @@ function ProductSheet({ product, creating, onClose, onSave }) {
             unit: unit.trim() || "unit",
             unitPrice: priceNum,
             lowStockThreshold: Math.max(0, Number(threshold) || 10),
+            ...(priceChanged ? { confirmed: true } : {}),
           },
         });
       }
@@ -1963,6 +2111,19 @@ function ProductSheet({ product, creating, onClose, onSave }) {
           {creating && <Field label="Opening stock"><input className={INPUT} type="number" min="0" value={stock} onChange={(e) => setStock(e.target.value)} /></Field>}
           <Field label="Low-stock alert threshold"><input className={INPUT} type="number" min="0" value={threshold} onChange={(e) => setThreshold(e.target.value)} /></Field>
         </div>
+        {priceChanged && (
+          <label className="flex items-start gap-2.5 rounded-[14px] border border-[var(--cb-warn)]/40 bg-[var(--cb-warn-soft)] px-3 py-2.5 text-xs font-medium text-[var(--cb-text)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={confirmPriceChange}
+              onChange={(e) => setConfirmPriceChange(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[var(--cb-primary)]"
+            />
+            <span>
+              Confirm price update from {money2(product.unitPrice)} to {money2(parsedPriceNum)} (existing orders keep their locked prices).
+            </span>
+          </label>
+        )}
         <button type="submit" disabled={busy} className="cb-btn cb-btn-ink w-full disabled:opacity-50">
           {busy ? "Saving..." : creating ? "Create product" : "Save changes"}
         </button>
@@ -2000,12 +2161,13 @@ function ProductSheet({ product, creating, onClose, onSave }) {
   );
 }
 
-function ComplaintsView({ complaintsState, onRetry, onReply }) {
+function ComplaintsView({ complaintsState, isAdmin, onRetry, onReply, onDelete }) {
   const list = useMemo(() => (Array.isArray(complaintsState?.items) ? complaintsState.items : []), [complaintsState]);
   const [filter, setFilter] = useState("all");
   const [active, setActive] = useState(null);
   const [replyText, setReplyText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [err, setErr] = useState(null);
 
   const shown = list.filter((c) => filter === "all" || c.status === filter);
@@ -2017,6 +2179,20 @@ function ComplaintsView({ complaintsState, onRetry, onReply }) {
     try {
       await onReply(active.id, replyText.trim());
       setReplyText("");
+      setActive(null);
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleDelete = async () => {
+    if (!active || !onDelete) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await onDelete(active.id);
+      setConfirmDelete(false);
       setActive(null);
     } catch (error) {
       setErr(toErrorInfo(error).message);
@@ -2103,7 +2279,7 @@ function ComplaintsView({ complaintsState, onRetry, onReply }) {
         </Land>
       )}
 
-      <Sheet open={!!active} onClose={() => setActive(null)} title={active ? `Complaint ${shortOrderId(active.id)}` : "Complaint"}>
+      <Sheet open={!!active} onClose={() => { setActive(null); setConfirmDelete(false); setErr(null); }} title={active ? `Complaint ${shortOrderId(active.id)}` : "Complaint"}>
         {active && (
           <>
             <div className="cb-well grid gap-1 rounded-[14px] p-3.5 text-[13px]">
@@ -2131,6 +2307,25 @@ function ComplaintsView({ complaintsState, onRetry, onReply }) {
                 {busy ? "Sending..." : "Send reply"}
               </button>
             </form>
+            {isAdmin && onDelete && (
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--cb-line)] pt-4">
+                {confirmDelete ? (
+                  <div className="flex w-full gap-2">
+                    <button type="button" disabled={busy} onClick={handleDelete} className="cb-btn flex-1 text-[var(--cb-down)] disabled:opacity-50">
+                      {busy ? "Removing..." : "Confirm delete"}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)} className="cb-btn flex-1">
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className="cb-btn w-full text-[var(--cb-down)] disabled:opacity-50">
+                    <Trash2 size={14} aria-hidden="true" />
+                    Delete complaint
+                  </button>
+                )}
+              </div>
+            )}
           </>
         )}
       </Sheet>
@@ -2145,12 +2340,13 @@ const RETURN_STATUS_LABEL = {
   refunded: "Refunded",
 };
 
-function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
+function ReturnsView({ returnsState, isAdmin, onRetry, onDecideApproval, onDelete }) {
   const list = useMemo(() => (Array.isArray(returnsState?.items) ? returnsState.items : []), [returnsState]);
   const [filter, setFilter] = useState("all");
   const [active, setActive] = useState(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [err, setErr] = useState(null);
 
   const shown = list.filter((r) => filter === "all" || r.status === filter || (filter === "refunded" && r.refundStatus === "processed"));
@@ -2162,6 +2358,20 @@ function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
       await onDecideApproval(active.approval_id, { decision, note: note.trim() });
       setActive(null);
       setNote("");
+    } catch (error) {
+      setErr(toErrorInfo(error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleDelete = async () => {
+    if (!active || !onDelete) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await onDelete(active.id);
+      setConfirmDelete(false);
+      setActive(null);
     } catch (error) {
       setErr(toErrorInfo(error).message);
     } finally {
@@ -2253,7 +2463,7 @@ function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
         </Land>
       )}
 
-      <Sheet open={!!active} onClose={() => setActive(null)} title={active ? `Return ${shortOrderId(active.id)}` : "Return"}>
+      <Sheet open={!!active} onClose={() => { setActive(null); setConfirmDelete(false); setErr(null); }} title={active ? `Return ${shortOrderId(active.id)}` : "Return"}>
         {active && (
           <>
             <div className="cb-well grid gap-1.5 rounded-[14px] p-3.5 text-[13px]">
@@ -2265,9 +2475,9 @@ function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
                 <span className="font-semibold">Refund: {money2(active.refundAmount)} ({active.refundStatus || "processed"})</span>
               )}
             </div>
+            {err && <p className="text-xs font-semibold text-[var(--cb-down)]">{err}</p>}
             {active.status === "pending_approval" && active.approval_id && (
               <div className="grid gap-2.5 border-t border-[var(--cb-line)] pt-4">
-                {err && <p className="text-xs font-semibold text-[var(--cb-down)]">{err}</p>}
                 <Field label="Decision note (optional)">
                   <input className={INPUT} placeholder="Note for audit log & customer" value={note} onChange={(e) => setNote(e.target.value)} />
                 </Field>
@@ -2275,6 +2485,25 @@ function ReturnsView({ returnsState, onRetry, onDecideApproval }) {
                   <button type="button" disabled={busy} onClick={() => decide("approve")} className="cb-btn cb-btn-ink flex-1 disabled:opacity-50">Approve</button>
                   <button type="button" disabled={busy} onClick={() => decide("reject")} className="cb-btn flex-1 text-[var(--cb-down)] disabled:opacity-50">Reject</button>
                 </div>
+              </div>
+            )}
+            {isAdmin && onDelete && (
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--cb-line)] pt-4">
+                {confirmDelete ? (
+                  <div className="flex w-full gap-2">
+                    <button type="button" disabled={busy} onClick={handleDelete} className="cb-btn flex-1 text-[var(--cb-down)] disabled:opacity-50">
+                      {busy ? "Removing..." : "Confirm delete"}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)} className="cb-btn flex-1">
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className="cb-btn w-full text-[var(--cb-down)] disabled:opacity-50">
+                    <Trash2 size={14} aria-hidden="true" />
+                    Delete return
+                  </button>
+                )}
               </div>
             )}
           </>
@@ -2300,6 +2529,8 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
   const msgSeq = useRef(1);
   const [sessionId, setSessionId] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [chatErr, setChatErr] = useState(null);
@@ -2313,6 +2544,68 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
   const textareaRef = useRef(null);
   const stickToBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
+
+  const mapHistoryMsgs = useCallback((rows = []) => {
+    return (Array.isArray(rows) ? rows : []).map((m, idx) => ({
+      id: m.id || `hist-${idx + 1}`,
+      role: m.sender === "assistant" ? "assistant" : "user",
+      text: String(m.text || ""),
+      steps: Array.isArray(m.steps) ? m.steps : [],
+      pendingApproval: m.pendingApproval || null,
+      paymentRequest: m.paymentRequest || null,
+      attachments: Array.isArray(m.attachments) ? m.attachments : [],
+    }));
+  }, []);
+
+  const refreshSessionsList = useCallback(async () => {
+    try {
+      const list = await getChatSessions({ limit: 25 });
+      if (Array.isArray(list)) setSessions(list);
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const loadHistorySession = useCallback(async (sid) => {
+    if (!sid) {
+      setSessionId(null);
+      setMessages([]);
+      setChatErr(null);
+      return;
+    }
+    setHistoryLoading(true);
+    setChatErr(null);
+    try {
+      const data = await getChatSessionHistory(sid);
+      setSessionId(data?.sessionId || sid);
+      setMessages(mapHistoryMsgs(data?.messages));
+      forceScrollRef.current = true;
+      stickToBottomRef.current = true;
+    } catch (error) {
+      setChatErr(toErrorInfo(error).message);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [mapHistoryMsgs]);
+
+  useEffect(() => {
+    let active = true;
+    getChatSessions({ limit: 25 })
+      .then(async (list) => {
+        if (!active) return;
+        const rows = Array.isArray(list) ? list : [];
+        setSessions(rows);
+        if (rows.length > 0) {
+          const hist = await getChatSessionHistory(rows[0].sessionId).catch(() => null);
+          if (!active || !hist) return;
+          setSessionId((prev) => prev || hist.sessionId || rows[0].sessionId);
+          setMessages((prev) => (prev.length > 0 ? prev : mapHistoryMsgs(hist.messages)));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [account?.id, mapHistoryMsgs]);
 
   const scrollToBottom = useCallback((instant = false) => {
     const el = scrollRef.current;
@@ -2392,6 +2685,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
         },
       ]);
       onRefreshAfterChat?.();
+      refreshSessionsList();
     } catch (error) {
       setChatErr(toErrorInfo(error).message);
     } finally {
@@ -2404,6 +2698,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
       await decideApproval(approvalId, { decision, note: "Decided from Vendora AI chat" });
       toast(`Approval ${decision === "approve" ? "approved" : "rejected"}`);
       onRefreshAfterChat?.();
+      refreshSessionsList();
     } catch (error) {
       setChatErr(toErrorInfo(error).message);
     }
@@ -2422,9 +2717,38 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
             Vendora AI {sessionId ? `· Session ${sessionId.slice(0, 8)}` : ""} · {ownerName}
           </span>
         </div>
-        <button type="button" onClick={() => onGo("dashboard")} className="cb-btn cb-btn-sm">
-          Back to Dashboard
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {sessions.length > 0 && (
+            <select
+              aria-label="Admin chat history"
+              disabled={sending || historyLoading}
+              value={sessionId || ""}
+              onChange={(e) => loadHistorySession(e.target.value)}
+              className="cb-btn cb-btn-sm max-w-[200px] cursor-pointer !px-2.5 text-xs disabled:opacity-50"
+            >
+              <option value="">History ({sessions.length})</option>
+              {sessions.map((s) => (
+                <option key={s.sessionId} value={s.sessionId}>
+                  {s.title || `Session ${s.sessionId.slice(0, 6)}`}
+                </option>
+              ))}
+            </select>
+          )}
+          {(messages.length > 0 || sessionId) && (
+            <button
+              type="button"
+              disabled={sending || historyLoading}
+              onClick={() => loadHistorySession(null)}
+              className="cb-btn cb-btn-sm disabled:opacity-50"
+            >
+              <Plus size={13} aria-hidden="true" />
+              New Chat
+            </button>
+          )}
+          <button type="button" onClick={() => onGo("dashboard")} className="cb-btn cb-btn-sm">
+            Back to Dashboard
+          </button>
+        </div>
       </div>
 
       {chatErr && (
@@ -2712,7 +3036,7 @@ function AuthGateCard({ signInWithEmail }) {
         <form onSubmit={onSubmit} className="grid gap-3.5">
           {err && <p className="text-[12.5px] font-semibold text-[var(--cb-down)]">{err}</p>}
           <Field label="Email">
-            <input className={INPUT} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="owner@ashatraders.in" required autoComplete="email" />
+            <input className={INPUT} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="owner@vendora.ai" required autoComplete="email" />
           </Field>
           <Field label="Password">
             <input className={INPUT} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required autoComplete="current-password" />
@@ -2849,8 +3173,12 @@ export default function CorbelDashboard({
   const [complaintsState, setComplaintsState] = useState({ loading: true, items: [], error: null });
   const [returnsState, setReturnsState] = useState({ loading: true, items: [], error: null });
   const [notices, setNotices] = useState([]);
-  const [readIds, setReadIds] = useState(() => new Set());
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [soundMuted, setSoundMuted] = useState(() => isNotificationSoundMuted());
   const [reloadTick, setReloadTick] = useState(0);
+  const knownNotifIdsRef = useRef(new Set());
+  const notifInitRef = useRef(false);
+  const liveRefreshTimerRef = useRef(null);
 
   const [openOrder, setOpenOrder] = useState(null);
   const [bell, setBell] = useState(false);
@@ -2861,7 +3189,20 @@ export default function CorbelDashboard({
   const toast = useCallback((text) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-2), { id, text }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
+  }, []);
+
+  const reloadAll = useCallback(() => {
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  const scheduleLiveRefresh = useCallback(() => {
+    if (liveRefreshTimerRef.current) {
+      window.clearTimeout(liveRefreshTimerRef.current);
+    }
+    liveRefreshTimerRef.current = window.setTimeout(() => {
+      setReloadTick((t) => t + 1);
+    }, 450);
   }, []);
 
   const accounts = useMemo(() => {
@@ -2924,15 +3265,13 @@ export default function CorbelDashboard({
     const timer = window.setTimeout(async () => {
       if (cancelled) return;
       if (isAdmin) {
-        const [anRes, ordRes, prodRes, cmpRes, retRes, alertsRes, appRes, audRes] = await Promise.allSettled([
+        const [anRes, ordRes, prodRes, cmpRes, retRes, notifRes] = await Promise.allSettled([
           getCorbelAnalytics({ userId: scopedUserId }),
           getAdminOrders({ userId: scopedUserId || "", limit: 200 }),
           getAdminProducts(),
           getAdminComplaints({ userId: scopedUserId }),
           getAdminReturns({ userId: scopedUserId }),
-          getAdminAlerts(),
-          getAdminApprovals(),
-          getAdminAudit(5),
+          getNotifications({ limit: 200 }),
         ]);
         if (cancelled) return;
 
@@ -2962,40 +3301,30 @@ export default function CorbelDashboard({
             : { loading: false, items: [], error: retRes.reason },
         );
 
-        const nextNotices = [];
-        if (alertsRes.status === "fulfilled" && Array.isArray(alertsRes.value)) {
-          for (const a of alertsRes.value.slice(0, 3)) {
-            nextNotices.push({
-              id: `alert-${a.id}`,
-              icon: TriangleAlert,
-              text: a.stock <= 0 ? `${a.name} is out of stock` : `${a.name} low stock (${a.stock} left)`,
-              at: a.firstAlertedAt,
-            });
+        if (notifRes.status === "fulfilled") {
+          const rows = Array.isArray(notifRes.value?.notifications) ? notifRes.value.notifications : [];
+          if (notifInitRef.current) {
+            const incoming = rows.filter(
+              (n) => n?.id && !n.readAt && !knownNotifIdsRef.current.has(n.id),
+            );
+            if (incoming.length > 0) {
+              playNotificationChime();
+              toast(incoming[0].title || "New notification");
+            }
           }
-        }
-        if (appRes.status === "fulfilled" && Array.isArray(appRes.value)) {
-          for (const ap of appRes.value.filter((x) => x.status === "pending").slice(0, 2)) {
-            nextNotices.push({
-              id: `app-${ap.id}`,
-              icon: RotateCcw,
-              text: `Pending ${ap.kind} approval`,
-              at: ap.createdAt,
-            });
+          for (const n of rows) {
+            if (n?.id) knownNotifIdsRef.current.add(n.id);
           }
+          notifInitRef.current = true;
+          setNotices(rows);
+          setUnreadCount(Number(notifRes.value?.unreadCount ?? rows.filter((n) => !n.readAt).length));
         }
-        if (audRes.status === "fulfilled" && Array.isArray(audRes.value)) {
-          for (const ev of audRes.value.slice(0, 2)) {
-            nextNotices.push({
-              id: `aud-${ev.timestamp}-${ev.action}`,
-              icon: Package,
-              text: `${ev.action} (${ev.status})`,
-              at: ev.timestamp,
-            });
-          }
-        }
-        setNotices(nextNotices);
       } else {
-        const [ordRes, prodRes] = await Promise.allSettled([getOrders(), getProducts("")]);
+        const [ordRes, prodRes, notifRes] = await Promise.allSettled([
+          getOrders(),
+          getProducts(""),
+          getNotifications({ limit: 200 }),
+        ]);
         if (cancelled) return;
         const ordersList = ordRes.status === "fulfilled" && Array.isArray(ordRes.value) ? ordRes.value : [];
         setOrdersState(
@@ -3015,12 +3344,97 @@ export default function CorbelDashboard({
         });
         setComplaintsState({ loading: false, items: [], error: new Error("Admin access required for all-customer complaints.") });
         setReturnsState({ loading: false, items: [], error: new Error("Admin access required for returns management.") });
-        setNotices([]);
+        if (notifRes.status === "fulfilled") {
+          const rows = Array.isArray(notifRes.value?.notifications) ? notifRes.value.notifications : [];
+          for (const n of rows) {
+            if (n?.id) knownNotifIdsRef.current.add(n.id);
+          }
+          notifInitRef.current = true;
+          setNotices(rows);
+          setUnreadCount(Number(notifRes.value?.unreadCount ?? rows.filter((n) => !n.readAt).length));
+        } else {
+          setNotices([]);
+          setUnreadCount(0);
+        }
       }
     }, 0);
 
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [authStatus, user?.id, isAdmin, effectiveAccountId, reloadTick]);
+  }, [authStatus, user?.id, isAdmin, effectiveAccountId, reloadTick, toast]);
+
+  // Real-time SSE + periodic polling for incoming notifications & live dashboard refresh with "ting" chime
+  useEffect(() => {
+    if (authStatus !== "authenticated" || !user?.id) return undefined;
+    let active = true;
+    installAudioUnlock();
+
+    const formatNotifToast = (notif) => {
+      const title = notif?.title || "New update";
+      const body = notif?.body ? ` — ${notif.body}` : "";
+      return `${title}${body}`;
+    };
+
+    const pollTimer = window.setInterval(() => {
+      getNotifications({ limit: 200 })
+        .then((data) => {
+          if (!active) return;
+          const rows = Array.isArray(data?.notifications) ? data.notifications : [];
+          if (notifInitRef.current) {
+            const incoming = rows.filter(
+              (n) => n?.id && !n.readAt && !knownNotifIdsRef.current.has(n.id),
+            );
+            if (incoming.length > 0) {
+              playNotificationChime();
+              toast(formatNotifToast(incoming[0]));
+              scheduleLiveRefresh();
+            }
+          }
+          for (const n of rows) {
+            if (n?.id) knownNotifIdsRef.current.add(n.id);
+          }
+          notifInitRef.current = true;
+          setNotices(rows);
+          setUnreadCount(Number(data?.unreadCount ?? rows.filter((n) => !n.readAt).length));
+        })
+        .catch(() => {});
+    }, 20_000);
+
+    let unsubscribeSse = () => {};
+    if (isAdmin) {
+      unsubscribeSse = subscribeAdminEvents({
+        onNotification: (notif) => {
+          if (!active || !notif?.id) return;
+          const isNew = !knownNotifIdsRef.current.has(notif.id);
+          knownNotifIdsRef.current.add(notif.id);
+          if (isNew && !notif.readAt) {
+            playNotificationChime();
+            toast(formatNotifToast(notif));
+          }
+          setNotices((prev) => {
+            if (prev.some((n) => n.id === notif.id)) return prev;
+            return [notif, ...prev];
+          });
+          if (isNew && !notif.readAt) {
+            setUnreadCount((c) => c + 1);
+          }
+          scheduleLiveRefresh();
+        },
+        onEvent: (ev) => {
+          if (!active || !ev?.action) return;
+          if (/^(order|payment|complaint|tool:request_|admin:)/.test(String(ev.action))) {
+            scheduleLiveRefresh();
+          }
+        },
+      });
+    }
+
+    return () => {
+      active = false;
+      window.clearInterval(pollTimer);
+      if (liveRefreshTimerRef.current) window.clearTimeout(liveRefreshTimerRef.current);
+      unsubscribeSse();
+    };
+  }, [authStatus, user?.id, isAdmin, toast, scheduleLiveRefresh]);
 
   const handleAccountChange = useCallback((nextId) => {
     setAccountId(nextId);
@@ -3032,10 +3446,6 @@ export default function CorbelDashboard({
     const nextAcc = accounts.find((a) => a.id === nextId);
     if (nextAcc) toast(`Switched to ${nextAcc.label}`);
   }, [accounts, toast]);
-
-  const reloadAll = useCallback(() => {
-    setReloadTick((t) => t + 1);
-  }, []);
 
   const go = useCallback((v) => {
     setView(v);
@@ -3074,6 +3484,27 @@ export default function CorbelDashboard({
     }
   };
 
+  const handleSimulateOrderPayment = async (orderId) => {
+    try {
+      const res = await simulateAdminOrderPayment(orderId);
+      toast(`Simulated test payment for ${shortOrderId(orderId)}${res?.invoiceNumber ? ` · ${res.invoiceNumber}` : ""}`);
+      reloadAll();
+    } catch (error) {
+      toast(toErrorInfo(error).message);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId) => {
+    try {
+      const res = await deleteAdminOrder(orderId);
+      setOpenOrder(null);
+      toast(res?.message || `Updated order ${shortOrderId(orderId)}`);
+      reloadAll();
+    } catch (error) {
+      toast(toErrorInfo(error).message);
+    }
+  };
+
   const handleDownloadInvoice = async (orderId) => {
     try {
       await downloadAndSaveInvoice(orderId);
@@ -3106,9 +3537,21 @@ export default function CorbelDashboard({
     reloadAll();
   };
 
+  const handleDeleteComplaint = async (complaintId) => {
+    await deleteAdminComplaint(complaintId);
+    toast("Complaint deleted from active list");
+    reloadAll();
+  };
+
   const handleDecideApproval = async (approvalId, decisionPayload) => {
     await decideApproval(approvalId, decisionPayload);
     toast(`Return ${decisionPayload.decision === "approve" ? "approved" : "rejected"}`);
+    reloadAll();
+  };
+
+  const handleDeleteReturn = async (returnId) => {
+    await deleteAdminReturn(returnId);
+    toast("Return record deleted from active list");
     reloadAll();
   };
 
@@ -3124,7 +3567,58 @@ export default function CorbelDashboard({
   const displayOwnerName = activeAccount?.ownerName ?? ownerName;
   const totalOrders = ordersState.items.length;
   const me = { initials: initialsOf(displayOwnerName), name: displayOwnerName, hue: effectiveAccountId === "admin" ? 206 : hueFromStr(displayOwnerName) };
-  const unreadN = notices.filter((n) => !readIds.has(n.id)).length;
+  const unreadN = unreadCount;
+
+  const notificationIconFor = (type) => {
+    const t = String(type || "").toLowerCase();
+    if (t.includes("stock")) return TriangleAlert;
+    if (t.includes("approval") || t.includes("return") || t.includes("refund")) return RotateCcw;
+    if (t.includes("complaint")) return MessageSquareWarning;
+    if (t.includes("order") || t.includes("payment")) return ShoppingCart;
+    return Bell;
+  };
+
+  const handleSelectNotice = async (item) => {
+    if (item?.id) {
+      setNotices((prev) => prev.filter((n) => n.id !== item.id));
+      if (!item.readAt) {
+        setUnreadCount((c) => Math.max(0, c - 1));
+      }
+      markNotificationRead(item.id).catch(() => {});
+    }
+    setBell(false);
+    const link = String(item?.link || "");
+    if (link.startsWith("/approvals") || link.includes("returns")) go("returns");
+    else if (link.startsWith("/orders")) go("orders");
+    else if (link.includes("complaints")) go("complaints");
+    else if (link.includes("products") || String(item?.type || "").includes("stock")) go("products");
+    else if (link && link !== "/dashboard") router.push(link);
+  };
+
+  const handleDismissNotice = async (item, e) => {
+    e?.stopPropagation();
+    if (!item?.id) return;
+    setNotices((prev) => prev.filter((n) => n.id !== item.id));
+    if (!item.readAt) {
+      setUnreadCount((c) => Math.max(0, c - 1));
+    }
+    try {
+      await markNotificationRead(item.id);
+    } catch {
+      // ignore cleanly
+    }
+  };
+
+  const handleMarkAllNoticesRead = async () => {
+    setNotices([]);
+    setUnreadCount(0);
+    try {
+      await markAllNotificationsRead();
+      toast("Cleared all notifications");
+    } catch (error) {
+      toast(toErrorInfo(error).message);
+    }
+  };
 
   const curTab = tabOf(view);
   const tabItems = TABS.map((id) => ({
@@ -3241,19 +3735,63 @@ export default function CorbelDashboard({
                       exit={{ opacity: 0, scale: 0.97, y: 4, transition: { duration: 0.15 } }}
                       transition={{ duration: 0.35, ease: BACK }}
                     >
-                      <div className="flex items-center justify-between border-b border-[var(--cb-line)] px-4 py-3.5">
-                        <b className="text-sm font-bold">Notifications</b>
-                        <button type="button" className="text-[12.5px] font-semibold text-[var(--cb-primary-ink)] hover:underline" onClick={() => setReadIds(new Set(notices.map((n) => n.id)))}>Mark all read</button>
+                      <div className="flex items-center justify-between gap-2 border-b border-[var(--cb-line)] px-4 py-3.5">
+                        <b className="text-sm font-bold">Notifications {unreadN > 0 ? `(${unreadN})` : ""}</b>
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextMuted = !soundMuted;
+                              setSoundMuted(nextMuted);
+                              setNotificationSoundMuted(nextMuted);
+                              if (!nextMuted) {
+                                playNotificationChime({ force: true });
+                              }
+                            }}
+                            title={soundMuted ? "Unmute chime sound" : "Mute chime sound"}
+                            aria-label={soundMuted ? "Unmute notification sound" : "Mute notification sound"}
+                            className="cb-muted inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs font-semibold hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)]"
+                          >
+                            {soundMuted ? <VolumeX size={13} aria-hidden="true" /> : <Volume2 size={13} aria-hidden="true" />}
+                            <span>{soundMuted ? "Muted" : "Ting"}</span>
+                          </button>
+                          {notices.length > 0 && (
+                            <button type="button" className="text-[12.5px] font-semibold text-[var(--cb-primary-ink)] hover:underline" onClick={handleMarkAllNoticesRead}>Mark all read</button>
+                          )}
+                        </div>
                       </div>
-                      <ul className="m-0 list-none p-0">
+                      <ul className="cb-scroll m-0 max-h-[380px] list-none overflow-y-auto p-0">
                         {notices.length === 0 ? (
                           <li className="cb-muted px-4 py-6 text-center text-xs">No recent alerts or pending notifications.</li>
                         ) : notices.map((n, i) => {
-                          const on = !readIds.has(n.id);
+                          const on = !n.readAt;
+                          const IconComp = notificationIconFor(n.type);
                           return (
-                            <motion.li key={n.id} className={`flex gap-[11px] border-b border-[var(--cb-line)] px-4 py-3 transition-colors last:border-b-0 ${on ? "bg-[color-mix(in_srgb,var(--cb-primary-soft)_55%,transparent)]" : ""}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 + i * 0.04, duration: 0.4 }}>
-                              <span className="cb-well grid h-8 w-8 flex-none place-items-center rounded-full text-[var(--cb-primary)]"><n.icon size={16} aria-hidden="true" /></span>
-                              <span className="min-w-0"><p className="text-[13.5px]">{n.text}</p><small className="cb-faint text-xs">{relTimeIso(n.at)}{on ? " · new" : ""}</small></span>
+                            <motion.li key={n.id} className={`flex items-start border-b border-[var(--cb-line)] last:border-b-0 ${on ? "bg-[color-mix(in_srgb,var(--cb-primary-soft)_55%,transparent)]" : ""}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03, duration: 0.35 }}>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectNotice(n)}
+                                className="flex min-w-0 flex-1 gap-[11px] px-4 py-3 text-left transition-colors hover:bg-[var(--cb-surface-2)]"
+                              >
+                                <span className="cb-well grid h-8 w-8 flex-none place-items-center rounded-full text-[var(--cb-primary)]"><IconComp size={16} aria-hidden="true" /></span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex items-start justify-between gap-2">
+                                    <b className="block text-[13px] font-semibold leading-snug">{n.title || n.text || "Notification"}</b>
+                                    {on && <span className="mt-1.5 h-2 w-2 flex-none rounded-full bg-[var(--cb-primary)]" aria-label="Unread" />}
+                                  </span>
+                                  {n.body && <p className="cb-muted mt-0.5 line-clamp-2 text-[12px] leading-snug">{n.body}</p>}
+                                  <small className="cb-faint mt-0.5 block text-[11px]">{relTimeIso(n.createdAt || n.at)}{on ? " · new" : ""}</small>
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Mark read and delete notification ${n.title || ""}`}
+                                title="Mark read & delete"
+                                onClick={(e) => handleDismissNotice(n, e)}
+                                className="cb-faint mr-2 mt-2.5 grid h-7 w-7 flex-none place-items-center rounded-full transition-colors hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)]"
+                              >
+                                <X size={13} aria-hidden="true" />
+                              </button>
                             </motion.li>
                           );
                         })}
@@ -3355,15 +3893,19 @@ export default function CorbelDashboard({
                 {view === "complaints" && (
                   <ComplaintsView
                     complaintsState={complaintsState}
+                    isAdmin={isAdmin}
                     onRetry={reloadAll}
                     onReply={handleReplyComplaint}
+                    onDelete={handleDeleteComplaint}
                   />
                 )}
                 {view === "returns" && (
                   <ReturnsView
                     returnsState={returnsState}
+                    isAdmin={isAdmin}
                     onRetry={reloadAll}
                     onDecideApproval={handleDecideApproval}
+                    onDelete={handleDeleteReturn}
                   />
                 )}
                 {view === "settings" && (
@@ -3392,7 +3934,10 @@ export default function CorbelDashboard({
           isAdmin={isAdmin}
           onClose={() => setOpenOrder(null)}
           onAdvanceStatus={handleAdvanceOrderStatus}
+          onSimulatePayment={handleSimulateOrderPayment}
+          onDeleteOrder={handleDeleteOrder}
           onDownloadInvoice={handleDownloadInvoice}
+          toast={toast}
         />
 
         {/* toasts */}

@@ -3,7 +3,9 @@ import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
   appendChatMessages,
+  getRoleSessionHistoryMessages,
   getSessionHistory,
+  listUserChatSessions,
   saveSessionHistory,
 } from "../admin/opsStore.js";
 import { logEvent } from "../audit/logger.js";
@@ -58,11 +60,27 @@ function deserializeMessages(stored = []) {
   return out;
 }
 
-function serializeTurns(priorStored, userText, assistantText) {
+function serializeTurns(priorStored, userText, assistantText, assistantMeta = {}) {
+  const userAt = new Date().toISOString();
+  const assistantAt = new Date(Date.now() + 1).toISOString();
   const next = [
     ...(Array.isArray(priorStored) ? priorStored : []),
-    { role: "user", content: userText, at: new Date().toISOString() },
-    { role: "assistant", content: assistantText, at: new Date().toISOString() },
+    { role: "user", content: userText, at: userAt },
+    {
+      role: "assistant",
+      content: assistantText,
+      at: assistantAt,
+      ...(assistantMeta?.steps?.length ? { steps: assistantMeta.steps } : {}),
+      ...(assistantMeta?.pendingApproval
+        ? { pendingApproval: assistantMeta.pendingApproval }
+        : {}),
+      ...(assistantMeta?.paymentRequest
+        ? { paymentRequest: assistantMeta.paymentRequest }
+        : {}),
+      ...(assistantMeta?.attachments?.length
+        ? { attachments: assistantMeta.attachments }
+        : {}),
+    },
   ];
   return next.slice(-MAX_STORED_TURNS);
 }
@@ -153,10 +171,17 @@ export async function handleChat({
   );
 
   const reply = extractReplyText(result.messages || []);
+  const assistantMeta = {
+    steps: result.steps || [],
+    pendingApproval: result.pendingApproval || null,
+    paymentRequest: result.paymentRequest || null,
+    attachments: result.attachments || [],
+  };
   const updatedHistory = serializeTurns(
     existingSession?.messages || [],
     message,
     reply,
+    assistantMeta,
   );
 
   await saveSessionHistory({
@@ -166,13 +191,20 @@ export async function handleChat({
     messages: updatedHistory,
   });
 
+  const userTurnAt = new Date().toISOString();
+  const assistantTurnAt = new Date(Date.now() + 1).toISOString();
   await appendChatMessages({
     sessionId: sid,
     userId: auth.userId || null,
     role: auth.role,
     turns: [
-      { messageRole: "user", content: message },
-      { messageRole: "assistant", content: reply },
+      { messageRole: "user", content: message, metadata: {}, createdAt: userTurnAt },
+      {
+        messageRole: "assistant",
+        content: reply,
+        metadata: assistantMeta,
+        createdAt: assistantTurnAt,
+      },
     ],
   }).catch(() => {});
 
@@ -202,4 +234,74 @@ export async function handleChat({
   });
 
   return payload;
+}
+
+export const ChatSessionSummarySchema = z.object({
+  sessionId: z.string(),
+  role: z.enum(["customer", "admin"]),
+  title: z.string(),
+  lastMessage: z.string(),
+  messageCount: z.number().int().nonnegative(),
+  updatedAt: z.string().nullable(),
+});
+
+export const ChatSessionHistorySchema = z.object({
+  sessionId: z.string(),
+  role: z.enum(["customer", "admin"]),
+  messages: z.array(
+    z.object({
+      id: z.string(),
+      sender: z.enum(["user", "assistant"]),
+      text: z.string(),
+      steps: z.array(z.any()).default([]),
+      pendingApproval: z.any().nullable().default(null),
+      paymentRequest: z.any().nullable().default(null),
+      attachments: z.array(z.any()).default([]),
+      createdAt: z.string().nullable().default(null),
+    }),
+  ),
+});
+
+export async function listChatSessions({ auth, limit = 25 }) {
+  const rows = await listUserChatSessions({
+    userId: auth.userId,
+    role: auth.role,
+    limit,
+  });
+  return z.array(ChatSessionSummarySchema).parse(rows);
+}
+
+export async function getChatSessionHistory({ auth, sessionId }) {
+  const res = await getRoleSessionHistoryMessages({
+    sessionId,
+    userId: auth.userId,
+    role: auth.role,
+  });
+
+  if (res.forbidden) {
+    await logEvent({
+      actor: auth.userId || "unknown",
+      role: auth.role,
+      action: "auth:permission_denied",
+      source: "chatService",
+      input: { sessionId },
+      output: { code: "FORBIDDEN", reason: "session_ownership_mismatch" },
+      status: "error",
+    });
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "You do not have access to this chat session",
+    );
+  }
+
+  if (res.notFound) {
+    throw new AppError(404, "CHAT_SESSION_NOT_FOUND", "Chat session not found");
+  }
+
+  return ChatSessionHistorySchema.parse({
+    sessionId: res.sessionId,
+    role: res.role,
+    messages: res.messages,
+  });
 }

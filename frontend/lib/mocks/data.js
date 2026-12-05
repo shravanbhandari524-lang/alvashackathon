@@ -12,8 +12,8 @@ export const MOCK_USERS = [
     phone: "9820445566",
   },
   {
-    id: "admin-asha-001",
-    name: "Asha (Asha Traders Owner)",
+    id: "admin-vendora-001",
+    name: "Vendora AI (Owner)",
     role: "admin",
     phone: "9999900001",
   },
@@ -366,7 +366,7 @@ export const INITIAL_MOCK_APPROVALS = [
     id: "APR-202",
     kind: "price_change",
     status: "pending",
-    requestedBy: "admin-asha-001",
+    requestedBy: "admin-vendora-001",
     createdAt: "2026-12-04T11:00:00.000Z",
     details: {
       productId: "prod-009",
@@ -381,7 +381,7 @@ export const INITIAL_MOCK_APPROVALS = [
     id: "APR-203",
     kind: "bulk_restock",
     status: "pending",
-    requestedBy: "admin-asha-001",
+    requestedBy: "admin-vendora-001",
     createdAt: "2026-12-04T11:45:00.000Z",
     details: {
       productId: "prod-005",
@@ -414,7 +414,7 @@ export const INITIAL_MOCK_AUDIT = [
   {
     id: "AUD-902",
     timestamp: "2026-12-04T11:45:00.000Z",
-    actor: "admin-asha-001",
+    actor: "admin-vendora-001",
     role: "admin",
     action: "request_restock_approval",
     inputSummary: "JK Copier A4 Paper x50",

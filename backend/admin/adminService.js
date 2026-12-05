@@ -176,6 +176,12 @@ export async function updateProductPrice({
     status: "ok",
   });
 
+  await notifyAdmin("catalog_updated", {
+    title: `Price Updated: ${data.name}`,
+    body: `Unit price updated from ₹${Number(before.unit_price ?? 0).toFixed(2)} to ₹${Number(data.unit_price).toFixed(2)}.`,
+    link: "/dashboard",
+  });
+
   return {
     id: data.id,
     name: data.name,
@@ -247,6 +253,12 @@ export async function addProduct({
     status: "ok",
   });
 
+  await notifyAdmin("catalog_updated", {
+    title: `New Product Added: ${data.name}`,
+    body: `Price ₹${Number(data.unit_price ?? 0).toFixed(2)} · Stock ${Number(data.current_stock ?? 0)}.`,
+    link: "/dashboard",
+  });
+
   return mapAdminProduct(data);
 }
 
@@ -290,6 +302,12 @@ export async function softDeleteProduct({
       isDeleted: true,
     },
     status: "ok",
+  });
+
+  await notifyAdmin("catalog_updated", {
+    title: `Product Removed: ${data.name}`,
+    body: "Product soft-deleted from active catalog.",
+    link: "/dashboard",
   });
 
   return { id: data.id, name: data.name, isDeleted: true };
@@ -393,6 +411,12 @@ export async function restockProduct({
       newStock: Number(updated.current_stock),
     },
     status: "ok",
+  });
+
+  await notifyAdmin("catalog_updated", {
+    title: `Inventory Restocked: ${updated.name}`,
+    body: `Added +${quantity} (${prevStock} -> ${Number(updated.current_stock)} in stock).`,
+    link: "/dashboard",
   });
 
   // Clear low-stock alert tracking once restocked strictly above threshold
@@ -556,6 +580,14 @@ export async function updateAdminProduct({
       },
     },
     status: "ok",
+  });
+
+  await notifyAdmin("catalog_updated", {
+    title: priceActuallyChanged ? `Price Updated: ${mapped.name}` : `Product Updated: ${mapped.name}`,
+    body: priceActuallyChanged
+      ? `Unit price changed from ₹${oldValues.unitPrice.toFixed(2)} to ₹${mapped.unitPrice.toFixed(2)}.`
+      : "Product catalog details updated.",
+    link: "/dashboard",
   });
 
   return mapped;
@@ -852,6 +884,27 @@ export async function replyComplaint({ complaintId, message, actor = "admin" }) 
   return mapComplaintRow(updated, userMap);
 }
 
+export async function archiveComplaint({ complaintId, actor = "admin" }) {
+  const existing = await getRowById("complaints", complaintId);
+  if (!existing) {
+    throw new AppError(404, "COMPLAINT_NOT_FOUND", "Complaint not found");
+  }
+  const nowIso = new Date().toISOString();
+  await updateRowById("complaints", complaintId, { archived_at: nowIso });
+
+  await logEvent({
+    actor,
+    role: "admin",
+    action: "admin:archive_complaint",
+    source: "adminService",
+    input: { complaintId },
+    output: { archivedAt: nowIso },
+    status: "ok",
+  });
+
+  return { ok: true, id: complaintId, archivedAt: nowIso };
+}
+
 export async function listReturns({ status, userId = null, from = null, to = null } = {}) {
   const eq = {};
   if (status) eq.status = status;
@@ -860,6 +913,27 @@ export async function listReturns({ status, userId = null, from = null, to = nul
   const filtered = filterByRange(rows, { from, to, excludeArchived: true });
   const userMap = await loadCustomerNameMap(filtered);
   return filtered.map((r) => mapReturnRow(r, userMap));
+}
+
+export async function archiveReturn({ returnId, actor = "admin" }) {
+  const existing = await getRowById("returns", returnId);
+  if (!existing) {
+    throw new AppError(404, "RETURN_NOT_FOUND", "Return record not found");
+  }
+  const nowIso = new Date().toISOString();
+  await updateRowById("returns", returnId, { archived_at: nowIso });
+
+  await logEvent({
+    actor,
+    role: "admin",
+    action: "admin:archive_return",
+    source: "adminService",
+    input: { returnId },
+    output: { archivedAt: nowIso },
+    status: "ok",
+  });
+
+  return { ok: true, id: returnId, archivedAt: nowIso };
 }
 
 export async function decideApproval({
@@ -987,6 +1061,11 @@ export async function decideApproval({
       link: orderId ? `/orders/${orderId}` : "/orders",
     });
   }
+  await notifyAdmin("approval_decided", {
+    title: `${approval.kind === "cancellation" ? "Cancellation" : "Return"} ${nextStatus === "approved" ? "Approved" : "Rejected"}`,
+    body: `${orderId ? `Order ORD-${orderId.slice(0, 6).toUpperCase()} ` : ""}request marked ${nextStatus}.`,
+    link: "/approvals",
+  });
 
   const mapped = mapApprovalRow(updated);
   if (refund) mapped.refund = refund;
