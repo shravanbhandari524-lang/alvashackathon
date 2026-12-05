@@ -1,5 +1,6 @@
-// seed.js -> node ./db/seed.js          (idempotent: seeds users, 48+ categorized products + 2 soft-deleted items, 260+ multilingual aliases, and 3+ months of realistic Vendora AI business data when empty)
-//            node ./db/seed.js --reset  (clears operational & catalog data in FK-safe order while preserving real registered customer accounts & owner admin ID, then seeds everything cleanly)
+// seed.js -> node ./db/seed.js               (idempotent: seeds users, 48+ categorized products + 2 soft-deleted items, 260+ multilingual aliases, and full-year realistic Vendora AI business data when empty)
+//            node ./db/seed.js --fill-revenue (backfills only missing empty revenue months in the current & previous IST years without modifying recent orders, stock, users, or chat)
+//            node ./db/seed.js --reset        (clears operational & catalog data in FK-safe order while preserving real registered customer accounts & owner admin ID, then seeds everything cleanly)
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -11,6 +12,7 @@ import { refreshIndex } from "../tools/match.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOGS_DIR = path.resolve(__dirname, "../logs");
 const reset = process.argv.includes("--reset");
+const fillRevenue = process.argv.includes("--fill-revenue");
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -330,6 +332,284 @@ async function insertIgnoringOptionalCols(table, rows, optionalCols = []) {
   throw new Error(error.message);
 }
 
+function buildSeededOrder({
+  createdAt,
+  deliveredAt = null,
+  refundedAt = null,
+  buyer,
+  activeProds,
+  items,
+  qtys,
+  status = "delivered",
+  idx = 0,
+}) {
+  const id = crypto.randomUUID();
+  const shortHex = id.replace(/-/g, "").slice(0, 6).toUpperCase();
+  const istDayStr = toIstDateStr(createdAt);
+  const istDay = istDayStr.replace(/-/g, "");
+
+  const lockedItems = [];
+  let subtotal = 0;
+  for (let j = 0; j < items.length; j++) {
+    const prod = activeProds[items[j] % activeProds.length];
+    const qty = qtys[j] || 1;
+    const unitPrice = Number(prod.unit_price);
+    const lineTotal = Number((unitPrice * qty).toFixed(2));
+    subtotal = Number((subtotal + lineTotal).toFixed(2));
+    lockedItems.push({
+      productId: prod.id,
+      productName: prod.name,
+      unit: prod.unit,
+      quantity: qty,
+      unitPrice,
+      lineTotal,
+    });
+  }
+  const gstAmount = Number((subtotal * 0.05).toFixed(2));
+  const totalAmount = Number((subtotal + gstAmount).toFixed(2));
+
+  const isPaidLike = ["paid", "processing", "dispatched", "delivered", "refunded"].includes(status);
+  const isRefunded = status === "refunded";
+  const createdMs = new Date(createdAt).getTime();
+  const paidAt = isPaidLike ? new Date(createdMs + 35 * 60 * 1000).toISOString() : null;
+
+  const history = [];
+  if (["processing", "dispatched", "delivered"].includes(status)) {
+    history.push({
+      status: "processing",
+      at: new Date(createdMs + 2 * 3600 * 1000).toISOString(),
+      note: "Packed & invoiced at warehouse",
+      actor: PRIMARY_OWNER_ID,
+    });
+  }
+  if (["dispatched", "delivered"].includes(status)) {
+    history.push({
+      status: "dispatched",
+      at: new Date(createdMs + 5 * 3600 * 1000).toISOString(),
+      note: "Out via local tempo delivery",
+      actor: PRIMARY_OWNER_ID,
+    });
+  }
+  if (status === "delivered") {
+    history.push({
+      status: "delivered",
+      at: deliveredAt || new Date(createdMs + 22 * 3600 * 1000).toISOString(),
+      note: "Received by store",
+      actor: PRIMARY_OWNER_ID,
+    });
+  }
+
+  return {
+    id,
+    user_id: buyer.id,
+    customer_name: buyer.business_name || buyer.owner_name || "Customer",
+    status,
+    payment_status: isRefunded
+      ? "refunded"
+      : isPaidLike
+        ? "paid"
+        : status === "expired"
+          ? "expired"
+          : "pending",
+    subtotal,
+    gst_amount: gstAmount,
+    total_amount: totalAmount,
+    currency: "INR",
+    items: lockedItems,
+    razorpay_order_id: `order_seed_${shortHex}`,
+    razorpay_payment_id: isPaidLike ? `pay_seed_${shortHex}` : null,
+    invoice_number: isPaidLike ? `INV-${istDay}-${shortHex}` : null,
+    paid_at: paidAt,
+    refund_id: isRefunded ? `rfnd_seed_${shortHex}` : null,
+    refund_status: isRefunded ? "processed" : null,
+    refund_amount: isRefunded ? totalAmount : null,
+    refunded_at: isRefunded
+      ? refundedAt || new Date(createdMs + 26 * 3600 * 1000).toISOString()
+      : null,
+    stock_restored: isRefunded,
+    fulfillment_history: history,
+    created_at: createdAt,
+    _seedIdx: idx,
+  };
+}
+
+async function persistOrdersTxAndSummaries(orderRows) {
+  if (!orderRows.length) return [];
+  const cleanRows = orderRows.map(({ _seedIdx, ...rest }) => rest);
+
+  const inserted = [];
+  for (let i = 0; i < cleanRows.length; i += 100) {
+    const batch = await insertIgnoringOptionalCols(
+      "orders",
+      cleanRows.slice(i, i + 100),
+      ["fulfillment_history", "refund_id", "refund_status", "refund_amount", "refunded_at", "stock_restored"],
+    );
+    inserted.push(...batch);
+  }
+
+  const txRows = [];
+  for (const o of cleanRows) {
+    if (o.payment_status !== "paid" && o.payment_status !== "refunded") continue;
+    for (const item of o.items) {
+      txRows.push({
+        user_id: o.user_id,
+        product_id: item.productId,
+        customer_name: o.customer_name,
+        qty: item.quantity,
+        rate: item.unitPrice,
+        status: "paid",
+        payment_status: "paid",
+        order_id: o.id,
+        created_at: o.paid_at || o.created_at,
+      });
+    }
+  }
+  for (let i = 0; i < txRows.length; i += 200) {
+    await must(
+      "insert transaction batch",
+      supabase.from("transactions").insert(txRows.slice(i, i + 200)).select("id"),
+    );
+  }
+
+  const summaryBuckets = new Map();
+  for (const o of cleanRows) {
+    const day = toIstDateStr(o.created_at);
+    if (!summaryBuckets.has(day)) summaryBuckets.set(day, []);
+    summaryBuckets.get(day).push(o);
+  }
+  const summaryRows = [];
+  for (const [dateStr, dayOrders] of summaryBuckets.entries()) {
+    const paid = dayOrders.filter((o) => o.payment_status === "paid" || o.payment_status === "refunded");
+    const grossRevenue = Number(paid.reduce((s, o) => s + Number(o.total_amount), 0).toFixed(2));
+    const refunds = Number(paid.reduce((s, o) => s + Number(o.refund_amount || 0), 0).toFixed(2));
+    const netRevenue = Number((grossRevenue - refunds).toFixed(2));
+    const unitsSold = paid.reduce(
+      (s, o) => s + o.items.reduce((a, i) => a + Number(i.quantity || 0), 0),
+      0,
+    );
+    summaryRows.push({
+      date: dateStr,
+      data: {
+        date: dateStr,
+        orders: dayOrders.length,
+        ordersCount: dayOrders.length,
+        paidOrdersCount: paid.length,
+        revenue: netRevenue,
+        grossRevenue,
+        refunds,
+        netRevenue,
+        unitsSold,
+        averageOrderValue: paid.length ? Number((grossRevenue / paid.length).toFixed(2)) : 0,
+        returnRate: 0,
+        currency: "INR",
+      },
+      generated_at: new Date(`${dateStr}T21:00:00.000+05:30`).toISOString(),
+    });
+  }
+  if (summaryRows.length) {
+    const { error: sumErr } = await supabase
+      .from("daily_summaries")
+      .upsert(summaryRows, { onConflict: "date" });
+    if (sumErr && !/does not exist|schema cache/i.test(sumErr.message || "")) {
+      console.warn("[seed] daily_summaries upsert skipped:", sumErr.message);
+    } else if (!sumErr) {
+      console.log(`✅ Upserted ${summaryRows.length} daily_summaries rows`);
+    }
+  }
+  return inserted;
+}
+
+async function fillMissingRevenueMonths({ activeProds, buyersPool }) {
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  const curYear = istNow.getUTCFullYear();
+  const curMonth = istNow.getUTCMonth();
+  const startIso = new Date(`${curYear - 1}-01-01T00:00:00.000+05:30`).toISOString();
+
+  const { data: existingOrders, error: ordErr } = await supabase
+    .from("orders")
+    .select("created_at, payment_status, status")
+    .gte("created_at", startIso);
+  if (ordErr) throw new Error(ordErr.message);
+
+  const nonEmptyMonths = new Set();
+  for (const row of existingOrders || []) {
+    if (!["paid", "refunded"].includes(row.payment_status)) continue;
+    const istMonth = toIstDateStr(row.created_at).slice(0, 7);
+    nonEmptyMonths.add(istMonth);
+  }
+
+  // Monthly wholesale templates (distinct product mixes so each month feels organic)
+  const monthTemplates = [
+    { days: [5, 12, 19, 25], baskets: [[0, 16, 20], [36, 37, 38], [1, 11, 21], [5, 32, 44]], qBase: [8, 4, 3] },
+    { days: [4, 11, 18, 24], baskets: [[2, 15, 19], [34, 35, 39], [3, 12, 24], [6, 36, 43]], qBase: [6, 5, 4] },
+    { days: [6, 13, 20, 27], baskets: [[0, 7, 22], [37, 40, 42], [4, 13, 23], [11, 33, 45]], qBase: [9, 3, 4] },
+    { days: [5, 10, 17, 26], baskets: [[1, 16, 29], [36, 38, 46], [5, 14, 18], [32, 34, 44]], qBase: [7, 4, 3] },
+  ];
+
+  const gapRows = [];
+  let seq = 0;
+
+  // Fill previous year Jan–Dec so YoY comparisons show real deltas
+  for (let m = 0; m < 12; m++) {
+    const ymKey = `${curYear - 1}-${String(m + 1).padStart(2, "0")}`;
+    if (nonEmptyMonths.has(ymKey)) continue;
+    const tpl = monthTemplates[m % monthTemplates.length];
+    const scale = 0.72 + ((m % 5) * 0.08);
+    for (let k = 0; k < 3; k++) {
+      const day = String(tpl.days[k]).padStart(2, "0");
+      const dateStr = `${ymKey}-${day}`;
+      const createdAt = new Date(`${dateStr}T${10 + k * 2}:20:00.000+05:30`).toISOString();
+      const qtys = tpl.qBase.map((q) => Math.max(1, Math.round(q * scale)));
+      gapRows.push(
+        buildSeededOrder({
+          createdAt,
+          buyer: buyersPool[(seq + m + k) % buyersPool.length],
+          activeProds,
+          items: tpl.baskets[k],
+          qtys,
+          status: "delivered",
+          idx: seq++,
+        }),
+      );
+    }
+  }
+
+  // Fill current year Jan..curMonth gaps (e.g. Jan–Aug 2026)
+  for (let m = 0; m <= curMonth; m++) {
+    const ymKey = `${curYear}-${String(m + 1).padStart(2, "0")}`;
+    if (nonEmptyMonths.has(ymKey)) continue;
+    const tpl = monthTemplates[(m + 1) % monthTemplates.length];
+    const scale = 0.85 + ((m % 6) * 0.12);
+    for (let k = 0; k < tpl.days.length; k++) {
+      const day = String(tpl.days[k]).padStart(2, "0");
+      const dateStr = `${ymKey}-${day}`;
+      if (dateStr > toIstDateStr(new Date().toISOString())) continue;
+      const createdAt = new Date(`${dateStr}T${10 + k * 2}:15:00.000+05:30`).toISOString();
+      const qtys = tpl.qBase.map((q, j) => Math.max(1, Math.round((q + ((m + k + j) % 3)) * scale)));
+      gapRows.push(
+        buildSeededOrder({
+          createdAt,
+          buyer: buyersPool[(seq + m + k) % buyersPool.length],
+          activeProds,
+          items: tpl.baskets[k % tpl.baskets.length],
+          qtys,
+          status: "delivered",
+          idx: seq++,
+        }),
+      );
+    }
+  }
+
+  if (gapRows.length === 0) {
+    console.log("✅ Revenue history already covers all elapsed months cleanly (no gaps)");
+    return 0;
+  }
+
+  const inserted = await persistOrdersTxAndSummaries(gapRows);
+  console.log(`✅ Filled ${inserted.length} missing historical orders across empty revenue months`);
+  return inserted.length;
+}
+
 async function main() {
   if (reset) {
     for (const [tbl, key, excl] of [
@@ -581,111 +861,37 @@ async function main() {
       const row = schedule[idx];
       const buyer = buyersPool[idx % buyersPool.length];
       const createdAt = istTimestamp(row.daysAgo, 10 + (idx % 8), (idx * 13) % 55);
-      const id = crypto.randomUUID();
-      const shortHex = id.replace(/-/g, "").slice(0, 6).toUpperCase();
-      const istDay = toIstDateStr(createdAt).replace(/-/g, "");
-
-      const lockedItems = [];
-      let subtotal = 0;
-      for (let j = 0; j < row.items.length; j++) {
-        const prod = activeProds[row.items[j] % activeProds.length];
-        const qty = row.qtys[j] || 1;
-        const unitPrice = Number(prod.unit_price);
-        const lineTotal = Number((unitPrice * qty).toFixed(2));
-        subtotal = Number((subtotal + lineTotal).toFixed(2));
-        lockedItems.push({
-          productId: prod.id,
-          productName: prod.name,
-          unit: prod.unit,
-          quantity: qty,
-          unitPrice,
-          lineTotal,
-        });
-      }
-      const gstAmount = Number((subtotal * 0.05).toFixed(2));
-      const totalAmount = Number((subtotal + gstAmount).toFixed(2));
-
-      const isPaidLike = ["paid", "processing", "dispatched", "delivered", "refunded"].includes(row.status);
-      const isRefunded = row.status === "refunded";
-      const paidAt = isPaidLike ? istTimestamp(row.daysAgo, 11 + (idx % 7), 20) : null;
-
-      const history = [];
-      if (["processing", "dispatched", "delivered"].includes(row.status)) {
-        history.push({ status: "processing", at: istTimestamp(row.daysAgo, 13, 10), note: "Packed & invoiced at warehouse", actor: PRIMARY_OWNER_ID });
-      }
-      if (["dispatched", "delivered"].includes(row.status)) {
-        history.push({ status: "dispatched", at: istTimestamp(row.daysAgo, 16, 25), note: "Out via local tempo delivery", actor: PRIMARY_OWNER_ID });
-      }
-      if (row.status === "delivered") {
-        history.push({ status: "delivered", at: istTimestamp(Math.max(0, row.daysAgo - 1), 10, 45), note: "Received by store", actor: PRIMARY_OWNER_ID });
-      }
-
-      const orderPayload = {
-        id,
-        user_id: buyer.id,
-        customer_name: buyer.business_name || buyer.owner_name || "Customer",
+      const built = buildSeededOrder({
+        createdAt,
+        deliveredAt:
+          row.status === "delivered" ? istTimestamp(Math.max(0, row.daysAgo - 1), 10, 45) : null,
+        refundedAt:
+          row.status === "refunded" ? istTimestamp(Math.max(0, row.daysAgo - 1), 15, 0) : null,
+        buyer,
+        activeProds,
+        items: row.items,
+        qtys: row.qtys,
         status: row.status,
-        payment_status: isRefunded ? "refunded" : isPaidLike ? "paid" : row.status === "expired" ? "expired" : "pending",
-        subtotal,
-        gst_amount: gstAmount,
-        total_amount: totalAmount,
-        currency: "INR",
-        items: lockedItems,
-        razorpay_order_id: `order_seed_${shortHex}`,
-        razorpay_payment_id: isPaidLike ? `pay_seed_${shortHex}` : null,
-        invoice_number: isPaidLike ? `INV-${istDay}-${shortHex}` : null,
-        paid_at: paidAt,
-        refund_id: isRefunded ? `rfnd_seed_${shortHex}` : null,
-        refund_status: isRefunded ? "processed" : null,
-        refund_amount: isRefunded ? totalAmount : null,
-        refunded_at: isRefunded ? istTimestamp(Math.max(0, row.daysAgo - 1), 15, 0) : null,
-        stock_restored: isRefunded,
-        fulfillment_history: history,
-        created_at: createdAt,
-      };
-      orderRows.push(orderPayload);
+        idx,
+      });
+      orderRows.push(built);
 
-      if (isRefunded) {
+      if (row.status === "refunded") {
         refundedMeta.push({
-          orderId: id,
+          orderId: built.id,
           userId: buyer.id,
-          item: lockedItems[0],
-          refundId: orderPayload.refund_id,
-          refundAmount: totalAmount,
-          refundedAt: orderPayload.refunded_at,
+          item: built.items[0],
+          refundId: built.refund_id,
+          refundAmount: built.total_amount,
+          refundedAt: built.refunded_at,
           createdAt,
         });
       }
     }
 
-    const insertedOrders = await insertIgnoringOptionalCols(
-      "orders",
-      orderRows,
-      ["fulfillment_history", "refund_id", "refund_status", "refund_amount", "refunded_at", "stock_restored"],
-    );
+    const insertedOrders = await persistOrdersTxAndSummaries(orderRows);
     console.log(`✅ Inserted ${insertedOrders.length} multi-month orders (92 days back to Today IST)`);
-
-    // Matching transaction rows for paid/refunded orders
-    const txRows = [];
-    for (const o of orderRows) {
-      if (o.payment_status !== "paid" && o.payment_status !== "refunded") continue;
-      for (const item of o.items) {
-        txRows.push({
-          user_id: o.user_id,
-          product_id: item.productId,
-          customer_name: o.customer_name,
-          qty: item.quantity,
-          rate: item.unitPrice,
-          status: "paid",
-          payment_status: "paid",
-          order_id: o.id,
-          created_at: o.paid_at || o.created_at,
-        });
-      }
-    }
-    for (let i = 0; i < txRows.length; i += 200) {
-      await must("insert transaction batch", supabase.from("transactions").insert(txRows.slice(i, i + 200)).select("id"));
-    }
+    await fillMissingRevenueMonths({ activeProds, buyersPool });
 
     // 5. Realistic complaints (spanning months: old for archive/cleanup + recent open/replied)
     const deliveredOrders = orderRows.filter((o) => o.status === "delivered");
@@ -838,51 +1044,6 @@ async function main() {
     }
     console.log("✅ Seeded complaints, returns, refunds, and pending approvals");
 
-    // 7. Seed multi-month persisted daily_summaries across active dates
-    const summaryBuckets = new Map();
-    for (const o of orderRows) {
-      const day = toIstDateStr(o.created_at);
-      if (!summaryBuckets.has(day)) summaryBuckets.set(day, []);
-      summaryBuckets.get(day).push(o);
-    }
-    const summaryRows = [];
-    for (const [dateStr, dayOrders] of summaryBuckets.entries()) {
-      const paid = dayOrders.filter((o) => o.payment_status === "paid" || o.payment_status === "refunded");
-      const grossRevenue = Number(paid.reduce((s, o) => s + Number(o.total_amount), 0).toFixed(2));
-      const refunds = Number(paid.reduce((s, o) => s + Number(o.refund_amount || 0), 0).toFixed(2));
-      const netRevenue = Number((grossRevenue - refunds).toFixed(2));
-      const unitsSold = paid.reduce(
-        (s, o) => s + o.items.reduce((a, i) => a + Number(i.quantity || 0), 0),
-        0,
-      );
-      summaryRows.push({
-        date: dateStr,
-        data: {
-          date: dateStr,
-          orders: dayOrders.length,
-          ordersCount: dayOrders.length,
-          paidOrdersCount: paid.length,
-          revenue: netRevenue,
-          grossRevenue,
-          refunds,
-          netRevenue,
-          unitsSold,
-          averageOrderValue: paid.length ? Number((grossRevenue / paid.length).toFixed(2)) : 0,
-          returnRate: 0,
-          currency: "INR",
-        },
-        generated_at: new Date(`${dateStr}T21:00:00.000+05:30`).toISOString(),
-      });
-    }
-    const { error: sumErr } = await supabase
-      .from("daily_summaries")
-      .upsert(summaryRows, { onConflict: "date" });
-    if (sumErr && !/does not exist|schema cache/i.test(sumErr.message || "")) {
-      console.warn("[seed] daily_summaries upsert skipped:", sumErr.message);
-    } else if (!sumErr) {
-      console.log(`✅ Upserted ${summaryRows.length} multi-month daily_summaries rows`);
-    }
-
     // 8. Seed notifications (unread recent + older read notifications for Cleanup preview)
     const notifRows = [
       {
@@ -958,8 +1119,11 @@ async function main() {
       },
     ];
     await supabase.from("audit_events").insert(auditRows);
+  } else if (fillRevenue) {
+    const activeProds = Object.values(productByName).filter((p) => !p.is_deleted && Number(p.unit_price) > 0);
+    await fillMissingRevenueMonths({ activeProds, buyersPool });
   } else {
-    console.log(`✅ orders already present (${existingOrderCount}) — run 'npm run seed -- --reset' to rebuild multi-month dataset`);
+    console.log(`✅ orders already present (${existingOrderCount}) — run 'npm run seed -- --fill-revenue' to backfill empty months or '--reset' to rebuild dataset`);
   }
 
   refreshIndex();
