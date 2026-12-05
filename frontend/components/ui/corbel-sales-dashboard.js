@@ -1141,7 +1141,7 @@ function DashboardView({ storeName, accounts, activeAccount, onAccountChange, an
           <div className="grid grid-cols-12 gap-4 max-sm:gap-3 @[1100px]:min-h-0 @[1100px]:flex-1 @[1100px]:grid-rows-[auto_minmax(280px,1fr)]">
             <section aria-label="Key figures" className={`col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 ${isAdminView ? "@[760px]:grid-cols-4" : "@[760px]:grid-cols-3"}`}>
               {isAdminView && (
-                <KpiTile i={0} tone="sky" label="Active sales" tip="Total value of non-cancelled, uncompleted orders." value={analytics.activeSales.value} format={money} delta={analytics.activeSales.delta} more="See orders" onMore={() => onGo("orders")}>
+                <KpiTile i={0} tone="sky" label="Active sales" tip="Total value of non-cancelled, uncompleted orders. MoM delta compares against last month's open pipeline or same-day sales pace when prior orders are all delivered." value={analytics.activeSales.value} format={money} delta={analytics.activeSales.delta} more="See orders" onMore={() => onGo("orders")}>
                   <MiniBars values={analytics.activeSales.lastThreeMonths} delay={0.35} />
                 </KpiTile>
               )}

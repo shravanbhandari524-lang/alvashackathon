@@ -1019,17 +1019,22 @@ export async function listCustomers() {
   }));
 }
 
-const IST_YM_FMT = new Intl.DateTimeFormat("en-CA", {
+const IST_YMD_FMT = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Kolkata",
   year: "numeric",
   month: "2-digit",
+  day: "2-digit",
 });
 
 function getIstYearMonth(dateInput) {
   const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
   if (Number.isNaN(d.getTime())) return null;
-  const parts = IST_YM_FMT.format(d).split("-");
-  return { year: Number(parts[0]), monthIdx: Number(parts[1]) - 1 };
+  const parts = IST_YMD_FMT.format(d).split("-");
+  return {
+    year: Number(parts[0]),
+    monthIdx: Number(parts[1]) - 1,
+    day: Number(parts[2]),
+  };
 }
 
 function pctDeltaOrNull(cur, prev) {
@@ -1067,12 +1072,14 @@ export function computeDashboardAnalytics({
   userId = null,
   now = new Date(),
 } = {}) {
-  const ymNow = getIstYearMonth(now) || { year: 2026, monthIdx: 11 };
+  const ymNow = getIstYearMonth(now) || { year: 2026, monthIdx: 11, day: 1 };
   const curYear = ymNow.year;
   const curMonth = ymNow.monthIdx;
+  const curDay = Math.max(1, ymNow.day || 1);
   const prevYear = curYear - 1;
   const prevMonthYear = curMonth === 0 ? prevYear : curYear;
   const prevMonth = curMonth === 0 ? 11 : curMonth - 1;
+  const daysInPrevMonth = new Date(Date.UTC(prevMonthYear, prevMonth + 1, 0)).getUTCDate();
   const prev2MonthYear = prevMonth === 0 ? prevMonthYear - 1 : prevMonthYear;
   const prev2Month = prevMonth === 0 ? 11 : prevMonth - 1;
 
@@ -1083,6 +1090,7 @@ export function computeDashboardAnalytics({
   let activeSalesTotal = 0;
   let curMonthActiveSales = 0;
   let prevMonthActiveSales = 0;
+  let prevMonthGrossSales = 0;
   let curMonthUnits = 0;
   let prevMonthUnits = 0;
   let curMonthOrderCount = 0;
@@ -1112,6 +1120,10 @@ export function computeDashboardAnalytics({
       } else if (ym.year === prevMonthYear && ym.monthIdx === prevMonth) {
         prevMonthActiveSales += amount;
       }
+    }
+
+    if (!isCancelledOrExpired && ym.year === prevMonthYear && ym.monthIdx === prevMonth) {
+      prevMonthGrossSales += amount;
     }
 
     if (!isCancelledOrExpired && ym.year === curYear) {
@@ -1210,6 +1222,21 @@ export function computeDashboardAnalytics({
   const perfDelta =
     curPerfScore !== null && prevPerfScore !== null ? curPerfScore - prevPerfScore : null;
 
+  const activeSalesBaseline =
+    prevMonthActiveSales > 0
+      ? prevMonthActiveSales
+      : prevMonthGrossSales > 0
+        ? prevMonthGrossSales * (curDay / daysInPrevMonth)
+        : 0;
+  const activeSalesDelta = pctDeltaOrNull(
+    activeSalesBaseline > 0 && curMonthActiveSales > 0
+      ? curMonthActiveSales
+      : activeSalesBaseline > 0
+        ? activeSalesTotal
+        : curMonthActiveSales,
+    activeSalesBaseline,
+  );
+
   return {
     currency: "INR",
     scope: userId ? "customer" : "admin",
@@ -1218,7 +1245,7 @@ export function computeDashboardAnalytics({
     currentMonthIndex: curMonth,
     activeSales: {
       value: Number(activeSalesTotal.toFixed(2)),
-      delta: pctDeltaOrNull(curMonthActiveSales, prevMonthActiveSales),
+      delta: activeSalesDelta,
       lastThreeMonths: [curMonth - 2, curMonth - 1, curMonth].map((m) =>
         m >= 0 ? roundedMonthly[m] : 0,
       ),

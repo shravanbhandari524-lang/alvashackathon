@@ -363,6 +363,20 @@ test("computeDashboardAnalytics computes real MoM, YoY, active sales, units, and
   assert.equal(res.salesPerformance.delta, -29);
 });
 
+test("computeDashboardAnalytics falls back to last-month sales pace for activeSales delta when prior month orders are delivered", () => {
+  const res = computeDashboardAnalytics({
+    orders: [
+      { status: "delivered", payment_status: "paid", total_amount: 30000, created_at: "2026-11-18T10:00:00+05:30" },
+      { status: "pending_payment", payment_status: "pending", total_amount: 6000, created_at: "2026-12-03T10:00:00+05:30" },
+    ],
+    returns: [],
+    now: new Date("2026-12-05T10:00:00+05:30"),
+  });
+  // Nov pace at Dec 5 (5/30 of 30,000) = 5,000 -> Dec active (6,000) vs 5,000 = +20% (0.2)
+  assert.equal(res.activeSales.value, 6000);
+  assert.equal(res.activeSales.delta, 0.2);
+});
+
 test("V1 analytics: date range, single-day from===to, refund reduces netRevenue, and zero-sale returnRate is 0", () => {
   const single = getIstDateRange("2026-12-04", "2026-12-04");
   assert.equal(single.days, 1);
