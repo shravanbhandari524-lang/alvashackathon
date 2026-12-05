@@ -16,7 +16,10 @@
     "test:b5": "node ./scripts/testB5.js",
     "test:v1": "node ./scripts/testV1.js",
     "eval:prompts": "node ./scripts/eval-prompts.js",
-    "e2e": "node ./scripts/e2e-demo.js"
+    "e2e": "node ./scripts/e2e-demo.js",
+    "telegram:start": "node ./telegram-bot/src/index.js",
+    "telegram:lint": "node --check ./telegram-bot/src/index.js ./telegram-bot/src/config.js ./telegram-bot/src/bot.js ./telegram-bot/src/backendClient.js ./telegram-bot/src/links.js ./telegram-bot/src/format.js ./telegram-bot/scripts/smoke.mjs",
+    "telegram:smoke": "node ./telegram-bot/scripts/smoke.mjs"
   },
   "dependencies": {
     "@langchain/cohere": "^1.1.1",
@@ -29,6 +32,7 @@
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
+    "grammy": "^1.48.0",
     "helmet": "^8.3.0",
     "node-cron": "^4.6.0",
     "nodemon": "^3.1.14",

@@ -1,3 +1,6 @@
 .env
 node_modules
 logs
+telegram-bot/.env
+telegram-bot/data/
+telegram-bot/node_modules/
