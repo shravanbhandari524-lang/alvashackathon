@@ -26,6 +26,7 @@ import { aggregateSales } from "../analytics/analyticsService.js";
 import { CleanupRequestSchema } from "../admin/cleanupService.js";
 import { getRoleChatHistoryTable } from "../admin/opsStore.js";
 import { emitDbChange, subscribeDbChanges } from "../db/realtime.js";
+import { runExternal } from "../db/query.js";
 import {
   ChatSessionHistorySchema,
   ChatSessionSummarySchema,
@@ -512,4 +513,22 @@ test("emitDbChange broadcasts structured db_change events and unsubscribe stops 
   unsubscribe();
   emitDbChange({ table: "products", eventType: "INSERT", recordId: "prod-1" });
   assert.equal(received.length, 1);
+});
+
+test("runExternal preserves nested Razorpay error.description instead of Unknown error", async () => {
+  await assert.rejects(
+    () =>
+      runExternal(
+        () =>
+          Promise.reject({
+            statusCode: 400,
+            error: {
+              code: "BAD_REQUEST_ERROR",
+              description: "The payment id provided does not exist",
+            },
+          }),
+        { label: "razorpay:payments.refund", retries: 0 },
+      ),
+    /The payment id provided does not exist/,
+  );
 });

@@ -515,49 +515,61 @@ export async function refundPaidOrder({
     throw new AppError(400, "INVALID_REFUND_AMOUNT", "Invalid refund amount");
   }
 
-  const rzp = overrideRazorpay || getRazorpayClient();
+  const isSimulatedOrSeededPayment = /^pay_(seed|sim)_/i.test(
+    String(order.razorpayPaymentId || ""),
+  );
+
   let rzpRefund;
-  try {
-    rzpRefund = await runExternal(
-      () =>
-        rzp.payments.refund(order.razorpayPaymentId, {
-          amount: amountPaise,
-          notes: {
-            orderId: order.id,
-            ...(returnId ? { returnId } : {}),
-            ...(reason ? { reason: String(reason).slice(0, 200) } : {}),
-          },
-        }),
-      { label: "razorpay:payments.refund", timeoutMs: 6000, retries: 0 },
-    );
-  } catch (err) {
-    await logEvent({
-      actor,
-      role: "admin",
-      action: "payment:refund",
-      source: "razorpay",
-      input: { orderId: order.id, returnId, amountPaise },
-      output: { message: err?.error?.description || err?.message },
-      status: "error",
-    });
-    await notifyAdmin("refund_failed", {
-      title: `Refund Failed (ORD-${order.id.slice(0, 6).toUpperCase()})`,
-      body: err?.error?.description || err?.message || "Payment gateway refund failed.",
-      link: "/dashboard?tab=returns",
-    });
-    if (order.userId) {
-      await notify(order.userId, "refund_status", {
-        title: `Refund Update (ORD-${order.id.slice(0, 6).toUpperCase()})`,
-        body: "Refund could not be completed automatically; our owner is reviewing it.",
-        link: `/orders/${order.id}`,
+  if (!overrideRazorpay && isSimulatedOrSeededPayment) {
+    rzpRefund = {
+      id: `rfnd_sim_${order.id.replace(/-/g, "").slice(0, 12)}`,
+      status: "processed",
+      amount: amountPaise,
+    };
+  } else {
+    const rzp = overrideRazorpay || getRazorpayClient();
+    try {
+      rzpRefund = await runExternal(
+        () =>
+          rzp.payments.refund(order.razorpayPaymentId, {
+            amount: amountPaise,
+            notes: {
+              orderId: order.id,
+              ...(returnId ? { returnId } : {}),
+              ...(reason ? { reason: String(reason).slice(0, 200) } : {}),
+            },
+          }),
+        { label: "razorpay:payments.refund", timeoutMs: 6000, retries: 0 },
+      );
+    } catch (err) {
+      await logEvent({
+        actor,
+        role: "admin",
+        action: "payment:refund",
+        source: "razorpay",
+        input: { orderId: order.id, returnId, amountPaise },
+        output: { message: err?.error?.description || err?.message },
+        status: "error",
       });
+      await notifyAdmin("refund_failed", {
+        title: `Refund Failed (ORD-${order.id.slice(0, 6).toUpperCase()})`,
+        body: err?.error?.description || err?.message || "Payment gateway refund failed.",
+        link: "/dashboard?tab=returns",
+      });
+      if (order.userId) {
+        await notify(order.userId, "refund_status", {
+          title: `Refund Update (ORD-${order.id.slice(0, 6).toUpperCase()})`,
+          body: "Refund could not be completed automatically; our owner is reviewing it.",
+          link: `/orders/${order.id}`,
+        });
+      }
+      if (err instanceof AppError) throw err;
+      throw new AppError(
+        502,
+        "RAZORPAY_REFUND_ERROR",
+        `Could not process Razorpay refund: ${err?.error?.description || err?.message || "Payment gateway error"}`,
+      );
     }
-    if (err instanceof AppError) throw err;
-    throw new AppError(
-      502,
-      "RAZORPAY_REFUND_ERROR",
-      `Could not process Razorpay refund: ${err?.error?.description || err?.message || "Payment gateway error"}`,
-    );
   }
 
   const refundId = rzpRefund?.id || `rfnd_${Date.now()}`;

@@ -52,9 +52,14 @@ export async function runExternal(
   }
 
   if (lastErr instanceof AppError) throw lastErr;
+  const errDetail =
+    lastErr?.message ||
+    lastErr?.error?.description ||
+    lastErr?.description ||
+    "Unknown error";
   throw new AppError(
     502,
     "DEPENDENCY_ERROR",
-    `${label} failed: ${lastErr?.message || "Unknown error"}`,
+    `${label} failed: ${errDetail}`,
   );
 }

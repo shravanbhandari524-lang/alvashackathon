@@ -977,7 +977,7 @@ export async function decideApproval({
 
   if (
     decision === "approve" &&
-    (approval.kind === "cancellation" || approval.kind === "return") &&
+    approval.kind === "cancellation" &&
     orderId
   ) {
     let order = null;
@@ -992,8 +992,7 @@ export async function decideApproval({
       (order.paymentStatus === "paid" || order.paymentStatus === "refunded") &&
       order.razorpayPaymentId
     ) {
-      const shouldRestoreStock =
-        approval.kind === "cancellation" || approval.details?.isOpened === false;
+      const shouldRestoreStock = true;
       try {
         refund = await refundPaidOrder({
           orderId,
