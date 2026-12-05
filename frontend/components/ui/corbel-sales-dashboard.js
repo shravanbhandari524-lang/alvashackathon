@@ -58,6 +58,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { BorderBeam } from "@/components/ui/border-beam";
+import PoliciesSection from "@/components/admin/PoliciesSection";
 import MarkdownContent from "@/components/chat/MarkdownContent";
 import { useAuth } from "@/lib/role-context";
 import {
@@ -1604,6 +1605,7 @@ function OrderSheet({
 const SET_TABS = [
   { id: "profile", label: "Profile" },
   { id: "notifications", label: "Notifications" },
+  { id: "policies", label: "Policies" },
 ];
 const NOTIFY = [
   { id: "orders", label: "New orders", desc: "A ping for every order, online or in the shops." },
@@ -1843,6 +1845,8 @@ function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave
               </ul>
             </SetCard>
           )}
+
+          {tab === "policies" && <PoliciesSection toast={toast} />}
         </motion.div>
       </AnimatePresence>
 
