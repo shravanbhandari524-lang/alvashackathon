@@ -37,6 +37,7 @@ import {
   mockGetOrders,
   mockGetProducts,
   mockGetVapidPublicKey,
+  mockListPolicies,
   mockLoginWithPassword,
   mockMarkAllNotificationsRead,
   mockMarkNotificationRead,
@@ -56,7 +57,9 @@ import {
   mockUpdateAdminOrderStatus,
   mockUpdateAdminProduct,
   mockUpdatePassword,
+  mockUploadPolicy,
   mockVerifyPayment,
+  setMockError,
   setMockStreamFailure,
 } from "./mocks/handlers.js";
 
@@ -274,15 +277,23 @@ async function request(path, options = {}) {
     const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
 
     try {
+      const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
       const requestHeaders = await buildHeaders(
-        body !== undefined ? { "Content-Type": "application/json", ...headers } : headers,
+        body !== undefined && !isFormData
+          ? { "Content-Type": "application/json", ...headers }
+          : headers,
         tokenOverride
       );
 
       const response = await fetch(url, {
         method,
         headers: requestHeaders,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body:
+          body === undefined
+            ? undefined
+            : isFormData
+            ? body
+            : JSON.stringify(body),
         cache: "no-store",
         signal: controller.signal,
       });
@@ -1008,6 +1019,62 @@ export async function deleteAdminOrder(id) {
   });
 }
 
+function normalizePolicyRecord(row) {
+  const rawStatus = String(row?.status || "Uploaded");
+  const status = rawStatus.toLowerCase() === "uploaded" ? "Uploaded" : rawStatus;
+  return {
+    id: String(row?.id || `${row?.name || "policy"}-${row?.uploadedAt || row?.createdAt || ""}`),
+    name: String(row?.name || row?.filename || "policy"),
+    size: Number(row?.size ?? row?.bytes ?? 0),
+    uploadedAt: row?.uploadedAt || row?.createdAt || row?.created_at || row?.date || null,
+    status,
+  };
+}
+
+export async function listPolicies() {
+  const data = isMockMode()
+    ? await mockListPolicies(getApiIdentity())
+    : await request("/api/admin/policies");
+
+  if (Array.isArray(data)) {
+    return {
+      items: data.map(normalizePolicyRecord),
+      note: null,
+    };
+  }
+  const rawList = data?.policies || data?.files || data?.items || [];
+  const note =
+    typeof data?.note === "string" && data.note.trim() ? data.note.trim() : null;
+  return {
+    items: Array.isArray(rawList) ? rawList.map(normalizePolicyRecord) : [],
+    note,
+  };
+}
+
+export async function uploadPolicy(file) {
+  let data;
+  if (isMockMode()) {
+    data = await mockUploadPolicy(file, getApiIdentity());
+  } else {
+    const formData = new FormData();
+    formData.append("file", file);
+    data = await request("/api/admin/policies", {
+      method: "POST",
+      body: formData,
+      timeoutMs: 15000,
+      totalTimeoutMs: 20000,
+      maxRetries: 0,
+    });
+  }
+  const rawRecord = data?.file || data?.policy || data?.item || data;
+  const note =
+    typeof data?.note === "string" && data.note.trim() ? data.note.trim() : null;
+  return {
+    item: normalizePolicyRecord(rawRecord),
+    note,
+  };
+}
+
 function openEventStream(path, { onEvent, onNotification, onDbChange, onError, onOpen, reconnectMs = 2500 } = {}) {
   const baseUrl = getBaseUrl();
   if (!baseUrl) {
@@ -1159,4 +1226,4 @@ export function subscribeAdminEvents({ onEvent, onNotification, onDbChange, onEr
   });
 }
 
-export { ApiError, toErrorInfo, setMockStreamFailure, isMockStreamFailure };
+export { ApiError, toErrorInfo, setMockError, setMockStreamFailure, isMockStreamFailure };

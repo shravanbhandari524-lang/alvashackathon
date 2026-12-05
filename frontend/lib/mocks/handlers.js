@@ -53,6 +53,7 @@ const state = {
   ],
   pushSubscriptions: [],
   summaryHistory: [],
+  policies: [],
   adminChatHistory: {},
   customerChatHistory: {},
   forcedError: null,
@@ -1624,5 +1625,51 @@ export function mockSubscribeAdminEvents({ onEvent, onError, onOpen }, identity)
   return () => {
     closed = true;
     clearInterval(timer);
+  };
+}
+
+const POLICY_EXT_RE = /\.(pdf|txt|md)$/i;
+const MAX_POLICY_BYTES = 5 * 1024 * 1024;
+
+export async function mockListPolicies(identity) {
+  await delay(120);
+  assertAdmin(identity);
+  maybeThrowForcedError();
+  return {
+    policies: clone(state.policies),
+    note: null,
+  };
+}
+
+export async function mockUploadPolicy(file, identity) {
+  await delay(220);
+  assertAdmin(identity);
+  maybeThrowForcedError();
+  if (!file || !file.name) {
+    throw new ApiError("VALIDATION_ERROR", "Please select a policy file to upload.", 400);
+  }
+  if (!POLICY_EXT_RE.test(file.name)) {
+    throw new ApiError("VALIDATION_ERROR", "Only .pdf, .txt, or .md policy files are supported.", 400);
+  }
+  if (Number(file.size || 0) > MAX_POLICY_BYTES) {
+    throw new ApiError("VALIDATION_ERROR", "Policy file exceeds the 5 MB limit.", 400);
+  }
+  const record = {
+    id: `pol-mock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: file.name,
+    size: Number(file.size || 0),
+    uploadedAt: new Date().toISOString(),
+    status: "Uploaded",
+  };
+  state.policies.unshift(record);
+  recordMockAudit(
+    identity,
+    "admin:upload_policy",
+    file.name,
+    `Uploaded sample policy (${record.size} bytes)`
+  );
+  return {
+    file: clone(record),
+    note: null,
   };
 }
