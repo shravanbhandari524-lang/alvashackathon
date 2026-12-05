@@ -202,6 +202,7 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 - `GET /api/admin/events/stream` → Server-Sent Events of live audit & admin notification events
 
 **Contract changelog**
+- 2026-12-05 (Proposed Policies API): proposed, not implemented: POST and GET /api/admin/policies
 - 2026-12-05 (Notifications Delete-on-Read & Order/Support Cleanup Actions): Updated `POST /api/notifications/:id/read` (and `DELETE /api/notifications/:id`) to delete that single notification, and `POST /api/notifications/read-all` (and `DELETE /api/notifications`) to delete all notifications for that user; added `DELETE /api/admin/orders/:id` (deletes `cancelled`, archives `paid` per AGENTS.md financial safety rules), `POST /api/admin/orders/:id/simulate-payment`, `DELETE /api/admin/complaints/:id`, and `DELETE /api/admin/returns/:id`.
 - 2026-12-05 (Live Real-Time Push Notifications): Added user-scoped SSE `GET /api/notifications/stream`, expanded `notify`/`notifyAdmin` triggers across order creation, status updates, auto/escalated cancellations & returns, complaints, catalog/price/restock updates, and approvals, plus `"ting"` Web Audio chime and live dashboard refresh.
 - 2026-12-05 (Split Role Chat History): Added `GET /api/chat/sessions` and `GET /api/chat/sessions/:sessionId` backed by separate role tables (`admin_chat_history` and `customer_chat_history` + `chat_sessions`/`ops_fallback.json` dual-write fallback) and chat history selectors on `/chat` and `/dashboard` `ChatView`.
