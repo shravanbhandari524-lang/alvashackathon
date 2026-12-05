@@ -27,6 +27,7 @@ import { CleanupRequestSchema } from "../admin/cleanupService.js";
 import { getRoleChatHistoryTable } from "../admin/opsStore.js";
 import { emitDbChange, subscribeDbChanges } from "../db/realtime.js";
 import { runExternal } from "../db/query.js";
+import { parseMultipartSingleFile } from "../rag/policyUploadService.js";
 import {
   ChatSessionHistorySchema,
   ChatSessionSummarySchema,
@@ -531,4 +532,22 @@ test("runExternal preserves nested Razorpay error.description instead of Unknown
       ),
     /The payment id provided does not exist/,
   );
+});
+
+test("parseMultipartSingleFile extracts uploaded .txt file and chunkPolicyMarkdown chunks plain text", () => {
+  const boundary = "----TestBoundary123";
+  const content = "Orders can be returned within 7 days if damaged.\n\nRefunds take 3-5 business days.";
+  const body = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="custom-return.txt"\r\nContent-Type: text/plain\r\n\r\n${content}\r\n--${boundary}--\r\n`,
+    "utf8",
+  );
+  const parsed = parseMultipartSingleFile(body, `multipart/form-data; boundary=${boundary}`, "file");
+  assert.equal(parsed.filename, "custom-return.txt");
+  assert.equal(parsed.buffer.toString("utf8"), content);
+
+  const chunks = chunkPolicyMarkdown(parsed.filename, parsed.buffer.toString("utf8"));
+  assert.equal(chunks.length, 1);
+  assert.equal(chunks[0].doc, "custom-return");
+  assert.equal(chunks[0].section, "Overview");
+  assert.ok(chunks[0].content.includes("Orders can be returned within 7 days"));
 });

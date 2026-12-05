@@ -11,31 +11,58 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const POLICIES_DIR = path.resolve(__dirname, "../data/policies");
 
 /**
- * Split a policy markdown document into section chunks for hybrid retrieval.
+ * Split a policy markdown, text, or extracted PDF document into section chunks
+ * for hybrid retrieval.
  */
 export function chunkPolicyMarkdown(filename, markdown) {
-  const docName = filename.replace(/\.md$/i, "");
+  const docName = String(filename || "policy").replace(/\.(md|txt|pdf)$/i, "");
   const lines = String(markdown || "").split(/\r?\n/);
 
   let docTitle = docName;
   let currentSection = "Overview";
   let buffer = [];
   const chunks = [];
+  let sawSubheading = false;
 
-  const flush = () => {
-    const content = buffer.join("\n").trim();
-    if (!content) return;
-    const slug = `${docName}::${currentSection}`
+  const pushChunk = (sectionLabel, content) => {
+    const cleanContent = String(content || "").trim();
+    if (!cleanContent) return;
+    const slug = `${docName}::${sectionLabel}`
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
     chunks.push({
       chunk_key: slug,
       doc: docName,
-      section: currentSection,
-      content: `${docTitle} — ${currentSection}\n${content}`,
+      section: sectionLabel,
+      content: `${docTitle} — ${sectionLabel}\n${cleanContent}`,
     });
+  };
+
+  const flush = () => {
+    const content = buffer.join("\n").trim();
     buffer = [];
+    if (!content) return;
+
+    if (!sawSubheading && content.length > 1600) {
+      const paragraphs = content.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+      let partIdx = 1;
+      let partBuf = "";
+      for (const para of paragraphs) {
+        if (partBuf && partBuf.length + para.length + 2 > 1400) {
+          pushChunk(`Part ${partIdx++}`, partBuf);
+          partBuf = para;
+        } else {
+          partBuf = partBuf ? `${partBuf}\n\n${para}` : para;
+        }
+      }
+      if (partBuf) {
+        pushChunk(partIdx === 1 ? currentSection : `Part ${partIdx}`, partBuf);
+      }
+      return;
+    }
+
+    pushChunk(currentSection, content);
   };
 
   for (const line of lines) {
@@ -45,6 +72,7 @@ export function chunkPolicyMarkdown(filename, markdown) {
     }
     if (line.startsWith("## ")) {
       flush();
+      sawSubheading = true;
       currentSection = line.slice(3).trim() || "Section";
       continue;
     }
@@ -57,7 +85,7 @@ export function chunkPolicyMarkdown(filename, markdown) {
 
 export async function loadPolicyChunks() {
   const files = (await fs.readdir(POLICIES_DIR))
-    .filter((f) => f.endsWith(".md"))
+    .filter((f) => /\.(md|txt)$/i.test(f))
     .sort();
 
   const all = [];
@@ -69,13 +97,11 @@ export async function loadPolicyChunks() {
 }
 
 /**
- * Read, chunk, embed, and upsert all policy documents into Supabase policy_chunks.
- * Safe to re-run (upserts by chunk_key).
+ * Embed and upsert a set of policy chunks into Supabase policy_chunks.
  */
-export async function ingestPolicies() {
-  const chunks = await loadPolicyChunks();
-  if (chunks.length === 0) {
-    throw new AppError(400, "NO_POLICIES", "No policy markdown files found");
+export async function ingestPolicyChunks(chunks, { actor = "system", replaceDoc = null } = {}) {
+  if (!Array.isArray(chunks) || chunks.length === 0) {
+    throw new AppError(400, "NO_POLICIES", "No policy chunks to ingest");
   }
 
   const vectors = await embedTexts(
@@ -92,6 +118,13 @@ export async function ingestPolicies() {
     embedding: vectors[idx],
     updated_at: now,
   }));
+
+  if (replaceDoc) {
+    await runExternal(
+      () => supabase.from("policy_chunks").delete().eq("doc", replaceDoc),
+      { label: "supabase:policy_delete_doc" },
+    );
+  }
 
   const { data, error } = await runExternal(
     () =>
@@ -122,16 +155,28 @@ export async function ingestPolicies() {
   }
 
   await logEvent({
-    actor: "system",
-    role: "system",
+    actor,
+    role: actor === "system" ? "system" : "admin",
     action: "rag:ingest",
     source: "rag",
-    input: { chunkCount: chunks.length },
+    input: { chunkCount: chunks.length, doc: replaceDoc || "all" },
     output: { upserted: data?.length ?? rows.length },
     status: "ok",
   });
 
   return { count: data?.length ?? rows.length, chunks: data || [] };
+}
+
+/**
+ * Read, chunk, embed, and upsert all policy documents into Supabase policy_chunks.
+ * Safe to re-run (upserts by chunk_key).
+ */
+export async function ingestPolicies() {
+  const chunks = await loadPolicyChunks();
+  if (chunks.length === 0) {
+    throw new AppError(400, "NO_POLICIES", "No policy files found");
+  }
+  return ingestPolicyChunks(chunks, { actor: "system" });
 }
 
 const isCli =

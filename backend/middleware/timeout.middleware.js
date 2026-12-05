@@ -7,6 +7,11 @@ export function requestTimeout(timeoutMs = env.requestTimeoutMs) {
       return next();
     }
 
+    const effectiveTimeoutMs =
+      req.method === "POST" && req.path === "/api/admin/policies"
+        ? Math.max(timeoutMs, 25000)
+        : timeoutMs;
+
     const timer = setTimeout(() => {
       if (!res.headersSent) {
         res.status(504).json({
@@ -16,7 +21,7 @@ export function requestTimeout(timeoutMs = env.requestTimeoutMs) {
           },
         });
       }
-    }, timeoutMs);
+    }, effectiveTimeoutMs);
 
     const clear = () => clearTimeout(timer);
     res.on("finish", clear);

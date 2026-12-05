@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { z } from "zod";
 import {
   addProduct,
@@ -46,6 +46,10 @@ import {
   updateOrderFulfillmentStatus,
 } from "../orders/orderService.js";
 import { simulateOrderPayment } from "../payments/razorpayService.js";
+import {
+  listUploadedPolicies,
+  uploadAndIngestPolicy,
+} from "../rag/policyUploadService.js";
 
 const adminRouter = Router();
 
@@ -526,6 +530,32 @@ adminRouter.delete("/orders/:id", async (req, res, next) => {
     return next(err);
   }
 });
+
+adminRouter.get("/policies", async (_req, res, next) => {
+  try {
+    const result = await listUploadedPolicies();
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+adminRouter.post(
+  "/policies",
+  express.raw({ type: "multipart/form-data", limit: "6mb" }),
+  async (req, res, next) => {
+    try {
+      const result = await uploadAndIngestPolicy({
+        rawBody: req.body,
+        contentType: req.headers["content-type"],
+        actor: req.auth.userId || "admin",
+      });
+      return res.status(201).json(result);
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
 
 adminRouter.get("/metrics", async (_req, res, next) => {
   try {

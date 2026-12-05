@@ -198,11 +198,12 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 - `GET /api/admin/analytics?from=&to=&groupBy=day` → IST sales analytics, net revenue, return rates, top/most-returned products & daily series
 - `POST /api/admin/cleanup/preview` body `{ target, olderThanDays }`, `POST /api/admin/cleanup/run` body `{ target, olderThanDays, confirmed: true }` → whitelisted retention cleanup (minimum 7 days, never deletes paid/refunded orders)
 - `GET /api/admin/metrics` → tasks handled, average agent time vs manual baseline
+- `GET /api/admin/policies`, `POST /api/admin/policies` (`multipart/form-data`, field `"file"`, `.pdf`/`.txt`/`.md` max 5 MB) → list and upload/ingest custom policy documents into `policy_chunks`
 - `GET /api/admin/audit?limit=&from=&to=` → recent audit events (with optional IST range)
 - `GET /api/admin/events/stream` → Server-Sent Events of live audit & admin notification events
 
 **Contract changelog**
-- 2026-12-05 (Proposed Policies API): proposed, not implemented: POST and GET /api/admin/policies
+- 2026-12-05 (Policies Upload & RAG Ingestion): Implemented `GET /api/admin/policies` and `POST /api/admin/policies` (`multipart/form-data` `"file"`, `.pdf`/`.txt`/`.md` max 5 MB) for uploading, chunking, embedding, and upserting custom policies into `policy_chunks`.
 - 2026-12-05 (Notifications Delete-on-Read & Order/Support Cleanup Actions): Updated `POST /api/notifications/:id/read` (and `DELETE /api/notifications/:id`) to delete that single notification, and `POST /api/notifications/read-all` (and `DELETE /api/notifications`) to delete all notifications for that user; added `DELETE /api/admin/orders/:id` (deletes `cancelled`, archives `paid` per AGENTS.md financial safety rules), `POST /api/admin/orders/:id/simulate-payment`, `DELETE /api/admin/complaints/:id`, and `DELETE /api/admin/returns/:id`.
 - 2026-12-05 (Live Real-Time Push Notifications): Added user-scoped SSE `GET /api/notifications/stream`, expanded `notify`/`notifyAdmin` triggers across order creation, status updates, auto/escalated cancellations & returns, complaints, catalog/price/restock updates, and approvals, plus `"ting"` Web Audio chime and live dashboard refresh.
 - 2026-12-05 (Split Role Chat History): Added `GET /api/chat/sessions` and `GET /api/chat/sessions/:sessionId` backed by separate role tables (`admin_chat_history` and `customer_chat_history` + `chat_sessions`/`ops_fallback.json` dual-write fallback) and chat history selectors on `/chat` and `/dashboard` `ChatView`.
