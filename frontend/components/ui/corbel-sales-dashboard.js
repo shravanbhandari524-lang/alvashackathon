@@ -37,6 +37,8 @@ import {
   LogOut,
   MessageSquare,
   MessageSquareWarning,
+  Mic,
+  MicOff,
   Moon,
   MoreHorizontal,
   Package,
@@ -55,6 +57,7 @@ import { useRouter } from "next/navigation";
 import { BorderBeam } from "@/components/ui/border-beam";
 import MarkdownContent from "@/components/chat/MarkdownContent";
 import { useAuth } from "@/lib/role-context";
+import { SPEECH_LANGUAGES, useSpeechToText } from "@/lib/useSpeechToText";
 import {
   createAdminProduct,
   decideApproval,
@@ -2301,6 +2304,9 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
   const [sending, setSending] = useState(false);
   const [chatErr, setChatErr] = useState(null);
   const [isScrolledUp, setIsScrolledUp] = useState(false);
+  const speech = useSpeechToText({
+    onTranscript: (text) => setDraft(text),
+  });
 
   const scrollRef = useRef(null);
   const listRef = useRef(null);
@@ -2360,6 +2366,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
   const sendMessage = async (raw) => {
     const text = raw.trim();
     if (!text || sending) return;
+    speech.cancelListening();
     msgSeq.current += 1;
     const uid = `u-${msgSeq.current}`;
     forceScrollRef.current = true;
@@ -2581,7 +2588,10 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
                   id="cb-chat-input"
                   rows={2}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => {
+                    speech.clearError();
+                    setDraft(e.target.value);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent?.isComposing) {
                       e.preventDefault();
@@ -2593,15 +2603,73 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
                   className="cb-scroll min-h-[44px] max-h-[136px] w-full resize-none bg-transparent px-1 py-0.5 text-[13.5px] leading-[1.45] text-[var(--cb-text)] outline-none placeholder:text-[var(--cb-faint)] disabled:opacity-60"
                 />
 
-                <div className="flex items-center justify-end pt-0.5">
-                  <button
-                    type="submit"
-                    disabled={sending || !draft.trim()}
-                    aria-label={sending ? "Sending message" : "Send message"}
-                    className="grid h-8 w-8 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-[var(--cb-on-pill)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
-                  >
-                    <ArrowUp size={15} aria-hidden="true" className={sending ? "animate-pulse" : ""} />
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  {speech.error ? (
+                    <span role="alert" className="text-[11px] font-semibold text-[var(--cb-down)]">{speech.error}</span>
+                  ) : speech.listening ? (
+                    <span role="status" className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--cb-down)]">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--cb-down)]" aria-hidden="true" />
+                      Listening ({speech.lang})… tap mic to stop
+                    </span>
+                  ) : (
+                    <span className="cb-faint text-[11px]">Voice or text</span>
+                  )}
+
+                  <div className="ml-auto flex items-center gap-1.5">
+                    {speech.supported ? (
+                      <select
+                        aria-label="Voice input language"
+                        value={speech.lang}
+                        disabled={sending}
+                        onChange={(e) => {
+                          if (speech.listening) speech.stopListening();
+                          speech.setLang(e.target.value);
+                        }}
+                        className="h-8 rounded-full bg-[var(--cb-well)] px-2 text-[11px] font-semibold text-[var(--cb-muted)] shadow-[inset_0_0_0_1px_var(--cb-line)] outline-none disabled:opacity-50"
+                      >
+                        {SPEECH_LANGUAGES.map((opt) => (
+                          <option key={opt.code} value={opt.code}>{opt.label}</option>
+                        ))}
+                      </select>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      disabled={sending || !speech.supported}
+                      onClick={() => speech.toggleListening(draft)}
+                      aria-pressed={speech.listening}
+                      aria-label={
+                        !speech.supported
+                          ? "Voice input unavailable in this browser"
+                          : speech.listening
+                          ? "Stop voice input"
+                          : "Start voice input"
+                      }
+                      title={
+                        !speech.supported
+                          ? "Voice input uses Chrome Web Speech API (try Chrome, Edge, or Safari)"
+                          : speech.listening
+                          ? "Stop voice input"
+                          : "Speak your message"
+                      }
+                      className={`grid h-8 w-8 flex-none place-items-center rounded-full shadow-[inset_0_0_0_1px_var(--cb-line)] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                        speech.listening
+                          ? "bg-[var(--cb-down-soft)] text-[var(--cb-down)]"
+                          : "bg-[var(--cb-well)] text-[var(--cb-muted)] hover:text-[var(--cb-text)]"
+                      }`}
+                    >
+                      {speech.listening ? <MicOff size={15} aria-hidden="true" /> : <Mic size={15} aria-hidden="true" />}
+                    </button>
+
+                    <button
+                      type="submit"
+                      disabled={sending || !draft.trim()}
+                      aria-label={sending ? "Sending message" : "Send message"}
+                      className="grid h-8 w-8 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-[var(--cb-on-pill)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <ArrowUp size={15} aria-hidden="true" className={sending ? "animate-pulse" : ""} />
+                    </button>
+                  </div>
                 </div>
               </div>
             </form>
