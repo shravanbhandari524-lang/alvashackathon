@@ -13,7 +13,7 @@ const ADMIN_ROUTES = ["/dashboard", "/corbel-demo", "/approvals", "/audit"];
 
 const NAV_BY_ROLE = {
   customer: [
-    { href: "/chat", label: "Copilot Chat" },
+    { href: "/chat", label: "Vendora AI" },
   ],
   admin: [
     { href: "/dashboard", label: "Dashboard" },
@@ -92,7 +92,7 @@ function AppShellInner({ children }) {
 
   async function handleSignOut() {
     await signOut();
-    router.replace("/login");
+    window.location.replace("/landing/index.html");
   }
 
   let content = children;
@@ -173,7 +173,7 @@ function AppShellInner({ children }) {
               href={status === "authenticated" ? (role === "admin" ? "/dashboard" : "/chat") : "/"}
               className="text-base font-semibold text-slate-900"
             >
-              Vendora Assistant · Asha Traders
+              Vendora AI
             </Link>
 
             {status === "authenticated" ? (

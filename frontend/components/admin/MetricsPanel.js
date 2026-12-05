@@ -7,7 +7,7 @@ export default function MetricsPanel({ metrics }) {
     return (
       <Empty
         title="No efficiency metrics available"
-        description="Copilot task metrics were not returned by the server."
+        description="Vendora AI task metrics were not returned by the server."
       />
     );
   }
@@ -62,7 +62,7 @@ export default function MetricsPanel({ metrics }) {
           id="metrics-panel-heading"
           className="text-lg font-semibold tracking-tight text-on-surface"
         >
-          Copilot Efficiency
+          Vendora AI Efficiency
         </h2>
         <p className="mt-0.5 text-xs text-on-surface-variant">
           Measured agent handling time compared against manual baseline

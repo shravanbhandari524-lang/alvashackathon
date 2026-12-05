@@ -232,7 +232,7 @@ export function useCheckout({ onSuccess } = {}) {
           key: paymentOrder.keyId,
           amount: String(paymentOrder.amount),
           currency: paymentOrder.currency || "INR",
-          name: "Asha Traders",
+          name: "Vendora AI",
           description: `Order ${orderId}`,
           order_id: paymentOrder.razorpayOrderId,
           handler: async (rzpResponse) => {

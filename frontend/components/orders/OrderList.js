@@ -50,7 +50,7 @@ export default function OrderList({
       ) : orders.length === 0 ? (
         <Empty
           title="No orders found"
-          description="Orders placed through the Operations Copilot chat will appear here."
+          description="Orders placed through Vendora AI will appear here."
         />
       ) : (
         <section aria-label="Customer Orders" className="space-y-4">

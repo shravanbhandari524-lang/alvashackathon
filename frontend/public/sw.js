@@ -1,7 +1,7 @@
 self.addEventListener("push", (event) => {
   let payload = {
-    title: "Vendora Assistant",
-    body: "You have a new update from Asha Traders.",
+    title: "Vendora AI",
+    body: "You have a new update from Vendora AI.",
     link: "/",
   };
   try {

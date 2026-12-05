@@ -27,8 +27,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata = {
-  title: "Vendora Assistant — Asha Traders",
-  description: "Vendora Assistant — AI Operations Copilot for Indian Micro and Small Businesses",
+  title: "Vendora AI",
+  description: "Vendora AI — AI Operations Copilot for Indian Micro and Small Businesses",
 };
 
 export default function RootLayout({ children }) {

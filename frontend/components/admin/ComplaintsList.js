@@ -38,7 +38,7 @@ export default function ComplaintsList({
     return (
       <Empty
         title="No customer complaints"
-        description="Customer complaints submitted through the copilot will appear here."
+        description="Customer complaints submitted through Vendora AI will appear here."
       />
     );
   }

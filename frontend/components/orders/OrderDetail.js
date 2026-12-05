@@ -175,7 +175,7 @@ export default function OrderDetail({
               href="/chat"
               className="font-medium text-on-surface hover:underline"
             >
-              Ask Copilot Chat
+              Ask Vendora AI
             </Link>
           </div>
         </div>

@@ -74,7 +74,7 @@ export default function AuditPage() {
             />
           </div>
           <p className="text-sm text-on-surface-variant">
-            Real-time operational event stream &amp; copilot action log
+            Real-time operational event stream &amp; Vendora AI action log
           </p>
         </div>
 

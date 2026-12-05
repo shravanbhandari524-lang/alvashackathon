@@ -203,20 +203,20 @@ function SupportContent() {
       <section className="flex flex-col justify-between gap-4 rounded-xl border border-primary/25 bg-secondary-container/45 p-5 sm:flex-row sm:items-center">
         <div>
           <span className="inline-flex rounded-full bg-primary-container px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-on-primary">
-            Recommended · AI Copilot
+            Recommended · Vendora AI
           </span>
           <h1 className="mt-1.5 text-xl font-semibold tracking-tight text-on-surface">
             Complaints, Returns &amp; Cancellations
           </h1>
           <p className="mt-0.5 text-sm text-on-surface-variant">
-            Use Copilot Chat for instant policy checks and guided resolution, or submit requests manually below.
+            Use Vendora AI for instant policy checks and guided resolution, or submit requests manually below.
           </p>
         </div>
         <Link
           href="/chat"
           className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg bg-primary-container px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary"
         >
-          Open Copilot Chat →
+          Open Vendora AI →
         </Link>
       </section>
 
@@ -254,7 +254,7 @@ function SupportContent() {
               <div className="mt-4">
                 <Empty
                   title="No orders yet"
-                  description="Place an order in Copilot Chat or Catalog before filing an order complaint, return, or cancellation."
+                  description="Place an order in Vendora AI or Catalog before filing an order complaint, return, or cancellation."
                 />
               </div>
             ) : (

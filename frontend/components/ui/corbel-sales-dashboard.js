@@ -35,7 +35,6 @@ import {
   Info,
   LayoutGrid,
   LogOut,
-  Mail,
   MessageSquare,
   MessageSquareWarning,
   Moon,
@@ -47,7 +46,6 @@ import {
   Search,
   Settings,
   ShoppingCart,
-  Store,
   Sun,
   Trash2,
   TriangleAlert,
@@ -1453,29 +1451,21 @@ function OrderSheet({ order, isAdmin, onClose, onAdvanceStatus, onDownloadInvoic
 
 /* =========================================================================
    Settings: the template's own page. Profile with Appearance (theme and the
-   four palettes, applied at once), Store, Notifications and Team. Profile,
-   Store and Notifications edit a draft; a save bar rises with Save and
-   Discard. Appearance and Team act straight away.
+   four palettes, applied at once) and Notifications. Profile and
+   Notifications edit a draft; a save bar rises with Save and Discard.
+   Appearance acts straight away.
    ========================================================================= */
 const SET_TABS = [
   { id: "profile", label: "Profile" },
-  { id: "store", label: "Store" },
   { id: "notifications", label: "Notifications" },
-  { id: "team", label: "Team" },
 ];
 const NOTIFY = [
   { id: "orders", label: "New orders", desc: "A ping for every order, online or in the shops." },
   { id: "stock", label: "Low stock", desc: "When a product falls below its reorder point." },
   { id: "messages", label: "Customer messages", desc: "New chats, emails and Instagram messages." },
   { id: "weekly", label: "Weekly report", desc: "Sales, top products and visits, every Monday at 8 AM." },
-  { id: "marketing", label: "Product news", desc: "New Corbel features and tips, about once a month." },
+  { id: "marketing", label: "Product news", desc: "New Vendora AI features and tips, about once a month." },
 ];
-const ZONES = [
-  ["Asia/Kolkata", "India Standard Time (IST)"],
-  ["America/New_York", "Eastern time, New York"],
-  ["Europe/London", "United Kingdom, London"],
-];
-const ROLES = ["Admin", "Store manager", "Marketing", "Fulfilment", "Support", "Viewer"];
 /** The palettes on offer; each swatch shows its four tile colours. */
 const PALETTE_OPTS = [
   { id: "mono", label: "Mono", sw: ["#121212", "#ffffff", "#e2e2de", "#a6a6a1"] },
@@ -1605,70 +1595,44 @@ function PalettePicker({ value, onChange }) {
 
 const INPUT = "cb-input";
 
-function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave, toast, team }) {
+function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave, toast }) {
   const [tab, setTab] = useState("profile");
   const seed = useCallback(() => ({
-    name: owner, email: "owner@ashatraders.in", store, currency: "INR", timezone: "Asia/Kolkata",
+    name: owner,
+    email: "owner@ashatraders.in",
     notify: { orders: true, stock: true, messages: true, weekly: true, marketing: false },
-    shops: {
-      main: { street: "118 Main Market", city: "Mumbai, MH 400001", hours: "Mon–Sat, 10 AM – 7 PM" },
-      harbor: { street: "42 Wholesale Bazaar", city: "Pune, MH 411002", hours: "Mon–Sat, 10 AM – 6 PM" },
-    },
-  }), [owner, store]);
+  }), [owner]);
   const [saved, setSaved] = useState(seed);
   const [draft, setDraft] = useState(seed);
   const [errs, setErrs] = useState({});
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const set = (k, v) => setDraft((d) => ({ ...d, [k]: v }));
-  const setShop = (k, f, v) => setDraft((d) => ({ ...d, shops: { ...d.shops, [k]: { ...d.shops[k], [f]: v } } }));
 
   const save = () => {
     const e = {};
     if (!EMAIL_RE.test(draft.email.trim())) e.email = "Enter an email like name@shop.com";
-    if (!draft.store.trim()) e.store = "Your store needs a name";
     setErrs(e);
-    if (e.email || e.store) {
-      const go = e.email ? "profile" : "store";
-      setTab(go);
+    if (e.email) {
+      setTab("profile");
       toast("Check the highlighted field");
-      window.setTimeout(() => document.getElementById(e.email ? "cb-set-email" : "cb-set-store")?.focus(), 80);
+      window.setTimeout(() => document.getElementById("cb-set-email")?.focus(), 80);
       return;
     }
-    const next = { ...draft, name: draft.name.trim() || saved.name, email: draft.email.trim(), store: draft.store.trim() };
+    const next = { ...draft, name: draft.name.trim() || saved.name, email: draft.email.trim() };
     setSaved(next);
     setDraft(next);
-    onSave({ name: next.name, store: next.store });
+    onSave({ name: next.name });
     toast("Settings saved");
   };
   const discard = () => { setDraft(saved); setErrs({}); toast("Changes discarded"); };
 
-  /* team: acts at once */
-  const [mates, setMates] = useState(() => [
-    { name: owner, email: "mara@corbelsupply.co", role: "Owner", hue: 206 },
-    ...team.slice(1).map((m, i) => ({ name: m.name, email: `${m.name.split(" ")[0]?.toLowerCase() ?? "team"}@corbelsupply.co`, role: ROLES[[1, 2, 3, 4][i] ?? 5] ?? "Viewer", hue: m.hue })),
-  ]);
-  /* a new name or store from outside (the props) resets both copies */
-  const [prevSync, setPrevSync] = useState({ owner, store });
-  if (prevSync.owner !== owner || prevSync.store !== store) {
-    setPrevSync({ owner, store });
-    setSaved((s) => ({ ...s, name: owner, store }));
-    setDraft((d) => ({ ...d, name: owner, store }));
-    setMates((ms) => ms.map((m, i) => (i === 0 ? { ...m, name: owner } : m)));
+  /* a new name from outside (the props) resets both copies */
+  const [prevOwner, setPrevOwner] = useState(owner);
+  if (prevOwner !== owner) {
+    setPrevOwner(owner);
+    setSaved((s) => ({ ...s, name: owner }));
+    setDraft((d) => ({ ...d, name: owner }));
   }
-  const [invite, setInvite] = useState({ email: "", role: "Support" });
-  const [invErr, setInvErr] = useState(null);
-  const SEATS = 10;
-  const sendInvite = (e) => {
-    e.preventDefault();
-    const v = invite.email.trim().toLowerCase();
-    const msg = !EMAIL_RE.test(v) ? "Enter an email like name@shop.com" : mates.some((m) => m.email.toLowerCase() === v) ? "That person is already on the team" : mates.length >= SEATS ? `Your plan has ${SEATS} seats` : null;
-    setInvErr(msg);
-    if (msg) return;
-    setMates((ms) => [...ms, { name: v, email: v, role: invite.role, hue: 40 + ms.length * 47, pending: true }]);
-    setInvite({ email: "", role: "Support" });
-    toast(`Invite sent to ${v}`);
-  };
-  const pending = mates.filter((m) => m.pending).length;
 
   return (
     <div className="grid gap-4 pb-2">
@@ -1691,7 +1655,7 @@ function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave
               <SetCard i={0} title="Your profile" sub="How you appear to your team and on order notes.">
                 <div className="flex items-center gap-3.5">
                   <Avatar m={{ initials: initialsOf(draft.name) || "MR", name: draft.name, hue: 206 }} size={56} />
-                  <span className="grid min-w-0"><b className="truncate text-[16px] font-semibold">{draft.name || " "}</b><small className="cb-faint text-[12.5px]">Owner · {saved.store}</small></span>
+                  <span className="grid min-w-0"><b className="truncate text-[16px] font-semibold">{draft.name || " "}</b><small className="cb-faint text-[12.5px]">Owner · {store}</small></span>
                 </div>
                 <div className="grid gap-3.5 sm:grid-cols-2">
                   <Field label="Full name"><input className={INPUT} value={draft.name} maxLength={60} autoComplete="name" onChange={(e) => set("name", e.target.value)} /></Field>
@@ -1720,42 +1684,6 @@ function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave
             </>
           )}
 
-          {tab === "store" && (
-            <>
-              <SetCard i={0} title="Store details" sub="Shown on receipts, invoices and the top bar.">
-                <div className="grid gap-3.5 sm:grid-cols-2">
-                  <Field label="Store name" err={errs.store} wide>
-                    <input id="cb-set-store" className={INPUT} value={draft.store} maxLength={40} aria-invalid={!!errs.store}
-                      onChange={(e) => { set("store", e.target.value); if (errs.store && e.target.value.trim()) setErrs((x) => ({ ...x, store: undefined })); }} />
-                  </Field>
-                  <Field label="Currency">
-                    <select className={INPUT} value={draft.currency} onChange={(e) => set("currency", e.target.value)}>
-                      <option value="INR">Indian rupee (INR ₹)</option><option value="USD">US dollar (USD)</option><option value="EUR">Euro (EUR)</option>
-                    </select>
-                  </Field>
-                  <Field label="Time zone">
-                    <select className={INPUT} value={draft.timezone} onChange={(e) => set("timezone", e.target.value)}>
-                      {ZONES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                    </select>
-                  </Field>
-                </div>
-              </SetCard>
-              <SetCard i={1} title="Shops" sub="Where customers collect orders and walk in.">
-                <div className="grid gap-4 md:grid-cols-2">
-                  {[["main", "Main St shop"], ["harbor", "Harbor shop"]].map(([k, name]) => (
-                    <fieldset key={k} className="grid min-w-0 gap-3 rounded-[16px] bg-[var(--cb-glass-2)] p-3.5 shadow-[inset_0_0_0_1px_var(--cb-line)]">
-                      <legend className="sr-only">{name}</legend>
-                      <b className="flex items-center gap-2 text-[14px] font-semibold"><Store size={16} aria-hidden="true" className="cb-muted" />{name}</b>
-                      <Field label="Street address"><input className={INPUT} value={draft.shops[k].street} onChange={(e) => setShop(k, "street", e.target.value)} /></Field>
-                      <Field label="Town and ZIP"><input className={INPUT} value={draft.shops[k].city} onChange={(e) => setShop(k, "city", e.target.value)} /></Field>
-                      <Field label="Opening hours"><input className={INPUT} value={draft.shops[k].hours} onChange={(e) => setShop(k, "hours", e.target.value)} /></Field>
-                    </fieldset>
-                  ))}
-                </div>
-              </SetCard>
-            </>
-          )}
-
           {tab === "notifications" && (
             <SetCard i={0} title="Email me about" sub="Sent to the email on your profile.">
               <ul className="m-0 grid list-none p-0">
@@ -1766,66 +1694,6 @@ function SettingsView({ theme, palette, onTheme, onPalette, owner, store, onSave
                     </Row>
                   </li>
                 ))}
-              </ul>
-            </SetCard>
-          )}
-
-          {tab === "team" && (
-            <SetCard i={0} title="Team" sub={`${mates.length} of ${SEATS} seats used · ${pending} pending`}>
-              <div className="cb-well h-2 overflow-hidden rounded-full" role="img" aria-label={`${mates.length} of ${SEATS} seats used`}>
-                <motion.span className="block h-full origin-left rounded-full bg-[var(--cb-primary)]" initial={{ scaleX: 0 }} animate={{ scaleX: mates.length / SEATS }} transition={{ duration: 0.8, ease: CALM }} />
-              </div>
-              <form onSubmit={sendInvite} noValidate className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,180px)_auto] sm:items-start">
-                <Field label="Invite by email" err={invErr}>
-                  <input className={INPUT} type="email" placeholder="name@corbelsupply.co" value={invite.email} aria-invalid={!!invErr} autoComplete="off" onChange={(e) => { setInvite((x) => ({ ...x, email: e.target.value })); if (invErr) setInvErr(null); }} />
-                </Field>
-                <Field label="Role">
-                  <select className={INPUT} value={invite.role} onChange={(e) => setInvite((x) => ({ ...x, role: e.target.value }))}>
-                    {ROLES.map((r) => <option key={r}>{r}</option>)}
-                  </select>
-                </Field>
-                <button type="submit" className="cb-btn cb-btn-ink sm:mt-[25px]"><Plus size={16} aria-hidden="true" />Invite</button>
-              </form>
-              <ul className="m-0 grid list-none gap-0 p-0">
-                <AnimatePresence initial={false}>
-                  {mates.map((m, i) => {
-                    const you = i === 0;
-                    return (
-                      <motion.li
-                        key={m.email}
-                        layout
-                        className="flex flex-wrap items-center gap-3 border-b border-[var(--cb-line)] py-3 last:border-b-0"
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, transition: { duration: 0.2 } }}
-                        transition={{ duration: 0.45, ease: CALM }}
-                      >
-                        {m.pending
-                          ? <span className="cb-well grid h-9 w-9 flex-none place-items-center rounded-full" aria-hidden="true"><Mail size={16} /></span>
-                          : <Avatar m={{ initials: initialsOf(m.name) || "MR", name: m.name, hue: m.hue }} size={36} />}
-                        <span className="grid min-w-0 flex-1 basis-[160px]">
-                          <b className="truncate font-semibold">{m.pending ? m.email : m.name}{you ? <span className="cb-well ml-2 rounded-full px-2 py-0.5 text-[11px]">You</span> : null}</b>
-                          <small className="cb-faint truncate text-[12.5px]">{m.pending ? "Invite pending" : m.email}</small>
-                        </span>
-                        {you ? (
-                          <span className="cb-muted text-[13px] font-semibold">Owner</span>
-                        ) : (
-                          <span className="flex items-center gap-1.5">
-                            <label>
-                              <span className="sr-only">Role for {m.name}</span>
-                              <select className={`${INPUT} h-9 w-[150px] text-[13px]`} value={m.role} onChange={(e) => { const r = e.target.value; setMates((ms) => ms.map((x) => (x.email === m.email ? { ...x, role: r } : x))); toast(`${m.pending ? m.email : m.name} is now ${r}`); }}>
-                                {ROLES.map((r) => <option key={r}>{r}</option>)}
-                              </select>
-                            </label>
-                            <button type="button" aria-label={m.pending ? `Cancel invite for ${m.email}` : `Remove ${m.name}`} onClick={() => { setMates((ms) => ms.filter((x) => x.email !== m.email)); toast(m.pending ? "Invite cancelled" : `${m.name} removed`); }} className="cb-muted grid h-9 w-9 place-items-center rounded-full hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)]">
-                              <X size={16} aria-hidden="true" />
-                            </button>
-                          </span>
-                        )}
-                      </motion.li>
-                    );
-                  })}
-                </AnimatePresence>
               </ul>
             </SetCard>
           )}
@@ -2526,7 +2394,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
 
   const handleChatApproval = async (approvalId, decision) => {
     try {
-      await decideApproval(approvalId, { decision, note: "Decided from Copilot chat" });
+      await decideApproval(approvalId, { decision, note: "Decided from Vendora AI chat" });
       toast(`Approval ${decision === "approve" ? "approved" : "rejected"}`);
       onRefreshAfterChat?.();
     } catch (error) {
@@ -2544,7 +2412,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
             {account?.label || "Account"} · {displayStore}
           </span>
           <span className="cb-faint text-xs">
-            Live copilot {sessionId ? `· Session ${sessionId.slice(0, 8)}` : ""} · {ownerName}
+            Vendora AI {sessionId ? `· Session ${sessionId.slice(0, 8)}` : ""} · {ownerName}
           </span>
         </div>
         <button type="button" onClick={() => onGo("dashboard")} className="cb-btn cb-btn-sm">
@@ -2559,15 +2427,15 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
         </div>
       )}
 
-      <Land i={0} className="cb-pane relative flex h-[calc(100dvh-230px)] min-h-[440px] min-w-0 flex-1 flex-col overflow-hidden lg:h-auto lg:min-h-0" label="Operations Copilot chat">
+      <Land i={0} className="cb-pane relative flex h-[calc(100dvh-230px)] min-h-[440px] min-w-0 flex-1 flex-col overflow-hidden lg:h-auto lg:min-h-0" label="Vendora AI chat">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div ref={scrollRef} onScroll={handleScroll} className="cb-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-5 max-sm:p-3.5">
             <div ref={listRef} className="flex min-w-0 flex-col gap-3">
               {messages.length === 0 && (
                 <div className="flex min-w-0 justify-start">
                   <div className="min-w-0 max-w-[min(680px,88%)] max-sm:max-w-[94%] rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] px-4 py-3 text-[13.5px] leading-relaxed shadow-[inset_0_0_0_1px_var(--cb-line)]">
-                    <p className="cb-faint mb-1 text-[11px] font-semibold uppercase tracking-[0.05em]">Operations Copilot</p>
-                    <p>Connected to backend agent API for {displayStore}. Ask to check stock, manage orders, inspect returns/complaints, or run daily summaries.</p>
+                    <p className="cb-faint mb-1 text-[11px] font-semibold uppercase tracking-[0.05em]">Vendora AI</p>
+                    <p>Connected to Vendora AI for {displayStore}. Ask to check stock, manage orders, inspect returns/complaints, or run daily summaries.</p>
                   </div>
                 </div>
               )}
@@ -2582,7 +2450,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
                           : "rounded-[18px] rounded-bl-[6px] bg-[var(--cb-surface)] text-[var(--cb-text)] shadow-[inset_0_0_0_1px_var(--cb-line)]"
                       }`}
                     >
-                      {!isUser && <p className="cb-faint mb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em]">Operations Copilot</p>}
+                      {!isUser && <p className="cb-faint mb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em]">Vendora AI</p>}
                       {isUser ? (
                         <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.text}</p>
                       ) : (
@@ -2659,7 +2527,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
           </AnimatePresence>
         </div>
 
-        <div className="border-t border-[var(--cb-line)] bg-[var(--cb-surface-2)] p-3.5 max-sm:p-3">
+        <div className="border-t border-[var(--cb-line)] bg-[var(--cb-surface-2)] p-4 max-sm:p-3.5">
           <div className="cb-noscroll mb-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {CHAT_PROMPTS.map((chip) => (
               <button
@@ -2679,8 +2547,11 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
             theme={theme === "dark" ? "dark" : "light"}
             colorVariant={beamVariant}
             borderRadius={20}
-            active={!sending}
-            strength={theme === "dark" ? 1 : 0.95}
+            active
+            strength={1}
+            brightness={theme === "dark" ? 1.55 : 1.95}
+            saturation={1.65}
+            glowSize={1.3}
             className="w-full"
           >
             <form
@@ -2704,7 +2575,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
                   </span>
                 </div>
 
-                <label htmlFor="cb-chat-input" className="sr-only">Message operations copilot</label>
+                <label htmlFor="cb-chat-input" className="sr-only">Message Vendora AI</label>
                 <textarea
                   ref={textareaRef}
                   id="cb-chat-input"
@@ -2718,7 +2589,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
                     }
                   }}
                   disabled={sending}
-                  placeholder={`Message operations copilot for ${displayStore}...`}
+                  placeholder={`Message Vendora AI for ${displayStore}...`}
                   className="cb-scroll min-h-[44px] max-h-[136px] w-full resize-none bg-transparent px-1 py-0.5 text-[13.5px] leading-[1.45] text-[var(--cb-text)] outline-none placeholder:text-[var(--cb-faint)] disabled:opacity-60"
                 />
 
@@ -2766,7 +2637,7 @@ function AuthGateCard({ signInWithEmail }) {
         <div className="mb-5 flex items-center gap-2.5">
           <Logo className="h-6 w-6 flex-none" />
           <div>
-            <b className="block text-[17px] font-bold tracking-[-0.02em]">Operations Copilot</b>
+            <b className="block text-[17px] font-bold tracking-[-0.02em]">Vendora AI</b>
             <small className="cb-muted text-xs">Sign in to load live database workspace</small>
           </div>
         </div>
@@ -2877,7 +2748,7 @@ function MoreSheet({ view, onGo, onClose }) {
    ========================================================================= */
 
 export default function CorbelDashboard({
-  storeName: storeProp = "Asha Traders",
+  storeName: storeProp = "Vendora AI",
   ownerName: ownerProp = "Owner",
   palette: paletteProp = "mono",
   theme: themeProp = "light",
@@ -2898,9 +2769,8 @@ export default function CorbelDashboard({
   const [theme, setTheme] = useState(themeProp);
   const [palette, setPalette] = useState(paletteProp);
   const [customOwner, setCustomOwner] = useState(null);
-  const [customStore, setCustomStore] = useState(null);
   const ownerName = customOwner ?? user?.name ?? ownerProp;
-  const storeName = customStore ?? user?.businessName ?? storeProp;
+  const storeName = user?.businessName ?? storeProp;
 
   const [view, setView] = useState("dashboard");
   const [accountId, setAccountId] = useState("admin");
@@ -2925,10 +2795,6 @@ export default function CorbelDashboard({
     setToasts((t) => [...t.slice(-2), { id, text }]);
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
   }, []);
-
-  const team = useMemo(() => [
-    { initials: initialsOf(ownerName), name: ownerName, hue: 206 },
-  ], [ownerName]);
 
   const accounts = useMemo(() => {
     if (!isAdmin) {
@@ -3187,8 +3053,6 @@ export default function CorbelDashboard({
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown); };
   }, [bell]);
 
-  const displayStoreName = activeAccount?.storeName ?? storeName;
-  const displaySubtitle = activeAccount?.subtitle ?? "";
   const displayOwnerName = activeAccount?.ownerName ?? ownerName;
   const totalOrders = ordersState.items.length;
   const me = { initials: initialsOf(displayOwnerName), name: displayOwnerName, hue: effectiveAccountId === "admin" ? 206 : hueFromStr(displayOwnerName) };
@@ -3244,7 +3108,7 @@ export default function CorbelDashboard({
       <div ref={rootRef} data-theme={theme} data-palette={palette} className={`cb relative isolate min-h-screen w-full ${className}`}>
         <style>{STYLE}</style>
         <div className="cb-mesh pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true"><i /><i /><i /></div>
-        <div className="grid min-h-screen place-items-center p-4"><LoadingPane label="Redirecting to Copilot Chat..." /></div>
+        <div className="grid min-h-screen place-items-center p-4"><LoadingPane label="Redirecting to Vendora AI..." /></div>
       </div>
     );
   }
@@ -3340,11 +3204,11 @@ export default function CorbelDashboard({
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, ease: EXPO }}
           >
-            <button type="button" onClick={() => go("dashboard")} className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left" aria-label={`${displayStoreName}: dashboard`}>
+            <button type="button" onClick={() => go("dashboard")} className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left" aria-label="Vendora AI: dashboard">
               <Logo className="h-6 w-6 flex-none" />
               <span className="grid min-w-0 leading-[1.2]">
-                <b className="truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">{displayStoreName}</b>
-                <small className="cb-muted whitespace-nowrap text-xs max-xl:hidden">{displaySubtitle}</small>
+                <b className="truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">Vendora AI</b>
+                <small className="cb-muted whitespace-nowrap text-xs max-xl:hidden">Operations Workspace</small>
               </span>
             </button>
             <div className="relative hidden min-w-0 justify-self-center lg:block">
@@ -3358,7 +3222,16 @@ export default function CorbelDashboard({
             </div>
             <div className="flex items-center gap-2.5 justify-self-end">
               <span className="grid h-11 w-11 place-items-center rounded-full bg-[var(--cb-glass-2)] p-0.5 shadow-[inset_0_0_0_1px_var(--cb-rim)]" title={`${me.name} (${role})`}><Avatar m={me} size={38} /><span className="sr-only">Signed in as {me.name}</span></span>
-              <button type="button" onClick={() => signOut()} aria-label="Sign out" title="Sign out" className="cb-btn cb-btn-sm !h-9 !px-2.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOut();
+                  window.location.replace("/landing/index.html");
+                }}
+                aria-label="Sign out"
+                title="Sign out"
+                className="cb-btn cb-btn-sm !h-9 !px-2.5"
+              >
                 <LogOut size={15} aria-hidden="true" />
               </button>
             </div>
@@ -3433,9 +3306,8 @@ export default function CorbelDashboard({
                     onPalette={setPalette}
                     owner={ownerName}
                     store={storeName}
-                    onSave={({ name, store }) => { setCustomOwner(name); setCustomStore(store); }}
+                    onSave={({ name }) => setCustomOwner(name)}
                     toast={toast}
-                    team={team}
                   />
                 )}
               </motion.div>

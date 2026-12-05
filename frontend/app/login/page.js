@@ -83,7 +83,7 @@ function LoginFormContent() {
     <div className="mx-auto max-w-md py-8">
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <h1 className="text-xl font-semibold text-slate-900">
-          Sign in to Asha Traders Copilot
+          Sign in to Vendora AI
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           Customers can sign in with Email or Google. Store owner signs in with Email &amp; Password.
@@ -186,6 +186,11 @@ function LoginFormContent() {
           New customer?{" "}
           <Link href="/signup" className="font-medium text-teal-700 hover:underline">
             Create a customer account
+          </Link>
+        </p>
+        <p className="mt-2.5 text-center text-xs text-slate-500">
+          <Link href="/" className="hover:text-slate-700 hover:underline">
+            ← Back to Vendora AI landing page
           </Link>
         </p>
       </div>

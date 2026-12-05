@@ -8,7 +8,7 @@ import SuggestionChips from "@/components/chat/SuggestionChips";
 
 const CAPABILITIES_BY_ROLE = {
   customer: {
-    title: "Welcome to Asha Traders Copilot",
+    title: "Welcome to Vendora AI",
     subtitle:
       "Wholesale support in English, Hinglish, and हिंदी. Here is what I can help you with:",
     items: [
@@ -23,7 +23,7 @@ const CAPABILITIES_BY_ROLE = {
       "Tap a suggestion above or type your message in English, Hinglish, or हिंदी.",
   },
   admin: {
-    title: "Asha Traders — Owner Operations Copilot",
+    title: "Vendora AI — Owner Operations",
     subtitle:
       "Check today's operations, monitor low stock, restock inventory, and review customer complaints or approvals.",
     items: [
@@ -32,7 +32,7 @@ const CAPABILITIES_BY_ROLE = {
       "Queue restocks or price updates for approval",
       "Review open customer complaints and returns",
     ],
-    emptyTitle: "Ask your operations copilot",
+    emptyTitle: "Ask Vendora AI",
     emptyDescription:
       "Tap an owner prompt above or ask about today's summary, stock, complaints, or approvals.",
   },
@@ -121,7 +121,7 @@ export default function MessageList({
                 <span className="typing-dot-2 h-1.5 w-1.5 rounded-full bg-primary-container" />
                 <span className="typing-dot-3 h-1.5 w-1.5 rounded-full bg-primary-container" />
               </div>
-              <span className="text-xs font-medium">Asha Traders Copilot is typing...</span>
+              <span className="text-xs font-medium">Vendora AI is typing...</span>
             </div>
             <Loading label="Fetching response..." />
           </div>

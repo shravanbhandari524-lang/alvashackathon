@@ -210,7 +210,7 @@ export default function ChatPage() {
             </div>
             <div className="min-w-0">
               <h1 className="truncate text-xl font-semibold tracking-tight text-on-surface">
-                Asha Traders — Operations Copilot
+                Vendora AI
               </h1>
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
                 <span className="inline-block h-2 w-2 rounded-full bg-primary-container" />

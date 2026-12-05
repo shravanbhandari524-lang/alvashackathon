@@ -11,7 +11,7 @@ export default function Composer({
   onChange,
   onSend,
   disabled = false,
-  contextLabel = "Asha Traders",
+  contextLabel = "Vendora AI",
 }) {
   const textareaRef = useRef(null);
   const length = String(value || "").length;
@@ -49,7 +49,10 @@ export default function Composer({
           theme="light"
           borderRadius={20}
           active={!disabled}
-          strength={0.95}
+          strength={1}
+          brightness={1.95}
+          saturation={1.65}
+          glowSize={1.3}
           className="w-full"
         >
           <form

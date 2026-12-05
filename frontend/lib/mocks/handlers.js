@@ -193,7 +193,7 @@ export async function mockSendChatMessage({ sessionId, message }, identity) {
   if (text.toLowerCase().includes("simulate error") || text.toLowerCase() === "/error") {
     throw new ApiError(
       "MOCK_CHAT_ERROR",
-      "Simulated copilot timeout/error. Please retry or check service status.",
+      "Simulated Vendora AI timeout/error. Please retry or check service status.",
       503
     );
   }
@@ -489,7 +489,7 @@ export async function mockSendChatMessage({ sessionId, message }, identity) {
   return {
     sessionId: activeSession,
     reply:
-      "Namaste! Main Asha Traders Operations Copilot hoon. Aap items order kar sakte hain, rate/stock pooch sakte hain, order status check kar sakte hain, ya return/complaint log kar sakte hain.",
+      "Namaste! Main Vendora AI hoon. Aap items order kar sakte hain, rate/stock pooch sakte hain, order status check kar sakte hain, ya return/complaint log kar sakte hain.",
     steps: [
       {
         type: "intake",
@@ -624,7 +624,7 @@ export async function mockDownloadInvoice(orderId, identity) {
   }
 
   const lines = [
-    `Asha Traders - Tax Invoice (Mock)`,
+    `Vendora AI - Tax Invoice (Mock)`,
     `Order: ${order.id}`,
     `Customer: ${order.customerName}`,
     `Payment Status: ${order.paymentStatus}`,

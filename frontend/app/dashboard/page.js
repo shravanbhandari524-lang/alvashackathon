@@ -31,7 +31,7 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen w-full" suppressHydrationWarning>
       <CorbelDashboard
-        storeName="Asha Traders"
+        storeName="Vendora AI"
         ownerName="Owner"
         palette="mono"
         theme={dark ? "dark" : "light"}

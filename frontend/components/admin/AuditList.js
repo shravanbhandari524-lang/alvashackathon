@@ -113,7 +113,7 @@ export default function AuditList({
           title="No matching audit events"
           description={
             events.length === 0
-              ? "Actions performed by customers, the copilot, and the owner will appear here."
+              ? "Actions performed by customers, Vendora AI, and the owner will appear here."
               : "Try adjusting your search query or status filter."
           }
         />

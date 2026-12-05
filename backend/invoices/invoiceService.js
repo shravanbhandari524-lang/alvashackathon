@@ -37,7 +37,7 @@ export function renderInvoicePdfBuffer(order, seller = null) {
     doc.on("error", reject);
 
     const sellerName =
-      seller?.business_name || "Bharat Wholesale Ops Copilot";
+      seller?.business_name || "Vendora AI";
     const sellerOwner = seller?.owner_name ? `Owner: ${seller.owner_name}` : "";
     const sellerPhone = seller?.phone ? `Phone: ${seller.phone}` : "";
     const invoiceNumber =
