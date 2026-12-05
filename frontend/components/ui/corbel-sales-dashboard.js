@@ -72,6 +72,8 @@ import {
   getAdminOrders,
   getAdminProducts,
   getAdminReturns,
+  getChatSessionHistory,
+  getChatSessions,
   getOrders,
   getProducts,
   replyToComplaint,
@@ -2300,6 +2302,8 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
   const msgSeq = useRef(1);
   const [sessionId, setSessionId] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [chatErr, setChatErr] = useState(null);
@@ -2313,6 +2317,68 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
   const textareaRef = useRef(null);
   const stickToBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
+
+  const mapHistoryMsgs = useCallback((rows = []) => {
+    return (Array.isArray(rows) ? rows : []).map((m, idx) => ({
+      id: m.id || `hist-${idx + 1}`,
+      role: m.sender === "assistant" ? "assistant" : "user",
+      text: String(m.text || ""),
+      steps: Array.isArray(m.steps) ? m.steps : [],
+      pendingApproval: m.pendingApproval || null,
+      paymentRequest: m.paymentRequest || null,
+      attachments: Array.isArray(m.attachments) ? m.attachments : [],
+    }));
+  }, []);
+
+  const refreshSessionsList = useCallback(async () => {
+    try {
+      const list = await getChatSessions({ limit: 25 });
+      if (Array.isArray(list)) setSessions(list);
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const loadHistorySession = useCallback(async (sid) => {
+    if (!sid) {
+      setSessionId(null);
+      setMessages([]);
+      setChatErr(null);
+      return;
+    }
+    setHistoryLoading(true);
+    setChatErr(null);
+    try {
+      const data = await getChatSessionHistory(sid);
+      setSessionId(data?.sessionId || sid);
+      setMessages(mapHistoryMsgs(data?.messages));
+      forceScrollRef.current = true;
+      stickToBottomRef.current = true;
+    } catch (error) {
+      setChatErr(toErrorInfo(error).message);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [mapHistoryMsgs]);
+
+  useEffect(() => {
+    let active = true;
+    getChatSessions({ limit: 25 })
+      .then(async (list) => {
+        if (!active) return;
+        const rows = Array.isArray(list) ? list : [];
+        setSessions(rows);
+        if (rows.length > 0) {
+          const hist = await getChatSessionHistory(rows[0].sessionId).catch(() => null);
+          if (!active || !hist) return;
+          setSessionId((prev) => prev || hist.sessionId || rows[0].sessionId);
+          setMessages((prev) => (prev.length > 0 ? prev : mapHistoryMsgs(hist.messages)));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [account?.id, mapHistoryMsgs]);
 
   const scrollToBottom = useCallback((instant = false) => {
     const el = scrollRef.current;
@@ -2392,6 +2458,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
         },
       ]);
       onRefreshAfterChat?.();
+      refreshSessionsList();
     } catch (error) {
       setChatErr(toErrorInfo(error).message);
     } finally {
@@ -2404,6 +2471,7 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
       await decideApproval(approvalId, { decision, note: "Decided from Vendora AI chat" });
       toast(`Approval ${decision === "approve" ? "approved" : "rejected"}`);
       onRefreshAfterChat?.();
+      refreshSessionsList();
     } catch (error) {
       setChatErr(toErrorInfo(error).message);
     }
@@ -2422,9 +2490,38 @@ function ChatView({ account, storeName, ownerName, isAdmin, theme = "light", pal
             Vendora AI {sessionId ? `· Session ${sessionId.slice(0, 8)}` : ""} · {ownerName}
           </span>
         </div>
-        <button type="button" onClick={() => onGo("dashboard")} className="cb-btn cb-btn-sm">
-          Back to Dashboard
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {sessions.length > 0 && (
+            <select
+              aria-label="Admin chat history"
+              disabled={sending || historyLoading}
+              value={sessionId || ""}
+              onChange={(e) => loadHistorySession(e.target.value)}
+              className="cb-btn cb-btn-sm max-w-[200px] cursor-pointer !px-2.5 text-xs disabled:opacity-50"
+            >
+              <option value="">History ({sessions.length})</option>
+              {sessions.map((s) => (
+                <option key={s.sessionId} value={s.sessionId}>
+                  {s.title || `Session ${s.sessionId.slice(0, 6)}`}
+                </option>
+              ))}
+            </select>
+          )}
+          {(messages.length > 0 || sessionId) && (
+            <button
+              type="button"
+              disabled={sending || historyLoading}
+              onClick={() => loadHistorySession(null)}
+              className="cb-btn cb-btn-sm disabled:opacity-50"
+            >
+              <Plus size={13} aria-hidden="true" />
+              New Chat
+            </button>
+          )}
+          <button type="button" onClick={() => onGo("dashboard")} className="cb-btn cb-btn-sm">
+            Back to Dashboard
+          </button>
+        </div>
       </div>
 
       {chatErr && (

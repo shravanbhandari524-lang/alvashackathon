@@ -24,6 +24,11 @@ import { CUSTOMER_SYSTEM_PROMPT } from "../agents/prompts/customer.prompt.js";
 import { createTool } from "../tools/toolWrapper.js";
 import { aggregateSales } from "../analytics/analyticsService.js";
 import { CleanupRequestSchema } from "../admin/cleanupService.js";
+import { getRoleChatHistoryTable } from "../admin/opsStore.js";
+import {
+  ChatSessionHistorySchema,
+  ChatSessionSummarySchema,
+} from "../agents/chatService.js";
 import { getIstDateRange } from "../utils/istDate.js";
 
 test("redactSecrets masks sensitive keys and token prefixes", () => {
@@ -452,4 +457,36 @@ test("V1 security & cleanup schema: no cleanup chat tool, get_analytics is admin
   assert.throws(() => CleanupRequestSchema.parse({ target: "audit_events", olderThanDays: 6 }));
   const ok = CleanupRequestSchema.parse({ target: "audit_events", olderThanDays: 7 });
   assert.equal(ok.olderThanDays, 7);
+});
+
+test("Split chat history maps admin & customer to dedicated tables and validates schemas", () => {
+  assert.equal(getRoleChatHistoryTable("admin"), "admin_chat_history");
+  assert.equal(getRoleChatHistoryTable("customer"), "customer_chat_history");
+  assert.equal(getRoleChatHistoryTable("anything_else"), "customer_chat_history");
+
+  const summary = ChatSessionSummarySchema.parse({
+    sessionId: "sess-abc-123",
+    role: "admin",
+    title: "Daily summary",
+    lastMessage: "Revenue today is INR 5000",
+    messageCount: 2,
+    updatedAt: "2026-12-05T01:00:00.000Z",
+  });
+  assert.equal(summary.role, "admin");
+
+  const history = ChatSessionHistorySchema.parse({
+    sessionId: "sess-abc-123",
+    role: "customer",
+    messages: [
+      { id: "m1", sender: "user", text: "2kg rice" },
+      {
+        id: "m2",
+        sender: "assistant",
+        text: "Order created",
+        paymentRequest: { orderId: "ord-1", amount: 126, currency: "INR" },
+      },
+    ],
+  });
+  assert.equal(history.messages.length, 2);
+  assert.equal(history.messages[1].paymentRequest.orderId, "ord-1");
 });

@@ -1,11 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ErrorState from "@/components/ErrorState";
 import Composer from "@/components/chat/Composer";
 import MessageList from "@/components/chat/MessageList";
 import {
   downloadAndSaveInvoice,
+  getChatSessionHistory,
+  getChatSessions,
   getOrders,
   isMockMode,
   sendChatMessage,
@@ -27,6 +29,35 @@ const ADMIN_SUGGESTIONS = [
   "Show open complaints",
 ];
 
+function formatHistoryTime(iso) {
+  if (!iso) {
+    return new Date().toLocaleTimeString("en-IN", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function mapHistoryMessages(rows = []) {
+  return (Array.isArray(rows) ? rows : []).map((m, idx) => ({
+    id: m.id || `hist-${idx + 1}`,
+    sender: m.sender === "assistant" ? "assistant" : "user",
+    text: String(m.text || ""),
+    steps: Array.isArray(m.steps) ? m.steps : [],
+    pendingApproval: m.pendingApproval || null,
+    paymentRequest: m.paymentRequest || null,
+    attachments: Array.isArray(m.attachments) ? m.attachments : [],
+    at: formatHistoryTime(m.createdAt),
+  }));
+}
+
 export default function ChatPage() {
   const { role, userId, currentUser } = useRole();
   const identityKey = `${role}:${userId}`;
@@ -42,6 +73,8 @@ export default function ChatPage() {
   });
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [sessions, setSessions] = useState([]);
   const mocksEnabled = isMockMode();
 
   // Isolate customer/admin/user chat threads when role or user changes.
@@ -50,6 +83,66 @@ export default function ChatPage() {
   const messages = isIdentityMatched ? chatState.messages : [];
   const error = isIdentityMatched ? chatState.error : null;
   const lastFailedMessage = isIdentityMatched ? chatState.lastFailedMessage : "";
+
+  async function loadSessionById(sid, requestIdentity = identityKey) {
+    if (!sid) return;
+    setHistoryLoading(true);
+    try {
+      const data = await getChatSessionHistory(sid);
+      if (identityRef.current !== requestIdentity) return;
+      setChatState({
+        activeIdentity: requestIdentity,
+        sessionId: data?.sessionId || sid,
+        messages: mapHistoryMessages(data?.messages),
+        error: null,
+        lastFailedMessage: "",
+      });
+    } catch (err) {
+      if (identityRef.current !== requestIdentity) return;
+      setChatState((prev) => ({
+        ...prev,
+        activeIdentity: requestIdentity,
+        error: err,
+      }));
+    } finally {
+      if (identityRef.current === requestIdentity) {
+        setHistoryLoading(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!userId) return undefined;
+    let active = true;
+    const reqIdentity = identityKey;
+    getChatSessions({ limit: 25 })
+      .then(async (list) => {
+        if (!active || identityRef.current !== reqIdentity) return;
+        const rows = Array.isArray(list) ? list : [];
+        setSessions(rows);
+        if (rows.length > 0) {
+          const hist = await getChatSessionHistory(rows[0].sessionId).catch(() => null);
+          if (!active || identityRef.current !== reqIdentity || !hist) return;
+          setChatState((prev) => {
+            if (prev.activeIdentity === reqIdentity && prev.messages.length > 0) {
+              return prev;
+            }
+            return {
+              activeIdentity: reqIdentity,
+              sessionId: hist.sessionId || rows[0].sessionId,
+              messages: mapHistoryMessages(hist.messages),
+              error: null,
+              lastFailedMessage: "",
+            };
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [identityKey, userId]);
 
   function allocateId(prefix) {
     const id = nextIdRef.current;
@@ -129,6 +222,13 @@ export default function ChatPage() {
           lastFailedMessage: "",
         };
       });
+      getChatSessions({ limit: 25 })
+        .then((list) => {
+          if (identityRef.current === requestIdentity && Array.isArray(list)) {
+            setSessions(list);
+          }
+        })
+        .catch(() => {});
     } catch (err) {
       if (identityRef.current !== requestIdentity) return;
       setChatState((prev) => ({
@@ -224,7 +324,30 @@ export default function ChatPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {sessions.length > 0 ? (
+              <select
+                aria-label="Past chat sessions"
+                disabled={loading || historyLoading}
+                value={sessionId || ""}
+                onChange={(e) => {
+                  const sid = e.target.value;
+                  if (!sid) {
+                    handleNewChat();
+                  } else {
+                    loadSessionById(sid);
+                  }
+                }}
+                className="min-h-9 max-w-[220px] rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs font-medium text-on-surface transition-colors focus:border-primary focus:outline-none disabled:opacity-50"
+              >
+                <option value="">History ({sessions.length})</option>
+                {sessions.map((s) => (
+                  <option key={s.sessionId} value={s.sessionId}>
+                    {s.title || `Chat ${s.sessionId.slice(0, 6)}`}
+                  </option>
+                ))}
+              </select>
+            ) : null}
             {mocksEnabled ? (
               <button
                 type="button"
@@ -235,10 +358,10 @@ export default function ChatPage() {
                 Simulate Error
               </button>
             ) : null}
-            {messages.length > 0 ? (
+            {messages.length > 0 || sessionId ? (
               <button
                 type="button"
-                disabled={loading}
+                disabled={loading || historyLoading}
                 onClick={handleNewChat}
                 className="min-h-9 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low disabled:opacity-50"
               >

@@ -25,6 +25,8 @@ import {
   mockGetAdminSummary,
   mockGetAdminSummaryHistory,
   mockGetAuthMe,
+  mockGetChatSessionHistory,
+  mockGetChatSessions,
   mockGetCustomerComplaints,
   mockGetCustomerReturns,
   mockGetNotifications,
@@ -429,6 +431,25 @@ export function getGoogleOAuthStartUrl({ nextPath = "/chat" } = {}) {
 }
 
 // Chat (both roles)
+export async function getChatSessions({ limit = 25 } = {}) {
+  if (isMockMode()) {
+    return mockGetChatSessions(getApiIdentity(), { limit });
+  }
+  const params = new URLSearchParams();
+  if (limit) params.set("limit", String(limit));
+  const qs = params.toString();
+  const data = await request(`/api/chat/sessions${qs ? `?${qs}` : ""}`);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function getChatSessionHistory(sessionId) {
+  if (!sessionId) return { sessionId: null, messages: [] };
+  if (isMockMode()) {
+    return mockGetChatSessionHistory(sessionId, getApiIdentity());
+  }
+  return request(`/api/chat/sessions/${encodeURIComponent(sessionId)}`);
+}
+
 export async function sendChatMessage({ sessionId = null, message }) {
   if (isMockMode()) {
     return mockSendChatMessage({ sessionId, message }, getApiIdentity());

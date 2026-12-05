@@ -336,6 +336,8 @@ async function main() {
       ["notifications", "id", NIL_UUID],
       ["push_subscriptions", "id", NIL_UUID],
       ["daily_summaries", "date", "1900-01-01"],
+      ["admin_chat_history", "id", NIL_UUID],
+      ["customer_chat_history", "id", NIL_UUID],
       ["chat_messages", "id", NIL_UUID],
       ["chat_sessions", "session_id", "__never__"],
       ["returns", "id", NIL_UUID],
@@ -355,7 +357,18 @@ async function main() {
     await fs.mkdir(LOGS_DIR, { recursive: true });
     await fs.writeFile(
       path.join(LOGS_DIR, "ops_fallback.json"),
-      JSON.stringify({ complaints: [], returns: [], approvals: [], chat_sessions: {} }, null, 2),
+      JSON.stringify(
+        {
+          complaints: [],
+          returns: [],
+          approvals: [],
+          chat_sessions: {},
+          admin_chat_history: [],
+          customer_chat_history: [],
+        },
+        null,
+        2,
+      ),
     );
     await fs.writeFile(
       path.join(LOGS_DIR, "notifications_fallback.json"),

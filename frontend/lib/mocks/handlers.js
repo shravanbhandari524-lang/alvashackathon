@@ -53,6 +53,8 @@ const state = {
   ],
   pushSubscriptions: [],
   summaryHistory: [],
+  adminChatHistory: {},
+  customerChatHistory: {},
   forcedError: null,
   simulateStreamFailure: false,
 };
@@ -181,7 +183,95 @@ function recordMockAudit(identity, action, inputSummary, outputSummary, status =
   return entry;
 }
 
+function recordMockChatTurn(identity, text, response) {
+  const role = identity?.role === "admin" ? "admin" : "customer";
+  const bucket = role === "admin" ? state.adminChatHistory : state.customerChatHistory;
+  const userId = identity?.userId || role;
+  const sid = response?.sessionId;
+  if (!sid) return;
+  const existing = bucket[sid] || {
+    sessionId: sid,
+    userId,
+    role,
+    title: text.slice(0, 60),
+    messages: [],
+    updatedAt: new Date().toISOString(),
+  };
+  const nowUser = new Date().toISOString();
+  const nowBot = new Date(Date.now() + 1).toISOString();
+  existing.messages.push(
+    {
+      id: `u-${existing.messages.length + 1}`,
+      sender: "user",
+      text,
+      steps: [],
+      pendingApproval: null,
+      paymentRequest: null,
+      attachments: [],
+      createdAt: nowUser,
+    },
+    {
+      id: `a-${existing.messages.length + 2}`,
+      sender: "assistant",
+      text: response.reply || "",
+      steps: response.steps || [],
+      pendingApproval: response.pendingApproval || null,
+      paymentRequest: response.paymentRequest || null,
+      attachments: response.attachments || [],
+      createdAt: nowBot,
+    }
+  );
+  existing.updatedAt = nowBot;
+  bucket[sid] = existing;
+}
+
+export async function mockGetChatSessions(identity, { limit = 25 } = {}) {
+  await delay(100);
+  maybeThrowForcedError();
+  const role = identity?.role === "admin" ? "admin" : "customer";
+  const bucket = role === "admin" ? state.adminChatHistory : state.customerChatHistory;
+  const userId = identity?.userId || role;
+  return Object.values(bucket)
+    .filter((s) => s.userId === userId && s.role === role)
+    .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+    .slice(0, limit)
+    .map((s) => ({
+      sessionId: s.sessionId,
+      role: s.role,
+      title: s.title || "Chat session",
+      lastMessage: (s.messages.at(-1)?.text || "").slice(0, 64),
+      messageCount: s.messages.length,
+      updatedAt: s.updatedAt,
+    }));
+}
+
+export async function mockGetChatSessionHistory(sessionId, identity) {
+  await delay(100);
+  maybeThrowForcedError();
+  const role = identity?.role === "admin" ? "admin" : "customer";
+  const bucket = role === "admin" ? state.adminChatHistory : state.customerChatHistory;
+  const otherBucket = role === "admin" ? state.customerChatHistory : state.adminChatHistory;
+  const userId = identity?.userId || role;
+  if (otherBucket[sessionId]) {
+    throw new ApiError("FORBIDDEN", "You do not have access to this chat session.", 403);
+  }
+  const sess = bucket[sessionId];
+  if (!sess) {
+    throw new ApiError("CHAT_SESSION_NOT_FOUND", "Chat session not found.", 404);
+  }
+  if (sess.userId !== userId || sess.role !== role) {
+    throw new ApiError("FORBIDDEN", "You do not have access to this chat session.", 403);
+  }
+  return { sessionId: sess.sessionId, role: sess.role, messages: sess.messages };
+}
+
 export async function mockSendChatMessage({ sessionId, message }, identity) {
+  const response = await generateMockChatResponse({ sessionId, message }, identity);
+  recordMockChatTurn(identity, String(message || "").trim(), response);
+  return response;
+}
+
+async function generateMockChatResponse({ sessionId, message }, identity) {
   await delay(240);
   maybeThrowForcedError();
 

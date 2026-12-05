@@ -36,7 +36,18 @@ async function clearLocalFiles() {
   await fs.mkdir(LOGS_DIR, { recursive: true });
   await fs.writeFile(
     path.join(LOGS_DIR, "ops_fallback.json"),
-    JSON.stringify({ complaints: [], returns: [], approvals: [], chat_sessions: {} }, null, 2),
+    JSON.stringify(
+      {
+        complaints: [],
+        returns: [],
+        approvals: [],
+        chat_sessions: {},
+        admin_chat_history: [],
+        customer_chat_history: [],
+      },
+      null,
+      2,
+    ),
     "utf8",
   );
   await fs.writeFile(
@@ -88,6 +99,8 @@ async function main() {
     key: "date",
     excludeFilter: (q) => q.neq("date", "1900-01-01"),
   });
+  await clearSupabaseTable("admin_chat_history");
+  await clearSupabaseTable("customer_chat_history");
   await clearSupabaseTable("chat_messages");
   await clearSupabaseTable("chat_sessions", { key: "session_id" });
   await clearSupabaseTable("returns");

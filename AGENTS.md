@@ -167,6 +167,8 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 
 **Chat (both roles)**
 - `POST /api/chat` body `{ sessionId, message }` → `{ sessionId, reply, steps: [{ type, name, summary, at }], pendingApproval: null | { id, kind, details }, paymentRequest: null | { orderId, amount, currency }, attachments: [{ type, label, url }] }`
+- `GET /api/chat/sessions?limit=` → own role-separated chat sessions (`[{ sessionId, role, title, lastMessage, messageCount, updatedAt }]`)
+- `GET /api/chat/sessions/:sessionId` → own role-separated session messages (`{ sessionId, role, messages }`; `403` cross-user/cross-role, `404` missing)
 
 **Customer**
 - `GET /api/products?q=` → `[{ id, name, unitPrice, stock, inStock }]`
@@ -199,6 +201,7 @@ All protected requests carry `Authorization: Bearer <JWT>` (Supabase Auth JWT; r
 - `GET /api/admin/events/stream` → Server-Sent Events of live audit & admin notification events
 
 **Contract changelog**
+- 2026-12-05 (Split Role Chat History): Added `GET /api/chat/sessions` and `GET /api/chat/sessions/:sessionId` backed by separate role tables (`admin_chat_history` and `customer_chat_history` + `chat_sessions`/`ops_fallback.json` dual-write fallback) and chat history selectors on `/chat` and `/dashboard` `ChatView`.
 - 2026-12-05 (Fulfillment & Manual Customer Flows): Added order fulfillment lifecycle (`GET /api/admin/orders`, `POST /api/admin/orders/:id/status`, `POST /api/admin/orders/:id/simulate-delivery`, `update_order_status` admin tool, `OrderProgressTracker`), customer manual order & support endpoints (`POST /api/orders`, `GET/POST /api/complaints`, `GET/POST /api/returns`, `POST /api/cancellations`) + `/support` UI, and Markdown table rendering in chat.
 - 2026-12-04 (V1 — Vendora Assistant): Added notifications & Web Push (`/api/notifications*`, `/api/push/*`), extended IST daily summary + cron (`POST /api/admin/summary/generate`, `GET /api/admin/summary/history`), sales analytics (`GET /api/admin/analytics`), IST `?from=&to=` date filters across orders/returns/complaints/approvals/audit, product edit/aliases/category/bulk/restore (`/api/admin/products/bulk`, `POST /api/admin/products/:id/restore`, `?deleted=true`), and confirmed data cleanup (`/api/admin/cleanup/preview`, `/api/admin/cleanup/run`).
 - 2026-12-04 (Direct Auth + Google OAuth): Replaced Supabase Auth with backend HS256 JWT auth (`POST /api/auth/login`, `/signup`, `/password`) and direct Google OAuth 2.0 (`GET /api/auth/google`, `/google/callback`, `/google/status`), plus `/account` update-password UI.
