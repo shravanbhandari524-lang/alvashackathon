@@ -25,6 +25,7 @@ import { createTool } from "../tools/toolWrapper.js";
 import { aggregateSales } from "../analytics/analyticsService.js";
 import { CleanupRequestSchema } from "../admin/cleanupService.js";
 import { getRoleChatHistoryTable } from "../admin/opsStore.js";
+import { emitDbChange, subscribeDbChanges } from "../db/realtime.js";
 import {
   ChatSessionHistorySchema,
   ChatSessionSummarySchema,
@@ -489,4 +490,26 @@ test("Split chat history maps admin & customer to dedicated tables and validates
   });
   assert.equal(history.messages.length, 2);
   assert.equal(history.messages[1].paymentRequest.orderId, "ord-1");
+});
+
+test("emitDbChange broadcasts structured db_change events and unsubscribe stops delivery", () => {
+  const received = [];
+  const unsubscribe = subscribeDbChanges((ev) => received.push(ev));
+
+  const first = emitDbChange({
+    table: "orders",
+    eventType: "update",
+    recordId: "ord-99",
+    source: "supabase_realtime",
+  });
+  assert.equal(received.length, 1);
+  assert.equal(received[0].table, "orders");
+  assert.equal(received[0].eventType, "UPDATE");
+  assert.equal(received[0].recordId, "ord-99");
+  assert.equal(received[0].source, "supabase_realtime");
+  assert.equal(received[0].timestamp, first.timestamp);
+
+  unsubscribe();
+  emitDbChange({ table: "products", eventType: "INSERT", recordId: "prod-1" });
+  assert.equal(received.length, 1);
 });

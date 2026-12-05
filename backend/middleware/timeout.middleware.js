@@ -3,7 +3,7 @@ import { env } from "../config/env.js";
 /** Enforce an upper bound on HTTP request duration (skipped for SSE streams). */
 export function requestTimeout(timeoutMs = env.requestTimeoutMs) {
   return (req, res, next) => {
-    if (req.path.endsWith("/events/stream")) {
+    if (req.path.endsWith("/events/stream") || req.path.endsWith("/stream")) {
       return next();
     }
 

@@ -1,4 +1,5 @@
 import supabase from "../db/db.js";
+import { emitDbChange } from "../db/realtime.js";
 
 const FIELDS = ["business_name", "owner_name", "phone"];
 const pick = (obj = {}) =>
@@ -32,6 +33,7 @@ export const create = async (req, res) => {
       .select()
       .single();
     if (error) return res.status(400).json({ error: error.message });
+    emitDbChange({ table: "users", eventType: "INSERT", recordId: data?.id });
     return res.status(201).json(data);
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -51,6 +53,7 @@ export const update = async (req, res) => {
       .maybeSingle();
     if (error) return res.status(400).json({ error: error.message });
     if (!data) return res.status(404).json({ error: "User not found" });
+    emitDbChange({ table: "users", eventType: "UPDATE", recordId: data?.id });
     return res.json(data);
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -67,6 +70,7 @@ export const delet = async (req, res) => {
       .maybeSingle();
     if (error) return res.status(400).json({ error: error.message });
     if (!data) return res.status(404).json({ error: "User not found" });
+    emitDbChange({ table: "users", eventType: "DELETE", recordId: data?.id });
     return res.json({ message: "User deleted", data });
   } catch (err) {
     return res.status(500).json({ error: err.message });

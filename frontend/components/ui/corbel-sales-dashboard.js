@@ -1231,11 +1231,21 @@ function OrdersView({ ordersState, onOpen, onRetry }) {
   const shown = orders.filter((o) =>
     !q.trim() || `${o.id} ${o.customerName || ""}`.toLowerCase().includes(q.trim().toLowerCase().replace(/^#/, "")),
   );
-  const [weekCutoff] = useState(() => Date.now() - 7 * 86_400_000);
-  const open = orders.filter(isOrderOpen);
-  const week = orders.filter((o) => o.status !== "cancelled" && o.status !== "expired" && new Date(o.createdAt).getTime() >= weekCutoff);
-  const weekRev = week.reduce((s, o) => s + Number(o.totalAmount ?? 0), 0);
-  const avgOrder = week.length > 0 ? weekRev / week.length : null;
+  const { open, week, weekRev, avgOrder } = useMemo(() => {
+    // eslint-disable-next-line react-hooks/purity
+    const cutoff = Date.now() - 7 * 86_400_000;
+    const openOrders = orders.filter(isOrderOpen);
+    const weekOrders = orders.filter(
+      (o) => o.status !== "cancelled" && o.status !== "expired" && new Date(o.createdAt).getTime() >= cutoff,
+    );
+    const rev = weekOrders.reduce((s, o) => s + Number(o.totalAmount ?? 0), 0);
+    return {
+      open: openOrders,
+      week: weekOrders,
+      weekRev: rev,
+      avgOrder: weekOrders.length > 0 ? rev / weekOrders.length : null,
+    };
+  }, [orders]);
   const stats = [
     { label: "Open orders", value: open.length, f: num, meta: `${money(open.reduce((s, o) => s + Number(o.totalAmount ?? 0), 0))} waiting fulfilment` },
     { label: "Processing", value: orders.filter((o) => o.status === "processing" || o.status === "packed").length, f: num, meta: "Being packed for dispatch" },
@@ -1891,8 +1901,12 @@ const PHONE_MORE = [
 function ProductsView({ productsState, isAdmin, onRetry, onMutate }) {
   const products = useMemo(() => (Array.isArray(productsState?.items) ? productsState.items : []), [productsState]);
   const [q, setQ] = useState("");
-  const [activeProduct, setActiveProduct] = useState(null);
+  const [activeProductId, setActiveProductId] = useState(null);
   const [creating, setCreating] = useState(false);
+  const activeProduct = useMemo(
+    () => (activeProductId ? products.find((p) => p.id === activeProductId) ?? null : null),
+    [products, activeProductId],
+  );
 
   const shown = products.filter(
     (p) => !q.trim() || `${p.name} ${p.unit || ""} ${p.id}`.toLowerCase().includes(q.trim().toLowerCase()),
@@ -1939,8 +1953,8 @@ function ProductsView({ productsState, isAdmin, onRetry, onMutate }) {
                     <motion.tr
                       key={p.id}
                       tabIndex={isAdmin ? 0 : undefined}
-                      onClick={() => isAdmin && setActiveProduct(p)}
-                      onKeyDown={(e) => { if (isAdmin && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setActiveProduct(p); } }}
+                      onClick={() => isAdmin && setActiveProductId(p.id)}
+                      onKeyDown={(e) => { if (isAdmin && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setActiveProductId(p.id); } }}
                       className={`cb-row border-b border-[var(--cb-line)] last:border-b-0 ${isAdmin ? "cursor-pointer focus-visible:outline-offset-[-2px]" : ""}`}
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -1978,8 +1992,8 @@ function ProductsView({ productsState, isAdmin, onRetry, onMutate }) {
       <ProductSheet
         product={activeProduct}
         creating={creating}
-        onClose={() => { setActiveProduct(null); setCreating(false); }}
-        onSave={async (payload) => { await onMutate(payload); setActiveProduct(null); setCreating(false); }}
+        onClose={() => { setActiveProductId(null); setCreating(false); }}
+        onSave={async (payload) => { await onMutate(payload); setActiveProductId(null); setCreating(false); }}
       />
     </div>
   );
@@ -2164,11 +2178,15 @@ function ProductSheet({ product, creating, onClose, onSave }) {
 function ComplaintsView({ complaintsState, isAdmin, onRetry, onReply, onDelete }) {
   const list = useMemo(() => (Array.isArray(complaintsState?.items) ? complaintsState.items : []), [complaintsState]);
   const [filter, setFilter] = useState("all");
-  const [active, setActive] = useState(null);
+  const [activeId, setActiveId] = useState(null);
   const [replyText, setReplyText] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [err, setErr] = useState(null);
+  const active = useMemo(
+    () => (activeId ? list.find((c) => c.id === activeId) ?? null : null),
+    [list, activeId],
+  );
 
   const shown = list.filter((c) => filter === "all" || c.status === filter);
   const submitReply = async (e) => {
@@ -2179,7 +2197,7 @@ function ComplaintsView({ complaintsState, isAdmin, onRetry, onReply, onDelete }
     try {
       await onReply(active.id, replyText.trim());
       setReplyText("");
-      setActive(null);
+      setActiveId(null);
     } catch (error) {
       setErr(toErrorInfo(error).message);
     } finally {
@@ -2193,7 +2211,7 @@ function ComplaintsView({ complaintsState, isAdmin, onRetry, onReply, onDelete }
     try {
       await onDelete(active.id);
       setConfirmDelete(false);
-      setActive(null);
+      setActiveId(null);
     } catch (error) {
       setErr(toErrorInfo(error).message);
     } finally {
@@ -2242,8 +2260,8 @@ function ComplaintsView({ complaintsState, isAdmin, onRetry, onReply, onDelete }
                     <motion.tr
                       key={c.id}
                       tabIndex={0}
-                      onClick={() => { setActive(c); setReplyText(""); setErr(null); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(c); setReplyText(""); setErr(null); } }}
+                      onClick={() => { setActiveId(c.id); setReplyText(""); setErr(null); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveId(c.id); setReplyText(""); setErr(null); } }}
                       className="cb-row cursor-pointer border-b border-[var(--cb-line)] last:border-b-0 focus-visible:outline-offset-[-2px]"
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -2279,7 +2297,7 @@ function ComplaintsView({ complaintsState, isAdmin, onRetry, onReply, onDelete }
         </Land>
       )}
 
-      <Sheet open={!!active} onClose={() => { setActive(null); setConfirmDelete(false); setErr(null); }} title={active ? `Complaint ${shortOrderId(active.id)}` : "Complaint"}>
+      <Sheet open={!!active} onClose={() => { setActiveId(null); setConfirmDelete(false); setErr(null); }} title={active ? `Complaint ${shortOrderId(active.id)}` : "Complaint"}>
         {active && (
           <>
             <div className="cb-well grid gap-1 rounded-[14px] p-3.5 text-[13px]">
@@ -2343,11 +2361,15 @@ const RETURN_STATUS_LABEL = {
 function ReturnsView({ returnsState, isAdmin, onRetry, onDecideApproval, onDelete }) {
   const list = useMemo(() => (Array.isArray(returnsState?.items) ? returnsState.items : []), [returnsState]);
   const [filter, setFilter] = useState("all");
-  const [active, setActive] = useState(null);
+  const [activeId, setActiveId] = useState(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [err, setErr] = useState(null);
+  const active = useMemo(
+    () => (activeId ? list.find((r) => r.id === activeId) ?? null : null),
+    [list, activeId],
+  );
 
   const shown = list.filter((r) => filter === "all" || r.status === filter || (filter === "refunded" && r.refundStatus === "processed"));
   const decide = async (decision) => {
@@ -2356,7 +2378,7 @@ function ReturnsView({ returnsState, isAdmin, onRetry, onDecideApproval, onDelet
     setErr(null);
     try {
       await onDecideApproval(active.approval_id, { decision, note: note.trim() });
-      setActive(null);
+      setActiveId(null);
       setNote("");
     } catch (error) {
       setErr(toErrorInfo(error).message);
@@ -2371,7 +2393,7 @@ function ReturnsView({ returnsState, isAdmin, onRetry, onDecideApproval, onDelet
     try {
       await onDelete(active.id);
       setConfirmDelete(false);
-      setActive(null);
+      setActiveId(null);
     } catch (error) {
       setErr(toErrorInfo(error).message);
     } finally {
@@ -2426,8 +2448,8 @@ function ReturnsView({ returnsState, isAdmin, onRetry, onDecideApproval, onDelet
                     <motion.tr
                       key={r.id}
                       tabIndex={0}
-                      onClick={() => { setActive(r); setNote(""); setErr(null); }}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(r); setNote(""); setErr(null); } }}
+                      onClick={() => { setActiveId(r.id); setNote(""); setErr(null); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveId(r.id); setNote(""); setErr(null); } }}
                       className="cb-row cursor-pointer border-b border-[var(--cb-line)] last:border-b-0 focus-visible:outline-offset-[-2px]"
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -2463,7 +2485,7 @@ function ReturnsView({ returnsState, isAdmin, onRetry, onDecideApproval, onDelet
         </Land>
       )}
 
-      <Sheet open={!!active} onClose={() => { setActive(null); setConfirmDelete(false); setErr(null); }} title={active ? `Return ${shortOrderId(active.id)}` : "Return"}>
+      <Sheet open={!!active} onClose={() => { setActiveId(null); setConfirmDelete(false); setErr(null); }} title={active ? `Return ${shortOrderId(active.id)}` : "Return"}>
         {active && (
           <>
             <div className="cb-well grid gap-1.5 rounded-[14px] p-3.5 text-[13px]">
@@ -3246,7 +3268,7 @@ export default function CorbelDashboard({
     [accounts, effectiveAccountId],
   );
 
-  // Load customer list once for Admin account switcher
+  // Load customer list for Admin account switcher whenever auth/reload changes
   useEffect(() => {
     if (authStatus !== "authenticated" || !isAdmin) return undefined;
     let cancelled = false;
@@ -3254,7 +3276,7 @@ export default function CorbelDashboard({
       .then((list) => { if (!cancelled && Array.isArray(list)) setCustomers(list); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [authStatus, isAdmin]);
+  }, [authStatus, isAdmin, reloadTick]);
 
   // Fetch scoped business data whenever authenticated user, selected account, or reloadTick changes
   useEffect(() => {
@@ -3362,10 +3384,12 @@ export default function CorbelDashboard({
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [authStatus, user?.id, isAdmin, effectiveAccountId, reloadTick, toast]);
 
-  // Real-time SSE + periodic polling for incoming notifications & live dashboard refresh with "ting" chime
+  // Real-time SSE (audit + notifications + Supabase db_change), focus sync, and periodic DB sync
   useEffect(() => {
     if (authStatus !== "authenticated" || !user?.id) return undefined;
     let active = true;
+    let sseOpenedOnce = false;
+    let lastFocusRefreshAt = 0;
     installAudioUnlock();
 
     const formatNotifToast = (notif) => {
@@ -3375,33 +3399,40 @@ export default function CorbelDashboard({
     };
 
     const pollTimer = window.setInterval(() => {
-      getNotifications({ limit: 200 })
-        .then((data) => {
-          if (!active) return;
-          const rows = Array.isArray(data?.notifications) ? data.notifications : [];
-          if (notifInitRef.current) {
-            const incoming = rows.filter(
-              (n) => n?.id && !n.readAt && !knownNotifIdsRef.current.has(n.id),
-            );
-            if (incoming.length > 0) {
-              playNotificationChime();
-              toast(formatNotifToast(incoming[0]));
-              scheduleLiveRefresh();
-            }
-          }
-          for (const n of rows) {
-            if (n?.id) knownNotifIdsRef.current.add(n.id);
-          }
-          notifInitRef.current = true;
-          setNotices(rows);
-          setUnreadCount(Number(data?.unreadCount ?? rows.filter((n) => !n.readAt).length));
-        })
-        .catch(() => {});
-    }, 20_000);
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      scheduleLiveRefresh();
+    }, 10_000);
+
+    const handleVisibilityOrFocus = () => {
+      if (!active) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastFocusRefreshAt < 3000) return;
+      lastFocusRefreshAt = now;
+      scheduleLiveRefresh();
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", handleVisibilityOrFocus);
+    }
 
     let unsubscribeSse = () => {};
     if (isAdmin) {
       unsubscribeSse = subscribeAdminEvents({
+        onOpen: () => {
+          if (!active) return;
+          if (sseOpenedOnce) {
+            scheduleLiveRefresh();
+          }
+          sseOpenedOnce = true;
+        },
+        onDbChange: () => {
+          if (!active) return;
+          scheduleLiveRefresh();
+        },
         onNotification: (notif) => {
           if (!active || !notif?.id) return;
           const isNew = !knownNotifIdsRef.current.has(notif.id);
@@ -3421,7 +3452,7 @@ export default function CorbelDashboard({
         },
         onEvent: (ev) => {
           if (!active || !ev?.action) return;
-          if (/^(order|payment|complaint|tool:request_|admin:)/.test(String(ev.action))) {
+          if (/^(order|payment|complaint|return|approval|product|restock|tool:|admin:|auth:signup|auth:google_login|alert:|daily_summary:|invoice:|db:)/.test(String(ev.action))) {
             scheduleLiveRefresh();
           }
         },
@@ -3431,6 +3462,12 @@ export default function CorbelDashboard({
     return () => {
       active = false;
       window.clearInterval(pollTimer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", handleVisibilityOrFocus);
+      }
       if (liveRefreshTimerRef.current) window.clearTimeout(liveRefreshTimerRef.current);
       unsubscribeSse();
     };

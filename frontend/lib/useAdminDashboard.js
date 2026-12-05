@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { computePresetRange } from "@/components/DateRangeFilter";
 import {
   bulkAdminProducts,
@@ -18,6 +18,7 @@ import {
   replyToComplaint,
   restoreAdminProduct,
   restockProduct,
+  subscribeAdminEvents,
   updateAdminOrderStatus,
   updateAdminProduct,
 } from "@/lib/api";
@@ -59,6 +60,83 @@ export function useAdminDashboard({ role, userId }) {
     complaints: 0,
     returns: 0,
   });
+  const liveTimerRef = useRef(null);
+
+  const triggerSilentReloadAll = useCallback(() => {
+    setTicks((prev) => ({
+      overview: prev.overview + 1,
+      orders: prev.orders + 1,
+      products: prev.products + 1,
+      deletedProducts: prev.deletedProducts + 1,
+      alerts: prev.alerts + 1,
+      complaints: prev.complaints + 1,
+      returns: prev.returns + 1,
+    }));
+  }, []);
+
+  const scheduleSilentReloadAll = useCallback(() => {
+    if (liveTimerRef.current) clearTimeout(liveTimerRef.current);
+    liveTimerRef.current = setTimeout(() => {
+      triggerSilentReloadAll();
+    }, 450);
+  }, [triggerSilentReloadAll]);
+
+  useEffect(() => {
+    if (role !== "admin") return undefined;
+    let sseOpenedOnce = false;
+    let lastFocusRefreshAt = 0;
+
+    const unsubscribe = subscribeAdminEvents({
+      onOpen: () => {
+        if (sseOpenedOnce) scheduleSilentReloadAll();
+        sseOpenedOnce = true;
+      },
+      onDbChange: () => scheduleSilentReloadAll(),
+      onNotification: () => scheduleSilentReloadAll(),
+      onEvent: (ev) => {
+        if (
+          ev?.action &&
+          /^(order|payment|complaint|return|approval|product|restock|tool:|admin:|auth:signup|alert:|daily_summary:|invoice:|db:)/.test(
+            String(ev.action),
+          )
+        ) {
+          scheduleSilentReloadAll();
+        }
+      },
+    });
+
+    const pollTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      scheduleSilentReloadAll();
+    }, 10_000);
+
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastFocusRefreshAt < 3000) return;
+      lastFocusRefreshAt = now;
+      scheduleSilentReloadAll();
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", handleVisibilityOrFocus);
+    }
+
+    return () => {
+      unsubscribe();
+      clearInterval(pollTimer);
+      if (liveTimerRef.current) clearTimeout(liveTimerRef.current);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", handleVisibilityOrFocus);
+      }
+    };
+  }, [role, scheduleSilentReloadAll]);
 
   useEffect(() => {
     if (role !== "admin") return undefined;

@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { ensureDefaultAdmin } from "./auth/authService.js";
 import { startDailySummaryCron } from "./jobs/dailySummary.js";
 import { expireStalePendingOrders } from "./orders/orderService.js";
+import { startSupabaseRealtime, stopSupabaseRealtime } from "./db/realtime.js";
 import { startEmbeddedTelegramBot } from "./telegram-bot/src/index.js";
 
 let telegramHandle = null;
@@ -19,6 +20,7 @@ const server = app.listen(env.port, (err) => {
     console.error("[auth] ensureDefaultAdmin failed:", err?.message || err);
   });
   startDailySummaryCron();
+  startSupabaseRealtime();
   expireStalePendingOrders({ force: true }).catch(() => {});
   const interval = setInterval(() => {
     expireStalePendingOrders({ force: true }).catch(() => {});
@@ -45,6 +47,7 @@ async function shutdown(signal) {
   if (telegramHandle?.stop) {
     await telegramHandle.stop().catch(() => {});
   }
+  await stopSupabaseRealtime().catch(() => {});
   server.close(() => {
     process.exit(0);
   });

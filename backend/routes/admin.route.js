@@ -31,6 +31,7 @@ import {
   listAuditEvents,
   subscribeAuditEvents,
 } from "../audit/logger.js";
+import { subscribeDbChanges } from "../db/realtime.js";
 import {
   generateDailySummary,
   listDailySummaryHistory,
@@ -48,12 +49,13 @@ import { simulateOrderPayment } from "../payments/razorpayService.js";
 
 const adminRouter = Router();
 
-// Enforce admin role on every /api/admin/* route
+// Enforce admin role on every /api/admin/* route and prevent stale browser caching
 adminRouter.use(requireAuth(["admin"]));
-adminRouter.use((req, _res, next) => {
+adminRouter.use((req, res, next) => {
   if (req.user?.role !== "admin") {
     return next(new AppError(403, "FORBIDDEN", "Admin role required"));
   }
+  res.setHeader("Cache-Control", "no-store");
   return next();
 });
 
@@ -558,6 +560,7 @@ adminRouter.get("/events/stream", (req, res) => {
     Connection: "keep-alive",
     "X-Accel-Buffering": "no",
   });
+  res.flushHeaders?.();
 
   res.write(`: connected ${new Date().toISOString()}\n\n`);
 
@@ -573,6 +576,12 @@ adminRouter.get("/events/stream", (req, res) => {
     }
   });
 
+  const unsubscribeDb = subscribeDbChanges((change) => {
+    if (!res.writableEnded) {
+      res.write(`event: db_change\ndata: ${JSON.stringify(change)}\n\n`);
+    }
+  });
+
   const keepAlive = setInterval(() => {
     if (!res.writableEnded) {
       res.write(": ping\n\n");
@@ -583,6 +592,7 @@ adminRouter.get("/events/stream", (req, res) => {
     clearInterval(keepAlive);
     unsubscribeAudit();
     unsubscribeNotif();
+    unsubscribeDb();
   });
 });
 

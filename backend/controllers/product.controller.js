@@ -1,4 +1,6 @@
 import supabase from "../db/db.js";
+import { emitDbChange } from "../db/realtime.js";
+import { refreshIndex } from "../tools/match.js";
 
 const FIELDS = ["user_id", "name", "unit", "current_stock"];
 const pick = (obj = {}) =>
@@ -33,6 +35,8 @@ export const create = async (req, res) => {
       .select()
       .single();
     if (error) return res.status(400).json({ error: error.message });
+    refreshIndex();
+    emitDbChange({ table: "products", eventType: "INSERT", recordId: data?.id });
     return res.status(201).json(data);
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -53,6 +57,8 @@ export const update = async (req, res) => {
       .maybeSingle();
     if (error) return res.status(400).json({ error: error.message });
     if (!data) return res.status(404).json({ error: "Product not found" });
+    refreshIndex();
+    emitDbChange({ table: "products", eventType: "UPDATE", recordId: data?.id });
     return res.json(data);
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -69,6 +75,8 @@ export const delet = async (req, res) => {
       .maybeSingle();
     if (error) return res.status(400).json({ error: error.message });
     if (!data) return res.status(404).json({ error: "Product not found" });
+    refreshIndex();
+    emitDbChange({ table: "products", eventType: "DELETE", recordId: data?.id });
     return res.json({ message: "Product deleted", data });
   } catch (err) {
     return res.status(500).json({ error: err.message });

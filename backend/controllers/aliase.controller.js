@@ -1,4 +1,6 @@
 import supabase from "../db/db.js";
+import { emitDbChange } from "../db/realtime.js";
+import { refreshIndex } from "../tools/match.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LANGS = ["en", "kn", "kn-latn", "hi", "hi-latn"];
@@ -95,6 +97,8 @@ export const createAlias = async (req, res) => {
     .select()
     .single();
   if (error) return dbError(res, error);
+  refreshIndex();
+  emitDbChange({ table: "product_alias", eventType: "INSERT", recordId: data?.id });
   res.status(201).json({ alias: data });
 };
 
@@ -128,6 +132,8 @@ export const updateAlias = async (req, res) => {
     .maybeSingle();
   if (error) return dbError(res, error);
   if (!data) return fail(res, 404, "Alias not found");
+  refreshIndex();
+  emitDbChange({ table: "product_alias", eventType: "UPDATE", recordId: data?.id });
   res.json({ alias: data });
 };
 
@@ -144,5 +150,7 @@ export const deleteAlias = async (req, res) => {
     .maybeSingle();
   if (error) return dbError(res, error);
   if (!data) return fail(res, 404, "Alias not found");
+  refreshIndex();
+  emitDbChange({ table: "product_alias", eventType: "DELETE", recordId: data?.id });
   res.json({ message: "Alias deleted" });
 };

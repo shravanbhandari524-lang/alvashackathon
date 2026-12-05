@@ -283,6 +283,7 @@ async function request(path, options = {}) {
         method,
         headers: requestHeaders,
         body: body !== undefined ? JSON.stringify(body) : undefined,
+        cache: "no-store",
         signal: controller.signal,
       });
 
@@ -1007,7 +1008,7 @@ export async function deleteAdminOrder(id) {
   });
 }
 
-function openEventStream(path, { onEvent, onNotification, onError, onOpen, reconnectMs = 2500 } = {}) {
+function openEventStream(path, { onEvent, onNotification, onDbChange, onError, onOpen, reconnectMs = 2500 } = {}) {
   const baseUrl = getBaseUrl();
   if (!baseUrl) {
     if (onError) {
@@ -1043,6 +1044,7 @@ function openEventStream(path, { onEvent, onNotification, onError, onOpen, recon
       const response = await fetch(url, {
         method: "GET",
         headers: streamHeaders,
+        cache: "no-store",
         signal: controller.signal,
       });
 
@@ -1065,7 +1067,7 @@ function openEventStream(path, { onEvent, onNotification, onError, onOpen, recon
         const { value, done } = await reader.read();
         if (done) break;
 
-        buffer += decoder.decode(value, { stream: true });
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
         const frames = buffer.split("\n\n");
         buffer = frames.pop() || "";
 
@@ -1087,6 +1089,8 @@ function openEventStream(path, { onEvent, onNotification, onError, onOpen, recon
           }
           if (eventName === "notification") {
             if (onNotification) onNotification(parsed);
+          } else if (eventName === "db_change") {
+            if (onDbChange) onDbChange(parsed);
           } else if (onEvent) {
             onEvent(parsed);
           }
@@ -1142,13 +1146,14 @@ export function subscribeUserNotifications({ onNotification, onError, onOpen } =
   });
 }
 
-export function subscribeAdminEvents({ onEvent, onNotification, onError, onOpen } = {}) {
+export function subscribeAdminEvents({ onEvent, onNotification, onDbChange, onError, onOpen } = {}) {
   if (isMockMode()) {
     return mockSubscribeAdminEvents({ onEvent, onError, onOpen }, getApiIdentity());
   }
   return openEventStream("/api/admin/events/stream", {
     onEvent,
     onNotification,
+    onDbChange,
     onError,
     onOpen,
   });
